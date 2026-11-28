@@ -1,6 +1,6 @@
 # Standards de développement
 
-> **Statut** : en place · **Dernière vérification** : 15/11/2026, d'après
+> **Statut** : en place · **Dernière vérification** : 28/11/2026, d'après
 > `scripts/check-ui-standards.mjs`, `.github/workflows/lint.yml` et les tests PHPUnit cités
 >
 > **Document de référence unique.** Il consolide les règles qui figuraient dans `CLAUDE.md`,
@@ -27,6 +27,7 @@ violation fait échouer la pull request.
 | `copy-icon` | [A4](#a4-icône-de-copie) — icône de copie | oui |
 | `toast` | [A5](#a5-toasts) — `<Toast>` sans `position="top-right"` | **non** |
 | `periode` | [A7](#a7-filtres-de-période) — `type: 'date-range'` ou liste de périodes codée en dur | **non** (dérogation propre, voir A7) |
+| `format-gnf` | [A9](#a9-cartes-blocs-et-tableaux) — copie locale de `formatGNF` au lieu de celle de `lib/utils.ts` (copies existantes listées dans `FORMAT_GNF_LOCAUX_EXISTANTS`) | **non** |
 
 Contrôlés par PHPUnit (job `PHPUnit` de `tests.yml`) :
 
@@ -35,8 +36,13 @@ Contrôlés par PHPUnit (job `PHPUnit` de `tests.yml`) :
 | `tests/Feature/Documents/ModeleDocumentPdfTest.php` | [A6](#a6-factures-et-bons-pdf) — modèle PDF partagé |
 | `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php` | [A7](#a7-filtres-de-période) — registre des écrans filtrés par période |
 | `tests/Unit/Architecture/PeriodesArchitectureTest.php` | [A7](#a7-filtres-de-période) — aucun calcul de bornes hors du moteur |
+| `tests/Unit/Architecture/OrganisationArchitectureTest.php` | [B7](#b7-organisation-du-code) — contrôleurs à action unique, aucun appel entre contrôleurs, aucun nouveau service à la racine de `app/Services` |
 
-Les autres règles (A3, A8 à A12, partie B) se vérifient **en revue de code**.
+Les autres règles se vérifient **en revue de code**.
+
+Les contrôles `format-gnf` et `OrganisationArchitectureTest` figent l'existant dans des listes
+d'exceptions qui ne font que rétrécir : un fichier mis au standard doit en être retiré (le contrôle
+échoue sinon) et aucun fichier n'y est ajouté sans décision documentée.
 
 ### Échappatoires
 
@@ -45,7 +51,7 @@ Les autres règles (A3, A8 à A12, partie B) se vérifient **en revue de code**.
 | `ui-standard-ignore-file` (n'importe où dans le `.vue`) | Désactive `badge`, `filter`, `duplicate-search`, `list-page-actions` et `copy-icon` pour ce fichier | Cas réellement hors périmètre (ex. un badge de catégorie qui ressemble à un statut). Ajouter à côté une courte explication. À utiliser avec parcimonie. |
 | `periode-standard-ignore: <raison>` | Désactive le contrôle `periode` pour ce fichier | Raison obligatoire, exception justifiée dans `PeriodesArchitectureTest` côté serveur et ligne dans [periodes.md](../periodes.md) (« Dérogations »). |
 
-Aucun commentaire ne désactive le contrôle `toast`.
+Aucun commentaire ne désactive les contrôles `toast` et `format-gnf`.
 
 ---
 
@@ -254,6 +260,10 @@ dérogation valide + commande autorisée → **avertissement**, pas danger.
   (« 56,7 % », « +12,5 % », « 100,0 % »), via `resources/js/lib/pourcentages.ts` — jamais de
   formatage local. Calculés sur les valeurs réelles ; seul l'affichage est arrondi, aucun total
   n'est ajusté pour atteindre 100,0 %.
+- **Montants en GNF** (28/11/2026) : `formatGNF` de `resources/js/lib/utils.ts` (arrondi, espace
+  normale entre les milliers, « 120 000 GNF »), jamais une copie locale (contrôle `format-gnf`).
+  Les 29 copies existantes divergent de la fonction partagée ; leur alignement change l'affichage
+  et se décide écran par écran.
 - Réutiliser les composants partagés et les styles existants avant d'en créer de nouveaux.
 
 ### A10. Paramètres et choix Oui / Non
@@ -356,6 +366,30 @@ commandes exécutées et leurs résultats.
 | Règle métier, bug | un test qui empêche la régression ; ne jamais supprimer ni assouplir un test pour faire passer un changement |
 | Contrat d'API | `composer openapi:export` puis commiter `docs/openapi/*.json` (contrôlé en CI) |
 | Parcours utilisateur | le scénario Playwright concerné |
+
+### B7. Organisation du code
+
+Convention et méthode de migration : [refactor-controllers-mono-action.md](../refactor-controllers-mono-action.md).
+Contrôle : `tests/Unit/Architecture/OrganisationArchitectureTest.php` (28/11/2026).
+
+- **Contrôleur** : un par action (CRUD compris, et chaque action métier : valider, annuler,
+  payer, exporter…), dans `app/Http/Controllers/<Domaine>/`. Seule méthode publique :
+  `__invoke()`, plus le constructeur et `middleware()` (interface `HasMiddleware`). Le contrôleur
+  ne traite que le HTTP ; la règle métier est dans un service, l'autorisation dans une policy.
+- **Aucun appel entre contrôleurs** : une règle de validation, un libellé ou une fonction partagés
+  vont dans `app/Support/<Domaine>/` ou `app/Enums/`.
+- **Service** : dans `app/Services/<Domaine>/`, jamais à la racine de `app/Services/`.
+- **Exclus** : couche Repository, Form Request systématique, nouvelle couche `Actions`, contrôleurs
+  qui s'appellent entre eux, trait qui ne sert qu'à cacher de la logique déplacée.
+
+**Fichiers historiques** (décision du 28/11/2026) :
+
+- tout **nouveau** fichier respecte ces conventions ;
+- toute modification respecte les garde-fous automatiques ;
+- le refactoring d'un fichier historique n'est obligatoire que s'il est **explicitement** dans le
+  périmètre du chantier ;
+- une correction fonctionnelle ne devient pas une restructuration complète du fichier : la
+  restructuration se propose dans le compte rendu.
 
 Ce sont les contrôles de la CI : [ci-cd.md](ci-cd.md). Commandes de test détaillées :
 [tests.md](tests.md).

@@ -86,6 +86,41 @@ tests (au premier plan ou en arrière-plan sans autre édition de fichier de boo
 Base de test : SQLite en mémoire (`phpunit.xml`, `DB_CONNECTION=sqlite`, `:memory:`) — aucune
 opération sur les données de dev/prod.
 
+## Inventaire du 28/11/2026 — source de vérité : `OrganisationArchitectureTest`
+
+L'inventaire n'est plus tenu à la main. `tests/Unit/Architecture/OrganisationArchitectureTest.php`
+(job PHPUnit de la CI) liste les contrôleurs encore hors convention et échoue :
+
+- si un **nouveau** contrôleur n'a pas une seule méthode publique `__invoke()` (le constructeur et
+  `middleware()` de l'interface `HasMiddleware` sont admis) ;
+- si un contrôleur appelle une fonction d'un autre contrôleur (hors commentaires) ;
+- si un nouveau service est créé à la racine de `app/Services/` ;
+- si un fichier listé a été mis au standard, déplacé ou supprimé sans être retiré de la liste.
+
+Les listes ne font que rétrécir. Mesure au 28/11/2026, sur 473 contrôleurs : **404 conformes**
+(dont `ShowTwoFactorAuthenticationController`, grâce à `middleware()` admis) et **69 hors
+convention**.
+
+| Raison dans le test | Nombre | Exemples |
+|---|---|---|
+| Multi-actions à découper | 58 | `EquipeLivraisonController`, `VehiculeController`, `TransfertLogistiqueController`, `EmployeController`, contrôleurs `Comptabilite/Commission*` |
+| Action unique à renommer en `__invoke()` | 3 | `JournalFinancierController`, `ReceptionValidationAdminController`, `VersementCommissionLogistiqueController` |
+| Fonction publique partagée à sortir vers `app/Support` ou `app/Enums` | 5 | `RemboursementPrecommandeController::regles()`, `Api/Client/VehiculesController::enTransit()` |
+| Support des tests E2E (routes déclarées seulement si `APP_ENV=e2e`) | 2 | `Testing/CommissionE2e*` |
+| Classe utilitaire rangée parmi les contrôleurs | 1 | `Vehicules/Parrain/ParrainRedirection` |
+
+S'y ajoutent **15 fichiers** qui appellent un autre contrôleur (`processusLabel()` de
+`Settings/CommissionRegleController`, `transformLog()` de `Comptabilite/HistoriqueActionsController`,
+règles de validation partagées des précommandes et des régularisations) et **66 services** à la
+racine de `app/Services/`.
+
+**Écart avec l'inventaire du 14/09/2026** (46 multi-actions restants + 6 renommages) : au moins
+10 contrôleurs multi-actions ont été créés depuis, faute de contrôle automatique, dont
+`Ventes/Precommandes/PreparationPrecommandeController` (04/10) dans le domaine Commandes & Ventes
+déclaré clos, `Rh/TransmissionPaieController` et `Rh/AffectationRemunerationController` (29/10),
+`Parrains/ParrainController` (03/11) et `Rh/MotifsAbsence/MotifAbsenceController` (23/11). Les
+chiffres des sections suivantes sont historiques.
+
 ## Inventaire global — CORRIGÉ le 12/09/2026
 
 **Correction importante** : le premier inventaire (51 conformes / 99 à traiter) contenait un bug
