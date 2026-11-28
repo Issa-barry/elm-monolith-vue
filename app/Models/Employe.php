@@ -42,7 +42,7 @@ class Employe extends Model
     protected $appends = ['nom_complet', 'nom', 'prenom', 'email', 'telephone'];
 
     // Donnée sensible : jamais dans une sérialisation brute, exposée explicitement par
-    // EmployeController seulement avec `rh-employes.donnees_sensibles`.
+    // EmployePresenter::toDetail() seulement avec `rh-employes.donnees_sensibles`.
     protected $hidden = ['numero_cnss'];
 
     protected function casts(): array

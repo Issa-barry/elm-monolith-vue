@@ -143,9 +143,12 @@ export function formatPhoneDisplay(
     return formatLocalDigits(digits);
 }
 
-export function formatGNF(value: number | null | undefined): string {
+export function formatGNF(value: number | string | null | undefined): string {
+    const arrondi = Math.round(Number(value ?? 0));
+    // `arrondi === 0` est vrai aussi pour -0 : un reste de calcul entre -0,5 et 0 s'affiche
+    // "0 GNF", jamais "-0 GNF".
     const formatted = new Intl.NumberFormat('fr-FR').format(
-        Math.round(Number(value ?? 0)),
+        arrondi === 0 ? 0 : arrondi,
     );
     // Le séparateur de milliers fr-FR par défaut est une espace fine
     // insécable (U+202F), quasi invisible selon police/navigateur — on la

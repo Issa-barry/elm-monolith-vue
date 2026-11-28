@@ -24,6 +24,10 @@
  *     jamais calculées dans le navigateur. Seule dérogation : un commentaire
  *     `periode-standard-ignore: <raison>` (raison obligatoire) ;
  *     `ui-standard-ignore-file` ne la désactive pas.
+ *  6. Copie locale de `formatGNF` (ou `formatGnf`) dans un `.vue` au lieu
+ *     d'importer celle de `resources/js/lib/utils.ts`. Les copies existantes
+ *     au 28/11/2026 sont listées dans `FORMAT_GNF_LOCAUX_EXISTANTS` (liste qui
+ *     ne fait que rétrécir) ; `ui-standard-ignore-file` ne la désactive pas.
  *
  * Pourquoi un script dédié plutôt qu'une règle ESLint custom : ESLint analyse
  * du JS/TS, pas des classes Tailwind dans un template Vue. Une règle AST
@@ -204,6 +208,67 @@ const LIST_PAGE_ACTIONS_REQUIRED = [
     'resources/js/pages/Absences/Index.vue',
 ];
 
+// Copies locales de formatGNF existantes au 28/11/2026 (audit d'organisation). Elles divergent
+// de lib/utils.ts (arrondi, espace des milliers) : leur alignement change l'affichage et se décide
+// écran par écran. Retirer un chemin dès que le fichier importe la fonction partagée ; n'en
+// ajouter aucun.
+const FORMAT_GNF_LOCAUX_EXISTANTS = [
+    'resources/js/components/commission/CommissionMontantFixeEditor.vue',
+    'resources/js/components/dashboard/banking/StatsBankingWidget.vue',
+    'resources/js/components/DerogationImpayesCard.vue',
+    'resources/js/components/PaymentDialogCompact.vue',
+    'resources/js/components/print/TicketCommandeVente.vue',
+    'resources/js/pages/Achats/Factures/Form.vue',
+    'resources/js/pages/Achats/Factures/Index.vue',
+    'resources/js/pages/Achats/Factures/Show.vue',
+    'resources/js/pages/Achats/Form.vue',
+    'resources/js/pages/Achats/Index.vue',
+    'resources/js/pages/Achats/Show.vue',
+    'resources/js/pages/Cashback/Index.vue',
+    'resources/js/pages/Employes/partials/PrimesSalarie.vue',
+    'resources/js/pages/Logistique/Show.vue',
+    'resources/js/pages/Packings/Index.vue',
+    'resources/js/pages/Packings/Show.vue',
+    'resources/js/pages/PDV/Index.vue',
+    'resources/js/pages/Proprietaires/Show.vue',
+    'resources/js/pages/settings/CommissionRegles/Reconfiguration.vue',
+    'resources/js/pages/TypesRemuneration/Index.vue',
+    'resources/js/pages/Vehicules/partials/EquipeStepperModal.vue',
+    'resources/js/pages/Vehicules/partials/ParrainDialog.vue',
+    'resources/js/pages/Vehicules/partials/PartParrainEdition.vue',
+    'resources/js/pages/Vehicules/Show.vue',
+    'resources/js/pages/Ventes/Create.vue',
+    'resources/js/pages/Ventes/Edit.vue',
+    'resources/js/pages/Ventes/Show.vue',
+];
+const FORMAT_GNF_LOCAL_RE =
+    /(?:function\s+formatGNF\s*\(|(?:const|let)\s+formatGNF\s*=)/gi;
+
+/** @returns {{line: number, detail: string}[]} */
+function checkFormatGnfLocal(relPath, content) {
+    const match = FORMAT_GNF_LOCAL_RE.exec(content);
+    FORMAT_GNF_LOCAL_RE.lastIndex = 0;
+    const listed = FORMAT_GNF_LOCAUX_EXISTANTS.includes(relPath);
+
+    if (match && !listed) {
+        return [
+            {
+                line: lineOf(content, match.index),
+                detail: "Copie locale de formatGNF : importe la fonction partagée (import { formatGNF } from '@/lib/utils').",
+            },
+        ];
+    }
+    if (!match && listed) {
+        return [
+            {
+                line: 1,
+                detail: 'Ce fichier ne définit plus formatGNF localement : retire son chemin de FORMAT_GNF_LOCAUX_EXISTANTS dans scripts/check-ui-standards.mjs.',
+            },
+        ];
+    }
+    return [];
+}
+
 /** @returns {string[]} absolute paths of .vue files under dir */
 function walkVueFiles(dir) {
     const out = [];
@@ -340,6 +405,7 @@ function checkToastPositions(content) {
 function main() {
     /** @type {{file: string, line: number, type: 'badge'|'filter'|'toast', detail: string}[]} */
     const violations = [];
+    const scannedFiles = new Set();
 
     for (const dir of SCAN_DIRS) {
         const absDir = join(ROOT, dir);
@@ -370,6 +436,17 @@ function main() {
                     file: relPath,
                     line: hit.line,
                     type: 'periode',
+                    detail: hit.detail,
+                });
+            }
+
+            scannedFiles.add(relPath);
+
+            for (const hit of checkFormatGnfLocal(relPath, content)) {
+                violations.push({
+                    file: relPath,
+                    line: hit.line,
+                    type: 'format-gnf',
                     detail: hit.detail,
                 });
             }
@@ -428,9 +505,19 @@ function main() {
         }
     }
 
+    for (const listed of FORMAT_GNF_LOCAUX_EXISTANTS) {
+        if (scannedFiles.has(listed)) continue;
+        violations.push({
+            file: listed,
+            line: 1,
+            type: 'format-gnf',
+            detail: 'Fichier déplacé ou supprimé : retire son chemin de FORMAT_GNF_LOCAUX_EXISTANTS dans scripts/check-ui-standards.mjs.',
+        });
+    }
+
     if (violations.length === 0) {
         console.log(
-            '✓ Standards UI (StatusDot / DataFilters / ListPageActions / Toast top-right / icône de copie / filtre de période) respectés.',
+            '✓ Standards UI (StatusDot / DataFilters / ListPageActions / Toast top-right / icône de copie / filtre de période / formatGNF partagé) respectés.',
         );
         return;
     }
