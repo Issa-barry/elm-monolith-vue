@@ -124,7 +124,6 @@ use App\Http\Controllers\Contacts\Personnes\StoreFonctionPersonneController;
 use App\Http\Controllers\Contacts\Personnes\StorePersonneController;
 use App\Http\Controllers\Contacts\Personnes\UpdatePersonneController;
 use App\Http\Controllers\Contacts\RechercheTelephoneContactController;
-use App\Http\Controllers\ContratController;
 use App\Http\Controllers\Depenses\CommandesCarburantDepenseController;
 use App\Http\Controllers\Depenses\ConcerneDetailDepenseController;
 use App\Http\Controllers\Depenses\CreateDepenseController;
@@ -244,13 +243,16 @@ use App\Http\Controllers\Rh\Absences\StoreAbsenceController;
 use App\Http\Controllers\Rh\Absences\UpdateAbsenceController;
 use App\Http\Controllers\Rh\AffectationRemunerationController;
 use App\Http\Controllers\Rh\Contrats\CreateContratController;
+use App\Http\Controllers\Rh\Contrats\DestroyContratController;
 use App\Http\Controllers\Rh\Contrats\EditContratController;
 use App\Http\Controllers\Rh\Contrats\EnregistrerSignatureContratController;
 use App\Http\Controllers\Rh\Contrats\GenererDocumentContratController;
 use App\Http\Controllers\Rh\Contrats\IndexContratController;
 use App\Http\Controllers\Rh\Contrats\ShowDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\StoreContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\UpdateContratController;
 use App\Http\Controllers\Rh\Employes\AnnulerDepartEmployeController;
 use App\Http\Controllers\Rh\Employes\CreateEmployeController;
 use App\Http\Controllers\Rh\Employes\DesignerPdgController;
@@ -1138,12 +1140,14 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{transmission}/transmettre', [TransmissionPaieController::class, 'transmettre'])->name('transmettre');
                 Route::post('{transmission}/annuler-validation', [TransmissionPaieController::class, 'annulerValidation'])->name('annuler-validation');
             });
-            // Lecture : contrôleurs à action unique (lot C-1) ; écriture : ContratController jusqu'au
-            // lot C-2. Noms, URI et paramètre {contrat} identiques à Route::resource().
+            // Contrôleurs à action unique (lots C-1 et C-2) ; noms, URI, méthodes et paramètre
+            // {contrat} identiques à l'ancien Route::resource('contrats', ...)->except(['show']).
             Route::get('contrats', IndexContratController::class)->name('contrats.index');
             Route::get('contrats/create', CreateContratController::class)->name('contrats.create');
+            Route::post('contrats', StoreContratController::class)->name('contrats.store');
             Route::get('contrats/{contrat}/edit', EditContratController::class)->name('contrats.edit');
-            Route::resource('contrats', ContratController::class)->only(['store', 'update', 'destroy']);
+            Route::match(['put', 'patch'], 'contrats/{contrat}', UpdateContratController::class)->name('contrats.update');
+            Route::delete('contrats/{contrat}', DestroyContratController::class)->name('contrats.destroy');
             // Contrat de travail généré (docs/rh-contrat-pdf.md, ADR 0044) ; ?preview=1 = aperçu.
             Route::get('contrats/{contrat}/pdf', TelechargerContratController::class)->name('contrats.pdf');
             Route::get('contrats/{contrat}/document', ShowDocumentContratController::class)->name('contrats.document');
