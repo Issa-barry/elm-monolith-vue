@@ -250,10 +250,14 @@ use App\Http\Controllers\Rh\Contrats\ShowDocumentContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerDocumentContratController;
 use App\Http\Controllers\Rh\Employes\AnnulerDepartEmployeController;
+use App\Http\Controllers\Rh\Employes\CreateEmployeController;
 use App\Http\Controllers\Rh\Employes\DesignerPdgController;
+use App\Http\Controllers\Rh\Employes\EditEmployeController;
 use App\Http\Controllers\Rh\Employes\EnregistrerDepartEmployeController;
+use App\Http\Controllers\Rh\Employes\IndexEmployeController;
 use App\Http\Controllers\Rh\Employes\RechercherContactUrgenceController;
 use App\Http\Controllers\Rh\Employes\RechercherTelephoneEmployeController;
+use App\Http\Controllers\Rh\Employes\ShowEmployeController;
 use App\Http\Controllers\Rh\Imports\AbandonnerImportRhController;
 use App\Http\Controllers\Rh\Imports\ConfirmImportRhController;
 use App\Http\Controllers\Rh\Imports\CreateImportRhController;
@@ -1043,7 +1047,13 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{importRh}/abandonner', AbandonnerImportRhController::class)->name('abandon');
                 Route::get('{importRh}/erreurs', ErreursImportRhController::class)->name('erreurs');
             });
-            Route::resource('employes', EmployeController::class);
+            // Lecture : contrôleurs à action unique (lot RH-1a) ; écriture : EmployeController
+            // jusqu'au lot RH-1b. Noms, URI et paramètre {employe} identiques à Route::resource().
+            Route::get('employes', IndexEmployeController::class)->name('employes.index');
+            Route::get('employes/create', CreateEmployeController::class)->name('employes.create');
+            Route::get('employes/{employe}', ShowEmployeController::class)->name('employes.show');
+            Route::get('employes/{employe}/edit', EditEmployeController::class)->name('employes.edit');
+            Route::resource('employes', EmployeController::class)->only(['store', 'update', 'destroy']);
             Route::patch('employes/{employe}/transferer-site', [EmployeController::class, 'transfererSite'])
                 ->name('employes.transferer-site');
             Route::post('employes/{employe}/depart', EnregistrerDepartEmployeController::class)->name('employes.depart.store');

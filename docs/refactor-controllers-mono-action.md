@@ -2302,3 +2302,56 @@ Total : 1165 lignes cumulées de code multi-actions — domaine nettement plus p
    outillage auto-commit tourne périodiquement, cf. commit `045f0ae6` par exemple, et des
    permissions/abilities ont déjà évolué sur `CommandeVentePolicy.php` pendant cette session même)
    — ne jamais supposer que l'état documenté ici est encore exactement celui du disque.
+
+## Lot RH-1a — RH & Personnel : `EmployeController`, actions de lecture (28/11/2026)
+
+Reprise du domaine RH par le sous-domaine Employés, en deux sous-lots : **RH-1a** (lecture) puis
+**RH-1b** (écriture : `store`, `update`, `destroy`, `transfererSite`, avec les deux transactions et
+les règles d'identité). Choix de l'utilisateur, pour valider les extractions avant de toucher aux
+transactions.
+
+**Périmètre** : `index`, `create`, `show`, `edit` → `app/Http/Controllers/Rh/Employes/`
+(`IndexEmployeController`, `CreateEmployeController`, `ShowEmployeController`,
+`EditEmployeController`), à côté des 5 contrôleurs du sous-domaine déjà conformes.
+`Route::resource('employes', EmployeController::class)` remplacé par 4 `Route::get` explicites,
+dans l'ordre de la ressource (`employes/create` avant `employes/{employe}`), et
+`Route::resource(...)->only(['store', 'update', 'destroy'])` jusqu'au lot RH-1b.
+
+Méthodes privées classées selon leurs appelants réels :
+
+- partagées entre plusieurs actions → `App\Support\Rh\OptionsEmploye` (`siteOptions`,
+  `fonctionOptions`, `serviceOptions`, `statutsSaisissables` ; cette dernière sert aussi
+  `regles()` de `EmployeController`, seul appel modifié dans ce fichier) et
+  `App\Support\Rh\EmployePresenter` (`toRow`, `toDetail`, `donneesSensibles`) ; méthodes
+  statiques, noms conservés ;
+- propres à une action → restent dans son contrôleur : `siteFiltreOptions` et
+  `nombrePrimesAValider` (liste), `absences`, `remuneration`, `primes`, `primesOptions`,
+  `peutVoirPrimes` et `compteInfo` (fiche).
+
+Code déplacé à l'identique : un script de comparaison (corps des 36 méthodes d'origine, préfixes
+`$this->`/`self::`/nom de classe neutralisés) les trouve toutes identiques, aucune perdue.
+Autorisations inchangées et dans le même ordre (`authorize()` puis `PerimetreEmploye`).
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour `employes.index`, `.create`, `.show`, `.edit`.
+- 16 fichiers de tests qui appellent ces routes (`EmployeTest`, `EmployeDossierTest`,
+  `EmployeCreationIdentiteExistanteTest`, `DepartEmployeTest`, `PerimetreEmployeTest`,
+  `EmployeAffectationTest`, `RechercheEmployeTelephoneTest`, `PdgOrganisationTest`,
+  `AbsencePerimetreAgenceTest`, `AbsenceTest`, `AffectationRemunerationTest`,
+  `Contacts/NumeroSecondaireApplicationTest`, `ContratTest`, `DocumentContratTest`,
+  `ImportRhTest`, `RemunerationMensuelleTest`) : 308 tests, 2 247 assertions, verts avant et après.
+  Aucun test modifié.
+- `OrganisationArchitectureTest` vert : les 4 nouveaux contrôleurs sont conformes ;
+  `EmployeController` reste dans la liste (4 actions) jusqu'au lot RH-1b.
+- Pint, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces contrôleurs (URL écrites
+  en dur). OpenAPI non concerné (routes web).
+- E2E `employe-site-transfer-flow` et `employe-telephone-flow` : 6 scénarios verts, lancés depuis
+  une copie isolée du projet (base temporaire, port dédié, `E2E_SKIP_GLOBAL_SETUP=1`). Dans le
+  dépôt, le serveur Vite de développement (`public/hot`) aurait servi les helpers Wayfinder locaux
+  au serveur E2E.
+- CRAP (`ub-mode-elm`, seuil 10, mesuré sans réécriture) : 36 méthodes, une seule au-dessus,
+  `IndexEmployeController::__invoke` (complexité 14, couverture 80 %, CRAP 15,6), valeur
+  identique à `EmployeController::index` avant le lot. La part non couverte est le filtre
+  `search` (aucun test). Non réécrite : refactoring pur.

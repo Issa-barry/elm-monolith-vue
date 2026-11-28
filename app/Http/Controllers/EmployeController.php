@@ -3,32 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Enums\Civilite;
-use App\Enums\StatutContrat;
 use App\Enums\StatutEmploye;
-use App\Enums\TypeContrat;
 use App\Enums\TypeEmploye;
-use App\Models\Absence;
-use App\Models\AffectationRemuneration;
 use App\Models\Employe;
-use App\Models\EmployeCoordonneesPaiement;
 use App\Models\FonctionRh;
 use App\Models\Personne;
-use App\Models\ServiceRh;
 use App\Models\Site;
-use App\Models\User;
 use App\Services\MatriculeService;
-use App\Services\Rh\AbsenceService;
-use App\Services\Rh\AffectationRemunerationService;
-use App\Services\Rh\DepartEmployeService;
 use App\Services\Rh\EmployeAffectationService;
 use App\Services\Rh\PdgService;
 use App\Services\Rh\RechercheEmployeParTelephone;
-use App\Services\Rh\RemunerationMensuelleService;
-use App\Services\SiteScopeService;
-use App\Support\Rh\AbsencePresenter;
-use App\Support\Rh\AffectationRemunerationPresenter;
 use App\Support\Rh\LiensContactUrgence;
 use App\Support\Rh\Nationalites;
+use App\Support\Rh\OptionsEmploye;
 use App\Support\Rh\PerimetreEmploye;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -36,9 +23,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 
+/**
+ * Actions d'écriture du dossier salarié (création, modification, transfert de site, suppression).
+ * La liste, la fiche et les formulaires sont dans `Rh\Employes\{Index,Show,Create,Edit}EmployeController`
+ * (lot RH-1a, 28/11/2026) ; ces actions-ci seront découpées au lot RH-1b.
+ */
 class EmployeController extends Controller
 {
     /**
@@ -125,159 +115,6 @@ class EmployeController extends Controller
                 'telephone' => 'Ce numéro de téléphone est déjà utilisé par une autre personne de votre organisation.',
             ]);
         }
-    }
-
-    private function siteOptions(string $orgId): array
-    {
-        return Site::where('organization_id', $orgId)
-            ->orderBy('nom')
-            ->get(['id', 'nom', 'code'])
-            ->map(fn ($s) => ['value' => $s->id, 'label' => "{$s->nom} ({$s->code})"])
-            ->values()
-            ->all();
-    }
-
-    private function fonctionOptions(string $orgId): array
-    {
-        return FonctionRh::where('organization_id', $orgId)
-            ->where('is_active', true)
-            ->orderBy('libelle')
-            ->get(['id', 'libelle', 'code'])
-            ->map(fn (FonctionRh $f) => ['value' => $f->id, 'label' => $f->libelle])
-            ->values()
-            ->all();
-    }
-
-    private function serviceOptions(string $orgId, ?string $serviceActuelId = null): array
-    {
-        // Services actifs, plus le service actuel de l'employé même s'il a été désactivé depuis.
-        return ServiceRh::where('organization_id', $orgId)
-            ->where(fn ($q) => $q->where('is_active', true)->when($serviceActuelId, fn ($q2) => $q2->orWhere('id', $serviceActuelId)))
-            ->orderBy('libelle')
-            ->get(['id', 'libelle'])
-            ->map(fn (ServiceRh $s) => ['value' => $s->id, 'label' => $s->libelle])
-            ->values()
-            ->all();
-    }
-
-    /** Agences proposées par le filtre Agence : toutes, ou celles de l'utilisateur. */
-    private function siteFiltreOptions(User $user, string $orgId): array
-    {
-        $sites = $user->voitToutesLesAgences()
-            ? Site::where('organization_id', $orgId)->orderBy('nom')->get(['id', 'nom'])
-            : $user->sites()->orderBy('sites.nom')->get(['sites.id', 'sites.nom']);
-
-        return $sites->map(fn (Site $s) => ['id' => $s->id, 'nom' => $s->nom])->values()->all();
-    }
-
-    public function index(Request $request): Response
-    {
-        $this->authorize('viewAny', Employe::class);
-
-        $user = auth()->user();
-        $orgId = $user->organization_id;
-        $filters = $request->only(['statut', 'type_employe', 'type_contrat', 'service_rh_id', 'search', 'primes']);
-        $filtreSiteIds = $user->voitToutesLesAgences()
-            ? array_values(array_filter((array) $request->input('site_ids', [])))
-            : [];
-
-        $query = Employe::with(['personne', 'site:id,nom,code', 'fonction:id,libelle', 'service:id,libelle', 'contratActif'])
-            ->where('organization_id', $orgId);
-
-        // Périmètre de consultation : ses agences, sauf vision de toutes les agences (ADR 0025).
-        app(SiteScopeService::class)->applyToQuery($query, $user);
-
-        if ($filtreSiteIds !== []) {
-            $query->whereIn('site_id', $filtreSiteIds);
-        }
-
-        if (! empty($filters['service_rh_id'])) {
-            $query->where('service_rh_id', $filters['service_rh_id']);
-        }
-
-        if (! empty($filters['statut'])) {
-            $query->where('statut', $filters['statut']);
-        }
-
-        if (! empty($filters['type_employe'])) {
-            $query->where('type_employe', $filters['type_employe']);
-        }
-
-        if (! empty($filters['type_contrat'])) {
-            $query->whereHas('contrats', function ($q) use ($filters) {
-                $q->where('type_contrat', $filters['type_contrat'])
-                    ->where('statut_contrat', StatutContrat::ACTIF->value);
-            });
-        }
-
-        // Salariés dont une prime attend une validation : même droit que le bandeau de la liste.
-        $voitPrimes = $user->can('rh-affectations-remuneration.read');
-        if ($voitPrimes && ($filters['primes'] ?? null) === 'a_valider') {
-            $query->whereIn('id', AffectationRemuneration::where('organization_id', $orgId)->attendantValidation()->select('employe_id'));
-        }
-
-        if (! empty($filters['search'])) {
-            $s = $filters['search'];
-            $query->where(function ($q) use ($s) {
-                $q->where('matricule', $s)
-                    ->orWhereHas('personne', function ($q2) use ($s) {
-                        $q2->where('nom', 'like', "%{$s}%")
-                            ->orWhere('prenom', 'like', "%{$s}%")
-                            ->orWhere('telephone', 'like', "%{$s}%")
-                            ->orWhere('email', 'like', "%{$s}%");
-                    });
-            });
-        }
-
-        // Modifier / supprimer : agences de rattachement seulement (PerimetreEmploye), même avec la
-        // vision de toutes les agences en lecture. Calculé une fois pour toute la liste.
-        $sitesEcriture = $user->agitSurToutesLesAgences() ? null : app(SiteScopeService::class)->assignedSiteIds($user);
-        $employes = $query->get()
-            ->sortBy(['nom', 'prenom'])
-            ->map(fn (Employe $e) => [
-                ...$this->toRow($e),
-                'dans_perimetre_ecriture' => $sitesEcriture === null || ($e->site_id !== null && $sitesEcriture->contains($e->site_id)),
-            ])
-            ->values();
-
-        return Inertia::render('Employes/Index', [
-            'employes' => $employes,
-            'filters' => [...$filters, 'site_ids' => $filtreSiteIds],
-            'sites' => $this->siteFiltreOptions($user, $orgId),
-            'statut_options' => StatutEmploye::options(),
-            'type_employe_options' => TypeEmploye::options(),
-            'type_contrat_options' => TypeContrat::options(),
-            'service_options' => $this->serviceOptions($orgId),
-            // null sans le droit de voir les primes : ni bandeau ni filtre.
-            'nb_primes_a_valider' => $voitPrimes ? $this->nombrePrimesAValider($user, $orgId) : null,
-        ]);
-    }
-
-    /** Propositions à valider des salariés consultables (ADR 0052). */
-    private function nombrePrimesAValider(User $user, string $orgId): int
-    {
-        return AffectationRemuneration::where('organization_id', $orgId)
-            ->attendantValidation()
-            ->whereHas('employe', fn ($q) => app(SiteScopeService::class)->applyToQuery($q, $user))
-            ->count();
-    }
-
-    public function create(): Response
-    {
-        $this->authorize('create', Employe::class);
-
-        $orgId = auth()->user()->organization_id;
-
-        return Inertia::render('Employes/Create', [
-            'type_employe_options' => TypeEmploye::options(),
-            'statut_options' => $this->statutsSaisissables(),
-            'sites' => $this->siteOptions($orgId),
-            'fonctions' => $this->fonctionOptions($orgId),
-            'services' => $this->serviceOptions($orgId),
-            'civilite_options' => Civilite::options(),
-            'nationalite_options' => Nationalites::options(),
-            'lien_contact_options' => LiensContactUrgence::options(),
-        ]);
     }
 
     /** Remplace unique:employes,email — email vit désormais sur personnes. */
@@ -424,170 +261,6 @@ class EmployeController extends Controller
         });
     }
 
-    /**
-     * Fiche employé en lecture seule : identité, fonction/site actuels, contrat + historique,
-     * historique d'affectation, compte applicatif et profil d'accès CLAIREMENT séparés de la
-     * fonction RH (jamais la même notion) — aucune commission n'intervient plus ici (la
-     * commission est désormais attribuée directement au site, jamais à un employé/gérant).
-     */
-    public function show(Employe $employe): Response
-    {
-        $this->authorize('view', $employe);
-        abort_unless(PerimetreEmploye::peutConsulter(auth()->user(), $employe), 403);
-
-        $employe->load(['personne.user.roles']);
-        $pdgActuel = app(PdgService::class)->actuel($employe->organization_id);
-
-        return Inertia::render('Employes/Show', [
-            'employe' => array_merge($this->toDetail($employe), [
-                'compte' => $this->compteInfo($employe),
-                // Bouton « Enregistrer / Annuler le départ » : affiché seulement si le serveur l'accepterait.
-                'peut_gerer_depart' => DepartEmployeService::peutGerer(auth()->user(), $employe),
-                // Modifier : permission + agence de rattachement (PerimetreEmploye).
-                'dans_perimetre_ecriture' => PerimetreEmploye::peutModifier(auth()->user(), $employe),
-                // PDG de l'organisation (ADR 0048) : signataire des contrats de travail.
-                'est_pdg' => $pdgActuel?->id === $employe->id,
-                'pdg_actuel' => $pdgActuel ? PdgService::nom($pdgActuel) : null,
-                'peut_designer_pdg' => $employe->statut === StatutEmploye::ACTIF && PdgService::peutDesigner(auth()->user(), $employe),
-            ]),
-            'primes' => $this->primes($employe),
-            'primes_options' => $this->primesOptions($employe),
-            'remuneration' => $this->remuneration($employe),
-            ...$this->absences($employe),
-        ]);
-    }
-
-    /**
-     * Bloc « Absences » de la fiche (docs/rh-absences.md) : toutes les absences du salarié, annulées
-     * comprises, seulement avec `rh-absences.read` — sinon null, jamais envoyé. L'agence est déjà
-     * contrôlée par show() (PerimetreEmploye::peutConsulter).
-     *
-     * @return array{absences: list<array<string, mixed>>|null, absences_options: array<string, mixed>|null}
-     */
-    private function absences(Employe $employe): array
-    {
-        $user = auth()->user();
-        if (! $user->can('rh-absences.read')) {
-            return ['absences' => null, 'absences_options' => null];
-        }
-
-        $presenter = new AbsencePresenter($user);
-        $peutSaisir = AbsenceService::peutSaisirPour($user, $employe);
-
-        return [
-            'absences' => Absence::where('employe_id', $employe->id)
-                ->with(AbsencePresenter::RELATIONS)
-                ->orderByDesc('date_debut')
-                ->orderByDesc('created_at')
-                ->get()
-                ->map(fn (Absence $a) => $presenter->ligne($a))
-                ->values()
-                ->all(),
-            'absences_options' => [
-                'peut_saisir' => $peutSaisir,
-                'motifs' => $peutSaisir || $user->can('rh-absences.update') ? AbsencePresenter::motifsSaisissables($employe->organization_id) : [],
-            ],
-        ];
-    }
-
-    /**
-     * Rémunération mensuelle totale (AFF-016) : salaire de base + primes, donc seulement avec les deux
-     * droits de lecture (`rh-remunerations.read` et la lecture des primes) — sinon null, jamais envoyé.
-     *
-     * @return array<string, mixed>|null
-     */
-    private function remuneration(Employe $employe): ?array
-    {
-        $user = auth()->user();
-        if (! $user->can('rh-remunerations.read') || ! $this->peutVoirPrimes($employe, $user)) {
-            return null;
-        }
-
-        return app(RemunerationMensuelleService::class)->calculer($employe);
-    }
-
-    /**
-     * Primes et avantages du salarié, annulées comprises (seul écran qui les montre) : seulement
-     * avec `rh-affectations-remuneration.read` et pour un salarié d'une agence consultable — sinon
-     * null, jamais envoyé au navigateur.
-     *
-     * @return list<array<string, mixed>>|null
-     */
-    private function primes(Employe $employe): ?array
-    {
-        $user = auth()->user();
-        if (! $this->peutVoirPrimes($employe, $user)) {
-            return null;
-        }
-
-        $affectations = AffectationRemuneration::where('employe_id', $employe->id)
-            ->with(AffectationRemunerationPresenter::RELATIONS)
-            ->orderByDesc('date_debut')
-            ->get();
-
-        return (new AffectationRemunerationPresenter($user))->liste($affectations);
-    }
-
-    /** @return array<string, mixed>|null */
-    private function primesOptions(Employe $employe): ?array
-    {
-        $user = auth()->user();
-
-        return $this->peutVoirPrimes($employe, $user) ? (new AffectationRemunerationPresenter($user))->optionsFiche($employe) : null;
-    }
-
-    private function peutVoirPrimes(Employe $employe, User $user): bool
-    {
-        return $user->can('rh-affectations-remuneration.read') && AffectationRemunerationService::peutConsulter($employe, $user);
-    }
-
-    /**
-     * null = aucun compte applicatif rattaché (cas normal : un employé n'a jamais besoin d'un
-     * compte pour exister côté RH, cf. mission §"jamais un compte utilisateur requis") — la vue
-     * affiche alors explicitement « Aucun compte », jamais une section vide silencieuse.
-     */
-    private function compteInfo(Employe $employe): ?array
-    {
-        $user = $employe->personne?->user;
-        if ($user === null) {
-            return null;
-        }
-
-        $role = $user->roles->first();
-        $pending = $user->isPendingValidation();
-
-        return [
-            'id' => $user->id,
-            'email' => $user->email,
-            // Profil d'accès (rôle Spatie) — toujours affiché séparément de la fonction RH,
-            // jamais fusionné : deux notions distinctes (cf. mission).
-            'role_label' => $role ? ($role->label ?? $role->name) : null,
-            'statut' => $pending ? 'pending_validation' : ($user->is_active ? 'actif' : 'inactif'),
-            'statut_label' => $pending ? 'En attente de validation' : ($user->is_active ? 'Actif' : 'Inactif'),
-        ];
-    }
-
-    public function edit(Employe $employe): Response
-    {
-        $this->authorize('update', $employe);
-        abort_unless(PerimetreEmploye::peutModifier(auth()->user(), $employe), 403);
-
-        $orgId = auth()->user()->organization_id;
-
-        return Inertia::render('Employes/Edit', [
-            'employe' => $this->toDetail($employe),
-            'type_employe_options' => TypeEmploye::options(),
-            // Un salarié sorti garde son statut (lecture seule) : seul « Annuler le départ » le rétablit.
-            'statut_options' => $employe->statut === StatutEmploye::SORTI ? StatutEmploye::options() : $this->statutsSaisissables(),
-            'sites' => $this->siteOptions($orgId),
-            'fonctions' => $this->fonctionOptions($orgId),
-            'services' => $this->serviceOptions($orgId, $employe->service_rh_id),
-            'civilite_options' => Civilite::options(),
-            'nationalite_options' => Nationalites::options($employe->personne?->nationalite),
-            'lien_contact_options' => LiensContactUrgence::options(),
-        ]);
-    }
-
     public function update(Request $request, Employe $employe): RedirectResponse
     {
         $this->authorize('update', $employe);
@@ -646,15 +319,6 @@ class EmployeController extends Controller
             ->with('success', "{$employe->nom_complet} a été mis à jour.");
     }
 
-    /** Statuts choisis dans le formulaire : « Sorti » s'obtient par l'action de départ. */
-    private function statutsSaisissables(): array
-    {
-        return array_values(array_filter(
-            StatutEmploye::options(),
-            fn (array $o) => $o['value'] !== StatutEmploye::SORTI->value,
-        ));
-    }
-
     /**
      * Règles communes à la création et à la modification. Les champs du dossier sont tous
      * facultatifs : les dossiers existants restent valides sans saisie complémentaire. La date de
@@ -680,7 +344,7 @@ class EmployeController extends Controller
             'service_rh_id' => ['nullable', Rule::exists('services_rh', 'id')->where('organization_id', $orgId)],
             'statut' => $estSorti
                 ? ['nullable']
-                : ['required', Rule::in(array_column($this->statutsSaisissables(), 'value'))],
+                : ['required', Rule::in(array_column(OptionsEmploye::statutsSaisissables(), 'value'))],
             // Identité civile (portée par Personne)
             'date_naissance' => ['nullable', 'date', 'before:today'],
             'lieu_naissance' => ['nullable', 'string', 'max:100'],
@@ -806,111 +470,6 @@ class EmployeController extends Controller
 
         return redirect()->route('employes.index')
             ->with('success', "{$employe->nom_complet} a été supprimé.");
-    }
-
-    private function toRow(Employe $e): array
-    {
-        $contrat = $e->contratActif;
-
-        return [
-            'id' => $e->id,
-            'matricule' => $e->matricule,
-            'nom_complet' => $e->nom_complet,
-            'nom' => $e->nom,
-            'prenom' => $e->prenom,
-            'email' => $e->email,
-            'telephone' => $e->telephone,
-            'type_employe' => $e->type_employe->value,
-            'type_employe_label' => $e->type_employe->label(),
-            'statut' => $e->statut->value,
-            'statut_label' => $e->statut->label(),
-            'site_id' => $e->site_id,
-            'site' => $e->site ? "{$e->site->nom} ({$e->site->code})" : null,
-            'fonction_rh_id' => $e->fonction_rh_id,
-            'fonction_libelle' => $e->fonction?->libelle,
-            'service_rh_id' => $e->service_rh_id,
-            'service_libelle' => $e->service?->libelle,
-            'date_embauche' => $e->date_embauche?->format('d/m/Y'),
-            'contrat_actif' => $contrat ? [
-                'id' => $contrat->id,
-                'type_contrat' => $contrat->type_contrat->value,
-                'type_contrat_label' => $contrat->type_contrat->label(),
-                'date_debut' => $contrat->date_debut?->format('d/m/Y'),
-                'date_fin' => $contrat->date_fin?->format('d/m/Y'),
-            ] : null,
-        ];
-    }
-
-    private function toDetail(Employe $employe): array
-    {
-        $employe->load([
-            'personne', 'site:id,nom,code', 'fonction:id,libelle', 'service:id,libelle', 'contratActif',
-            'contrats' => fn ($q) => $q->orderByDesc('date_debut'),
-            'affectations.site:id,nom,code', 'affectations.fonction:id,libelle',
-        ]);
-
-        $user = auth()->user();
-        $voitSalaires = $user->can('rh-remunerations.read');
-        $personne = $employe->personne;
-
-        return array_merge($this->toRow($employe), [
-            // Identité civile
-            'date_naissance' => $personne?->date_naissance?->format('Y-m-d'),
-            'lieu_naissance' => $personne?->lieu_naissance,
-            'civilite' => $personne?->civilite?->value,
-            'civilite_label' => $personne?->civilite?->label(),
-            'nationalite' => $personne?->nationalite,
-            // Dossier (date au format du champ de saisie ; l'affichage la reformate)
-            'date_embauche_iso' => $employe->date_embauche?->format('Y-m-d'),
-            'date_sortie' => $employe->date_sortie?->format('Y-m-d'),
-            'motif_sortie' => $employe->motif_sortie,
-            'contact_urgence_nom' => $employe->contact_urgence_nom,
-            'contact_urgence_lien' => $employe->contact_urgence_lien,
-            'contact_urgence_telephone' => $employe->contact_urgence_telephone,
-            // Absent (null) sans la permission : jamais envoyé au navigateur.
-            'donnees_sensibles' => $user->can('rh-employes.donnees_sensibles') ? $this->donneesSensibles($employe) : null,
-            'contrats' => $employe->contrats->map(fn ($c) => [
-                'id' => $c->id,
-                'type_contrat' => $c->type_contrat->value,
-                'type_contrat_label' => $c->type_contrat->label(),
-                'statut_contrat' => $c->statut_contrat->value,
-                'statut_contrat_label' => $c->statut_contrat->label(),
-                'date_debut' => $c->date_debut?->format('d/m/Y'),
-                'date_fin' => $c->date_fin?->format('d/m/Y'),
-                // Salaire : seulement avec `rh-remunerations.read`.
-                'salaire_base' => $voitSalaires ? $c->salaire_base : null,
-            ])->values(),
-            // Historique d'affectation (site + fonction) — le plus récent en premier, cf.
-            // Employe::affectations() (orderByDesc('debut_at')).
-            'affectations' => $employe->affectations->map(fn ($a) => [
-                'id' => $a->id,
-                'site' => $a->site ? "{$a->site->nom} ({$a->site->code})" : null,
-                'fonction_libelle' => $a->fonction?->libelle,
-                'debut_at' => $a->debut_at?->format('d/m/Y H:i'),
-                'fin_at' => $a->fin_at?->format('d/m/Y H:i'),
-                'active' => $a->fin_at === null,
-                'motif' => $a->motif,
-            ])->values(),
-        ]);
-    }
-
-    /**
-     * Les coordonnées de paiement saisies avant le 30/10/2026 restent consultables sur la fiche
-     * (lecture seule) : elles ne sont plus modifiables depuis le dossier RH.
-     *
-     * @return array{numero_cnss: ?string, paiement_mode: ?string, paiement_mode_label: ?string, paiement_etablissement: ?string, paiement_numero_compte: ?string, paiement_titulaire: ?string} */
-    private function donneesSensibles(Employe $employe): array
-    {
-        $coordonnees = $employe->coordonneesPaiement;
-
-        return [
-            'numero_cnss' => $employe->numero_cnss,
-            'paiement_mode' => $coordonnees?->mode,
-            'paiement_mode_label' => $coordonnees ? (EmployeCoordonneesPaiement::MODES[$coordonnees->mode] ?? $coordonnees->mode) : null,
-            'paiement_etablissement' => $coordonnees?->etablissement,
-            'paiement_numero_compte' => $coordonnees?->numero_compte,
-            'paiement_titulaire' => $coordonnees?->titulaire,
-        ];
     }
 
     private function messages(): array
