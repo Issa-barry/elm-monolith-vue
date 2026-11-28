@@ -215,6 +215,56 @@ class ContratTest extends TestCase
         $this->assertSame(['000400' => null, '000500' => null], collect($this->primesAffichees($this->user))->sortKeys()->all());
     }
 
+    // ── index : filtres statut et agence ──────────────────────────────────────
+
+    /** @return list<string> matricules affichés, triés */
+    private function matriculesAffiches(User $user, array $query = []): array
+    {
+        $reponse = $this->actingAs($user)->get(route('contrats.index', $query));
+        $reponse->assertOk()->assertInertia(fn (Assert $page) => $page->component('Contrats/Index'));
+
+        return collect($reponse->viewData('page')['props']['contrats'])->pluck('employe_matricule')->sort()->values()->all();
+    }
+
+    public function test_la_liste_filtre_par_statut_de_contrat(): void
+    {
+        $this->makeContrat($this->makeEmploye(['matricule' => '000610', 'site_id' => $this->site->id]));
+        $this->makeContrat($this->makeEmploye(['matricule' => '000620', 'site_id' => $this->site->id]), [
+            'statut_contrat' => StatutContrat::TERMINE->value,
+            'date_fin' => today()->subDay()->toDateString(),
+        ]);
+
+        $this->assertSame(['000610', '000620'], $this->matriculesAffiches($this->user));
+        $this->assertSame(['000620'], $this->matriculesAffiches($this->user, ['statut_contrat' => StatutContrat::TERMINE->value]));
+        $this->assertSame(['000610'], $this->matriculesAffiches($this->user, ['statut_contrat' => StatutContrat::ACTIF->value]));
+    }
+
+    public function test_la_liste_filtre_par_agence_et_respecte_le_perimetre_de_consultation(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $this->makeContrat($this->makeEmploye(['matricule' => '000710', 'site_id' => $this->site->id]));
+        $this->makeContrat($this->makeEmploye(['matricule' => '000720', 'site_id' => $kaloum->id]));
+
+        // Toutes agences : le filtre Agence restreint la liste et est renvoyé au formulaire.
+        $this->assertSame(['000710', '000720'], $this->matriculesAffiches($this->user));
+        $this->assertSame(['000720'], $this->matriculesAffiches($this->user, ['site_ids' => [$kaloum->id]]));
+        $this->actingAs($this->user)->get(route('contrats.index', ['site_ids' => [$kaloum->id]]))
+            ->assertInertia(fn (Assert $page) => $page->where('filters.site_ids', [$kaloum->id]));
+
+        // Agence de rattachement seulement : ses contrats, et le filtre Agence est ignoré.
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'rh-contrats.read', 'guard_name' => 'web']);
+        $gerant = User::factory()->create(['organization_id' => $this->org->id]);
+        $gerant->assignRole('manager');
+        $gerant->givePermissionTo('rh-contrats.read');
+        $gerant->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        $this->assertSame(['000710'], $this->matriculesAffiches($gerant));
+        $this->assertSame(['000710'], $this->matriculesAffiches($gerant, ['site_ids' => [$kaloum->id]]));
+        $this->actingAs($gerant)->get(route('contrats.index', ['site_ids' => [$kaloum->id]]))
+            ->assertInertia(fn (Assert $page) => $page->where('filters.site_ids', []));
+    }
+
     // ── store : règles CDI ────────────────────────────────────────────────────
 
     public function test_store_cdi_creates_contrat_without_date_fin(): void
