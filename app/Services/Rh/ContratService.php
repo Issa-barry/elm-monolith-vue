@@ -15,9 +15,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Création d'un contrat de travail, commune à l'écran Contrats et à l'import des dossiers RH :
- * employé de l'organisation, un seul contrat actif par employé, contrôlé sous verrou de l'employé
- * (deux créations simultanées ne peuvent pas produire deux contrats actifs).
+ * Création d'un contrat de travail, commune à l'écran Contrats et à l'import des dossiers RH, et
+ * modification depuis l'écran Contrats : employé de l'organisation, un seul contrat actif par
+ * employé, contrôlé sous verrou de l'employé (deux opérations simultanées ne peuvent pas produire
+ * deux contrats actifs).
  */
 class ContratService
 {
@@ -112,6 +113,45 @@ class ContratService
                 'organization_id' => $organizationId,
                 'statut_contrat' => StatutContrat::ACTIF->value,
             ]);
+        });
+    }
+
+    /**
+     * Modification d'un contrat depuis l'écran Contrats, sous verrou de l'employé : un seul contrat
+     * actif, pas de réactivation d'un salarié sorti, pas de chevauchement. Le PDF se met à jour
+     * après, hors de cette transaction.
+     *
+     * @param  array<string, mixed>  $data  données validées ; `statut_contrat` absent ou null = statut conservé
+     */
+    public function modifier(Contrat $contrat, array $data, string $organizationId): void
+    {
+        // CDI => date_fin null
+        if ($data['type_contrat'] === TypeContrat::CDI->value) {
+            $data['date_fin'] = null;
+        }
+
+        // Statut non envoyé : le statut actuel est conservé (la colonne n'accepte pas null).
+        if (($data['statut_contrat'] ?? null) === null) {
+            unset($data['statut_contrat']);
+        }
+
+        DB::transaction(function () use ($contrat, $data, $organizationId) {
+            $employe = $this->verrouillerEmploye($data['employe_id'], $organizationId);
+
+            $statutFinal = $data['statut_contrat'] ?? $contrat->statut_contrat->value;
+            if ($statutFinal === StatutContrat::ACTIF->value) {
+                $this->assertAucunAutreContratActif($employe->id, $contrat->id);
+                // Réactiver un contrat d'un salarié sorti équivaudrait à une réembauche non définie.
+                if ($contrat->statut_contrat !== StatutContrat::ACTIF) {
+                    $this->assertPasSorti($employe);
+                }
+            }
+            // Un contrat terminé sans date de fin n'a pas de période connue (ignoré comme dans la paie).
+            if ($statutFinal === StatutContrat::ACTIF->value || ($data['date_fin'] ?? null) !== null) {
+                $this->assertPasDeChevauchement($employe->id, $data['date_debut'], $data['date_fin'] ?? null, $contrat->id);
+            }
+
+            $contrat->update($data);
         });
     }
 
