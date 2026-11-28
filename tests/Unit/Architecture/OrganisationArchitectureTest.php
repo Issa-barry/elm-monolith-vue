@@ -59,7 +59,6 @@ class OrganisationArchitectureTest extends TestCase
         'app/Http/Controllers/Comptabilite/SoldeOuvertureTresorerieController.php' => self::A_DECOUPER,
         'app/Http/Controllers/ContratController.php' => self::A_DECOUPER,
         'app/Http/Controllers/Divers/IndexCommunicationController.php' => self::FONCTION_PARTAGEE,
-        'app/Http/Controllers/EmployeController.php' => self::A_DECOUPER,
         'app/Http/Controllers/EquipeLivraisonController.php' => self::A_DECOUPER,
         'app/Http/Controllers/FonctionRhController.php' => self::A_DECOUPER,
         'app/Http/Controllers/FournisseurController.php' => self::A_DECOUPER,

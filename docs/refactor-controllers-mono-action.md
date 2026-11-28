@@ -2355,3 +2355,65 @@ Autorisations inchangées et dans le même ordre (`authorize()` puis `PerimetreE
   `IndexEmployeController::__invoke` (complexité 14, couverture 80 %, CRAP 15,6), valeur
   identique à `EmployeController::index` avant le lot. La part non couverte est le filtre
   `search` (aucun test). Non réécrite : refactoring pur.
+
+## Lot RH-1b — RH & Personnel : `EmployeController`, actions d'écriture (28/11/2026)
+
+**Périmètre** : `store`, `update`, `destroy`, `transfererSite` → `app/Http/Controllers/Rh/Employes/`
+(`StoreEmployeController`, `UpdateEmployeController`, `DestroyEmployeController`,
+`TransfererSiteEmployeController`). `EmployeController.php` est supprimé et retiré de
+`OrganisationArchitectureTest`. `Route::resource(...)->only([...])` et la route
+`[EmployeController::class, 'transfererSite']` sont remplacés par `Route::post`,
+`Route::match(['put', 'patch'])`, `Route::delete` et `Route::patch` explicites.
+
+Méthodes privées classées selon leurs appelants réels :
+
+- partagées par la création et la modification :
+  - règles de saisie → `App\Support\Rh\ReglesEmploye` (statique) : `regles`, `messages`,
+    `resolveTelephone`, `telephoneUrgence` (avec la constante `INDICATIF_PAR_DEFAUT`) et
+    `assertEmailUniqueInOrg`, sur le modèle de `ClientUniqueness::assertEmailUniqueInOrg` ;
+  - données écrites dans le dossier → `App\Services\Rh\DossierEmployeService` (injecté par le
+    constructeur des deux contrôleurs) : `identiteCivile`, `dossierEmploye`,
+    `enregistrerDonneesSensibles` ;
+- propres à une action → restent dans son contrôleur : `creerEmploye` (avec sa transaction),
+  `assertPasDejaEmploye` et `completerIdentiteManquante` (création) ;
+  `assertTelephoneUniqueInOrg` et `assertTelephonePeutEtreEfface` (modification).
+
+Code déplacé à l'identique : le script de comparaison trouve les 17 méthodes d'origine, aucune
+perdue. 15 sont identiques ; `update` et `regles` ne diffèrent que par un commentaire qui citait
+`store()` ou `enregistrerDonneesSensibles()`, mis à jour avec le nouveau nom de classe.
+
+**Transactions** : les deux transactions restent dans le contrôleur de leur action et couvrent
+exactement les mêmes opérations, dans le même ordre :
+
+- création : `creerEmploye` (résolution de la Personne, verrou `lockForUpdate`, refus d'un second
+  dossier, complément d'identité, création de l'employé, données sensibles, affectation) ; le
+  `catch` de `UniqueConstraintViolationException` reste autour de l'appel ;
+- modification : mise à jour de la Personne, de l'employé, des données sensibles et de
+  l'affectation. Les contrôles d'unicité restent avant la transaction.
+
+`destroy` et `transfererSite` n'avaient pas de transaction et n'en ont toujours pas. Les 16 appels
+d'écriture, verrous et transactions de l'original se retrouvent tous. Autorisations inchangées et
+dans le même ordre pour chaque action : `authorize()` puis `PerimetreEmploye::peutModifier` pour la
+modification, le transfert et la suppression ; `authorize('create')` puis refus sans organisation
+(`abort_if`) pour la création.
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour `employes.store`, `.update`, `.destroy`, `.transferer-site`.
+- 21 fichiers de tests qui citent les routes `employes` ou `EmployeController` (les 16 du lot
+  RH-1a, plus `Comptabilite/SalaireDecaissementTest`, `SalaireEmployeDetailTest`,
+  `SalairePaiementSecuriteTest`, `Unit/UserTest` et `OrganisationArchitectureTest`) :
+  365 tests, 3 047 assertions, verts avant et après. Seul test modifié : la ligne
+  d'`EmployeController.php` retirée de la liste d'`OrganisationArchitectureTest`.
+- Pint, `lint:standards`, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces
+  contrôleurs. OpenAPI non concerné (routes web).
+- E2E `employe-site-transfer-flow` et `employe-telephone-flow` : 6 scénarios verts, lancés depuis
+  une copie isolée du projet, comme au lot RH-1a.
+- CRAP (`ub-mode-elm`, seuil 10, mesuré sans réécriture) : les 17 méthodes déplacées et les deux
+  constructeurs sont à 100 % de couverture et sous le seuil, avec les mêmes scores qu'avant le lot
+  (le plus élevé : `UpdateEmployeController::__invoke` et `ReglesEmploye::telephoneUrgence`, 7).
+
+Le sous-domaine Employés est conforme à la convention. Le domaine RH n'est pas clos : il reste
+notamment `ContratController`, `FonctionRhController`, `PaieController` et les contrôleurs
+`Rh/` multi-actions listés dans `OrganisationArchitectureTest`.

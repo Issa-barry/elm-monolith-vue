@@ -1,6 +1,6 @@
 # Création d'un employé — identité existante
 
-Point d'entrée : `EmployeController::store()` (écran RH « Nouvel employé »). La validation d'un
+Point d'entrée : `Rh\Employes\StoreEmployeController` (écran RH « Nouvel employé »). La validation d'un
 compte en attente (`AccountValidationService`) crée ou rattache aussi une fiche Employe, par
 `personne_id`.
 
