@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
+import { formatGNF } from '@/lib/utils';
 import { router } from '@inertiajs/vue3';
 import { RotateCcw } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
@@ -74,11 +75,6 @@ watch(
     },
     { immediate: true },
 );
-
-function formatGNF(val: number): string {
-    const n = Math.round(val);
-    return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' GNF';
-}
 
 function livreeApresRetour(l: RetourLigne): number {
     return l.quantite_chargee - l.deja_retournee - (l.quantite ?? 0);

@@ -262,8 +262,9 @@ dérogation valide + commande autorisée → **avertissement**, pas danger.
   n'est ajusté pour atteindre 100,0 %.
 - **Montants en GNF** (28/11/2026) : `formatGNF` de `resources/js/lib/utils.ts` (arrondi, espace
   normale entre les milliers, « 120 000 GNF »), jamais une copie locale (contrôle `format-gnf`).
-  Les 29 copies existantes divergent de la fonction partagée ; leur alignement change l'affichage
-  et se décide écran par écran.
+  Les 27 copies restantes divergent de la fonction partagée (arrondi, espace des milliers, valeur
+  absolue, libellé d'absence) ; leur alignement change l'affichage et se décide écran par écran.
+  Un montant entre -0,5 et 0 s'affiche « 0 GNF », jamais « -0 GNF ».
 - Réutiliser les composants partagés et les styles existants avant d'en créer de nouveaux.
 
 ### A10. Paramètres et choix Oui / Non

@@ -239,8 +239,6 @@ const FORMAT_GNF_LOCAUX_EXISTANTS = [
     'resources/js/pages/Vehicules/Show.vue',
     'resources/js/pages/Ventes/Create.vue',
     'resources/js/pages/Ventes/Edit.vue',
-    'resources/js/pages/Ventes/partials/AnnulationExceptionnelleDialog.vue',
-    'resources/js/pages/Ventes/partials/RetourDialog.vue',
     'resources/js/pages/Ventes/Show.vue',
 ];
 const FORMAT_GNF_LOCAL_RE =
