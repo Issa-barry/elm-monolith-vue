@@ -243,8 +243,11 @@ use App\Http\Controllers\Rh\Absences\ShowAbsenceController;
 use App\Http\Controllers\Rh\Absences\StoreAbsenceController;
 use App\Http\Controllers\Rh\Absences\UpdateAbsenceController;
 use App\Http\Controllers\Rh\AffectationRemunerationController;
+use App\Http\Controllers\Rh\Contrats\CreateContratController;
+use App\Http\Controllers\Rh\Contrats\EditContratController;
 use App\Http\Controllers\Rh\Contrats\EnregistrerSignatureContratController;
 use App\Http\Controllers\Rh\Contrats\GenererDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\IndexContratController;
 use App\Http\Controllers\Rh\Contrats\ShowDocumentContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerDocumentContratController;
@@ -1135,7 +1138,12 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{transmission}/transmettre', [TransmissionPaieController::class, 'transmettre'])->name('transmettre');
                 Route::post('{transmission}/annuler-validation', [TransmissionPaieController::class, 'annulerValidation'])->name('annuler-validation');
             });
-            Route::resource('contrats', ContratController::class)->except(['show']);
+            // Lecture : contrôleurs à action unique (lot C-1) ; écriture : ContratController jusqu'au
+            // lot C-2. Noms, URI et paramètre {contrat} identiques à Route::resource().
+            Route::get('contrats', IndexContratController::class)->name('contrats.index');
+            Route::get('contrats/create', CreateContratController::class)->name('contrats.create');
+            Route::get('contrats/{contrat}/edit', EditContratController::class)->name('contrats.edit');
+            Route::resource('contrats', ContratController::class)->only(['store', 'update', 'destroy']);
             // Contrat de travail généré (docs/rh-contrat-pdf.md, ADR 0044) ; ?preview=1 = aperçu.
             Route::get('contrats/{contrat}/pdf', TelechargerContratController::class)->name('contrats.pdf');
             Route::get('contrats/{contrat}/document', ShowDocumentContratController::class)->name('contrats.document');
