@@ -33,17 +33,29 @@ class DepensePolicy
             && in_array($depense->statut, [StatutDepense::BROUILLON, StatutDepense::REJETE, StatutDepense::ANNULE]);
     }
 
+    /** DEPVAL-002 : le plafond de montant est contrôlé par ValiderDepenseController. */
     public function valider(User $user, Depense $depense): bool
+    {
+        return $this->peutTraiterSoumission($user, $depense, 'depenses.valider');
+    }
+
+    /** DEPVAL-006 : le rejet ne dépend jamais du plafond. */
+    public function rejeter(User $user, Depense $depense): bool
+    {
+        return $this->peutTraiterSoumission($user, $depense, 'depenses.rejeter');
+    }
+
+    /**
+     * Aucun rôle ni aucune autre permission (`depenses.update` compris) ne remplace la permission
+     * demandée ; Super Admin passe par le Gate::before global (DEPVAL-001).
+     */
+    private function peutTraiterSoumission(User $user, Depense $depense, string $permission): bool
     {
         if ($user->organization_id !== $depense->organization_id) {
             return false;
         }
 
-        if ($user->isAdmin()) {
-            return true;
-        }
-
-        if (! $user->can('depenses.update')) {
+        if (! $user->can($permission)) {
             return false;
         }
 

@@ -88,7 +88,7 @@ class ShowDepenseController extends Controller
                 'can_edit' => $user->can('update', $depense),
                 'can_submit' => $user->can('view', $depense) && $depense->statut->value === 'brouillon',
                 'can_validate' => $user->can('valider', $depense) && $depense->statut->value === 'soumis',
-                'can_reject' => $user->can('valider', $depense) && $depense->statut->value === 'soumis',
+                'can_reject' => $user->can('rejeter', $depense) && $depense->statut->value === 'soumis',
                 'can_delete' => $user->can('delete', $depense),
             ],
         ]);

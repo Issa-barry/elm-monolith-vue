@@ -48,7 +48,7 @@ class DepenseValideeNotificationTest extends TestCase
         foreach (['admin_entreprise'] as $role) {
             Role::firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         }
-        foreach (['depenses.read', 'depenses.create', 'depenses.update'] as $perm) {
+        foreach (['depenses.read', 'depenses.create', 'depenses.update', 'depenses.valider'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
     }
@@ -62,7 +62,7 @@ class DepenseValideeNotificationTest extends TestCase
     {
         $user = User::factory()->create(['organization_id' => $this->org->id]);
         $user->assignRole('admin_entreprise');
-        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.update']);
+        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.valider']);
         $user->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
 
         DroitCreationDepense::updateOrCreate(

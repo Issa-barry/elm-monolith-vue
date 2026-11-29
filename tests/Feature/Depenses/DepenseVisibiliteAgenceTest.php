@@ -170,7 +170,7 @@ class DepenseVisibiliteAgenceTest extends TestCase
 
     public function test_agences_ou_le_role_valide_sont_consultables(): void
     {
-        $manager = $this->utilisateur('manager', [$this->siteA], ['depenses.update']);
+        $manager = $this->utilisateur('manager', [$this->siteA], ['depenses.valider']);
         DroitCreationDepense::create([
             'organization_id' => $this->org->id,
             'role_name' => 'manager',
@@ -187,6 +187,24 @@ class DepenseVisibiliteAgenceTest extends TestCase
                 ->where('depenses.total', 2)
                 ->has('sites', 2)
             );
+    }
+
+    public function test_modifier_sans_permission_de_validation_n_ouvre_pas_les_agences_du_droit(): void
+    {
+        $manager = $this->utilisateur('manager', [$this->siteA], ['depenses.update']);
+        DroitCreationDepense::create([
+            'organization_id' => $this->org->id,
+            'role_name' => 'manager',
+            'is_actif' => true,
+            'peut_valider' => true,
+            'perimetre' => 'agences_selectionnees',
+            'sites' => [$this->siteB->id],
+            'plafond_validation' => 1000000,
+        ]);
+
+        $this->actingAs($manager)
+            ->get(route('depenses.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('depenses.total', 1));
     }
 
     public function test_ses_propres_saisies_restent_visibles_hors_perimetre(): void

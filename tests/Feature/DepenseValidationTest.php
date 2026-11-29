@@ -17,8 +17,8 @@ use Tests\TestCase;
 
 /**
  * Tests du workflow de validation des dépenses :
- * - DepensePolicy::valider (bypass RBAC/agences — Super Admin ET Admin
- *   Entreprise, cf. isAdmin())
+ * - DepensePolicy::valider / rejeter : permissions `depenses.valider` / `depenses.rejeter`,
+ *   jamais remplacées par `depenses.update` ni par un rôle (Super Admin : Gate::before)
  * - Plafond de montant, contrôlé séparément dans ValiderDepenseController
  *   (Super Admin seul reste sans plafond — Admin Entreprise y est soumis
  *   comme tout autre rôle, cf. section dédiée plus bas)
@@ -64,7 +64,7 @@ class DepenseValidationTest extends TestCase
         foreach (['super_admin', 'admin_entreprise', 'manager'] as $role) {
             Role::firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         }
-        foreach (['depenses.read', 'depenses.create', 'depenses.update'] as $perm) {
+        foreach (['depenses.read', 'depenses.create', 'depenses.update', 'depenses.valider', 'depenses.rejeter'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
     }
@@ -79,7 +79,7 @@ class DepenseValidationTest extends TestCase
     {
         $user = User::factory()->create(['organization_id' => $this->org->id]);
         $user->assignRole('admin_entreprise');
-        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.update']);
+        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.valider', 'depenses.rejeter']);
         $user->sites()->attach(($site ?? $this->siteA)->id, ['role' => 'employe', 'is_default' => true]);
 
         return $user;
@@ -93,7 +93,7 @@ class DepenseValidationTest extends TestCase
     {
         $user = User::factory()->create(['organization_id' => $this->org->id]);
         $user->assignRole('super_admin');
-        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.update']);
+        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.valider', 'depenses.rejeter']);
         $user->sites()->attach(($site ?? $this->siteA)->id, ['role' => 'employe', 'is_default' => true]);
 
         return $user;
@@ -121,7 +121,7 @@ class DepenseValidationTest extends TestCase
     {
         $user = User::factory()->create(['organization_id' => $this->org->id]);
         $user->assignRole('manager');
-        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.update']);
+        $user->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.valider', 'depenses.rejeter']);
         $user->sites()->attach(($site ?? $this->siteA)->id, ['role' => 'employe', 'is_default' => true]);
 
         return $user;
@@ -322,6 +322,7 @@ class DepenseValidationTest extends TestCase
     public function test_ne_peut_pas_valider_depense_brouillon(): void
     {
         $admin = $this->adminUser();
+        $this->droitValiderAdminEntreprise();
         $depense = Depense::factory()->brouillon()->create([
             'organization_id' => $this->org->id,
             'depense_type_id' => $this->type->id,
@@ -560,21 +561,197 @@ class DepenseValidationTest extends TestCase
         ]);
     }
 
-    public function test_admin_entreprise_sans_plafond_configure_ne_peut_rien_valider(): void
+    public function test_admin_entreprise_sans_droit_configure_ne_peut_rien_valider(): void
     {
-        // Aucune ligne DroitCreationDepense du tout pour admin_entreprise →
-        // deny-by-default (0), plus de bypass isAdmin() sur le montant.
+        // Aucune ligne DroitCreationDepense pour admin_entreprise : depuis le 29/11/2026 la policy
+        // ne le dispense plus du périmètre (DEPVAL-001), le refus arrive donc dès l'autorisation.
         $admin = $this->adminUser($this->siteA);
         $depense = $this->depenseSoumiseMontant(1);
 
         $this->actingAs($admin)
             ->patch(route('depenses.valider', $depense))
-            ->assertRedirect()
-            ->assertSessionHasErrors(['montant']);
+            ->assertForbidden();
 
         $this->assertDatabaseHas('depenses', [
             'id' => $depense->id,
             'statut' => StatutDepense::SOUMIS->value,
         ]);
+    }
+    // ── Permissions « Dépenses — valider » / « Dépenses — rejeter » (DEPVAL-002) ──
+
+    private function managerAvecPermissions(array $permissions): User
+    {
+        $user = User::factory()->create(['organization_id' => $this->org->id]);
+        $user->assignRole('manager');
+        $user->givePermissionTo(['depenses.read', ...$permissions]);
+        $user->sites()->attach($this->siteA->id, ['role' => 'employe', 'is_default' => true]);
+
+        return $user;
+    }
+
+    /** Incident prod 29/11/2026 : « Dépenses — valider » coché sans « Modifier » → 403. */
+    public function test_permission_valider_sans_modifier_suffit_pour_valider(): void
+    {
+        $manager = $this->managerAvecPermissions(['depenses.valider']);
+        $this->droitValider('toutes_agences');
+        $depense = $this->depenseSoumise($this->siteB);
+
+        $this->actingAs($manager)
+            ->patch(route('depenses.valider', $depense))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('depenses', [
+            'id' => $depense->id,
+            'statut' => StatutDepense::VALIDE->value,
+        ]);
+    }
+
+    public function test_modifier_sans_permission_valider_ne_permet_plus_de_valider_ni_rejeter(): void
+    {
+        $manager = $this->managerAvecPermissions(['depenses.update']);
+        $this->droitValider('toutes_agences');
+        $depense = $this->depenseSoumise($this->siteA);
+
+        $this->actingAs($manager)
+            ->patch(route('depenses.valider', $depense))
+            ->assertForbidden();
+        $this->actingAs($manager)
+            ->patch(route('depenses.rejeter', $depense), ['motif_rejet' => 'Non conforme'])
+            ->assertForbidden();
+
+        $this->actingAs($manager)
+            ->get(route('depenses.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('depenses.data.0.can_valider', false)
+                ->where('depenses.data.0.can_rejeter', false)
+            );
+    }
+
+    public function test_valider_sans_rejeter_ne_permet_pas_de_rejeter(): void
+    {
+        $manager = $this->managerAvecPermissions(['depenses.valider']);
+        $this->droitValider('toutes_agences');
+        $depense = $this->depenseSoumise($this->siteA);
+
+        $this->actingAs($manager)
+            ->get(route('depenses.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('depenses.data.0.can_valider', true)
+                ->where('depenses.data.0.can_rejeter', false)
+            );
+        $this->actingAs($manager)
+            ->get(route('depenses.show', $depense))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('depense.can_validate', true)
+                ->where('depense.can_reject', false)
+            );
+        $this->actingAs($manager)
+            ->patch(route('depenses.rejeter', $depense), ['motif_rejet' => 'Non conforme'])
+            ->assertForbidden();
+    }
+
+    public function test_index_can_rejeter_ignore_le_plafond(): void
+    {
+        $manager = $this->managerUser($this->siteA);
+        $this->droitValider('toutes_agences', plafond: 500000);
+        $this->depenseSoumiseMontant(500001);
+
+        $this->actingAs($manager)
+            ->get(route('depenses.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('depenses.data.0.can_valider', false)
+                ->where('depenses.data.0.can_rejeter', true)
+            );
+    }
+
+    public function test_la_migration_accorde_valider_et_rejeter_aux_roles_qui_validaient_deja(): void
+    {
+        $validateur = Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        $validateur->givePermissionTo('depenses.update');
+        $this->droitValider('toutes_agences');
+
+        $sansDroit = Role::create(['name' => 'comptable', 'guard_name' => 'web']);
+        $sansDroit->givePermissionTo('depenses.update');
+
+        $migration = require database_path('migrations/2026_11_29_100000_backfill_permissions_valider_rejeter_depenses.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertTrue($validateur->fresh()->hasPermissionTo('depenses.valider'));
+        $this->assertTrue($validateur->fresh()->hasPermissionTo('depenses.rejeter'));
+        $this->assertFalse($sansDroit->fresh()->hasPermissionTo('depenses.valider'));
+        $this->assertFalse($sansDroit->fresh()->hasPermissionTo('depenses.rejeter'));
+    }
+
+    public function test_permission_rejeter_seule_suffit_pour_rejeter_sans_donner_valider(): void
+    {
+        $manager = $this->managerAvecPermissions(['depenses.rejeter']);
+        $this->droitValider('toutes_agences');
+        $aValider = $this->depenseSoumise($this->siteA);
+        $aRejeter = $this->depenseSoumise($this->siteA);
+
+        $this->actingAs($manager)
+            ->patch(route('depenses.valider', $aValider))
+            ->assertForbidden();
+        $this->actingAs($manager)
+            ->patch(route('depenses.rejeter', $aRejeter), ['motif_rejet' => 'Non conforme'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('depenses', ['id' => $aValider->id, 'statut' => StatutDepense::SOUMIS->value]);
+        $this->assertDatabaseHas('depenses', ['id' => $aRejeter->id, 'statut' => StatutDepense::REJETE->value]);
+    }
+
+    public function test_valider_et_rejeter_ne_donnent_pas_le_droit_de_modifier(): void
+    {
+        $manager = $this->managerAvecPermissions(['depenses.valider', 'depenses.rejeter']);
+        $this->droitValider('toutes_agences');
+        $depense = Depense::factory()->rejete()->create([
+            'organization_id' => $this->org->id,
+            'depense_type_id' => $this->type->id,
+            'site_id' => $this->siteA->id,
+        ]);
+
+        $this->actingAs($manager)->get(route('depenses.edit', $depense))->assertForbidden();
+        $this->actingAs($manager)
+            ->put(route('depenses.update', $depense), ['montant' => 1000])
+            ->assertForbidden();
+        $this->actingAs($manager)
+            ->get(route('depenses.show', $depense))
+            ->assertInertia(fn (Assert $page) => $page->where('depense.can_edit', false));
+    }
+
+    public function test_admin_entreprise_sans_permission_valider_ni_rejeter_recoit_403(): void
+    {
+        $admin = User::factory()->create(['organization_id' => $this->org->id]);
+        $admin->assignRole('admin_entreprise');
+        $admin->givePermissionTo(['depenses.read', 'depenses.create', 'depenses.update']);
+        $admin->sites()->attach($this->siteA->id, ['role' => 'employe', 'is_default' => true]);
+        $this->droitValiderAdminEntreprise();
+        $depense = $this->depenseSoumise($this->siteA);
+
+        $this->actingAs($admin)
+            ->patch(route('depenses.valider', $depense))
+            ->assertForbidden();
+        $this->actingAs($admin)
+            ->patch(route('depenses.rejeter', $depense), ['motif_rejet' => 'Non conforme'])
+            ->assertForbidden();
+    }
+
+    public function test_la_migration_couvre_l_ancienne_dispense_admin_sans_jamais_accorder_modifier(): void
+    {
+        $admin = Role::firstOrCreate(['name' => 'admin_entreprise', 'guard_name' => 'web']);
+        $this->droitValiderAdminEntreprise();
+
+        $sansDroit = Role::create(['name' => 'comptable', 'guard_name' => 'web']);
+
+        $migration = require database_path('migrations/2026_11_29_100000_backfill_permissions_valider_rejeter_depenses.php');
+        $migration->up();
+
+        $this->assertTrue($admin->fresh()->hasPermissionTo('depenses.valider'));
+        $this->assertTrue($admin->fresh()->hasPermissionTo('depenses.rejeter'));
+        $this->assertFalse($admin->fresh()->hasPermissionTo('depenses.update'));
+        $this->assertFalse($sansDroit->fresh()->hasPermissionTo('depenses.valider'));
     }
 }

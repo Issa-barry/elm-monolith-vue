@@ -34,7 +34,7 @@ class DepenseConcerneConsultantParrainTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->initOrgAndUser(['depenses.read', 'depenses.create', 'depenses.update', 'depenses.delete', 'parametres.read', 'parametres.update']);
+        $this->initOrgAndUser(['depenses.read', 'depenses.create', 'depenses.update', 'depenses.delete', 'depenses.valider', 'parametres.read', 'parametres.update']);
         $this->actingAs($this->user);
 
         DroitCreationDepense::create([
