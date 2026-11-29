@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\VarianteStock;
 use App\Services\MouvementStockService;
 use App\Services\TransfertLogistiqueService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Tests\Concerns\HasProduitVariante;
@@ -200,5 +201,127 @@ class TransfertLogistiqueStockTest extends TestCase
         ]);
         // Le site source, lui, n'est jamais touché par une invalidation de réception.
         $this->assertEquals(70, VarianteStock::where('produit_variante_id', $variante->id)->where('site_id', $this->siteSource->id)->value('qte_stock'));
+    }
+
+    public function test_une_reception_ressaisie_apres_invalidation_entre_en_stock(): void
+    {
+        $this->seedStock($this->siteSource, 2000);
+        $this->seedStock($this->siteDestination, 0);
+        $variante = $this->produit->variantePrincipale()->first();
+
+        $transfert = $this->makeTransfertEnChargement(1700);
+        TransfertLogistiqueService::avancerStatut($transfert);
+        $this->receptionner($transfert, 1700);
+
+        MouvementStockService::supprimerEntreeDestination($transfert->fresh());
+        $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+        $this->assertEquals(0, $this->stockDe($this->siteDestination));
+
+        $this->receptionner($transfert, 1719);
+
+        // TRF-141126-009 : la nouvelle réception était ignorée, Lambanyi n'avait jamais reçu les 1 719.
+        $this->assertEquals(1719, $this->stockDe($this->siteDestination));
+        $actives = MouvementStock::where('produit_variante_id', $variante->id)
+            ->where('site_id', $this->siteDestination->id)
+            ->where('type', 'entree')
+            ->whereNull('annule_par_id')
+            ->get();
+        $this->assertCount(1, $actives);
+        $this->assertEquals(1719, $actives->first()->quantite);
+        $this->assertEquals(1, $actives->first()->occurrence);
+        $this->assertEquals(300, $this->stockDe($this->siteSource));
+    }
+
+    public function test_deux_invalidations_successives_puis_reception(): void
+    {
+        $this->seedStock($this->siteSource, 100);
+        $this->seedStock($this->siteDestination, 10);
+
+        $transfert = $this->makeTransfertEnChargement(30);
+        TransfertLogistiqueService::avancerStatut($transfert);
+
+        foreach ([30, 28] as $recue) {
+            $this->receptionner($transfert, $recue);
+            MouvementStockService::supprimerEntreeDestination($transfert->fresh());
+            $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+            $this->assertEquals(10, $this->stockDe($this->siteDestination));
+        }
+
+        $this->receptionner($transfert, 29);
+
+        $this->assertEquals(39, $this->stockDe($this->siteDestination));
+
+        // Tout l'historique reste au journal : trois entrées (deux annulées, une active) et un
+        // contre-mouvement par invalidation, chacun à son rang.
+        $entrees = MouvementStock::where('site_id', $this->siteDestination->id)->where('type', 'entree')->orderBy('occurrence')->get();
+        $this->assertSame([0, 1, 2], $entrees->pluck('occurrence')->all());
+        $this->assertSame([30, 28, 29], $entrees->pluck('quantite')->all());
+        $this->assertNotNull($entrees[0]->annule_par_id);
+        $this->assertNotNull($entrees[1]->annule_par_id);
+        $this->assertNull($entrees[2]->annule_par_id);
+
+        $contreMouvements = MouvementStock::where('site_id', $this->siteDestination->id)->where('type', 'sortie')->orderBy('occurrence')->get();
+        $this->assertSame([0, 1], $contreMouvements->pluck('occurrence')->all());
+        $this->assertSame([$entrees[0]->annule_par_id, $entrees[1]->annule_par_id], $contreMouvements->pluck('id')->all());
+        $this->assertTrue($contreMouvements->every(fn (MouvementStock $m) => $m->annule_par_id === null));
+
+        // Le site source n'a qu'une sortie, celle du départ.
+        $this->assertEquals(1, MouvementStock::where('site_id', $this->siteSource->id)->count());
+        $this->assertEquals(70, $this->stockDe($this->siteSource));
+    }
+
+    public function test_lindex_refuse_deux_mouvements_au_meme_rang(): void
+    {
+        $this->seedStock($this->siteSource, 100);
+        $this->seedStock($this->siteDestination, 0);
+
+        $transfert = $this->makeTransfertEnChargement(30);
+        TransfertLogistiqueService::avancerStatut($transfert);
+        $this->receptionner($transfert, 30);
+        $entree = MouvementStock::where('site_id', $this->siteDestination->id)->where('type', 'entree')->firstOrFail();
+
+        // Deux réceptions concurrentes calculeraient le même rang : la seconde écriture est refusée,
+        // et la transaction de réception qui la porte est annulée en entier.
+        $this->expectException(UniqueConstraintViolationException::class);
+        MouvementStock::create($entree->only([
+            'organization_id', 'site_id', 'produit_variante_id', 'type', 'quantite', 'date',
+            'source_type', 'source_id', 'occurrence', 'created_by',
+        ]));
+    }
+
+    public function test_une_reception_rejouee_sans_invalidation_nentre_quune_fois(): void
+    {
+        $this->seedStock($this->siteSource, 100);
+        $this->seedStock($this->siteDestination, 0);
+
+        $transfert = $this->makeTransfertEnChargement(30);
+        TransfertLogistiqueService::avancerStatut($transfert);
+        $this->receptionner($transfert, 30);
+
+        MouvementStockService::enregistrerEntreeDestination($transfert->fresh());
+
+        $this->assertEquals(30, $this->stockDe($this->siteDestination));
+        $this->assertEquals(1, MouvementStock::where('site_id', $this->siteDestination->id)->where('type', 'entree')->count());
+    }
+
+    private function receptionner(TransfertLogistique $transfert, int $recue): void
+    {
+        $ligne = $transfert->fresh()->lignes()->first();
+        $ligne->update([
+            'quantite_recue' => $recue,
+            'ecart_type' => match ($recue <=> $ligne->quantite_chargee) {
+                0 => TypeEcartLogistique::CONFORME->value,
+                1 => TypeEcartLogistique::SURPLUS->value,
+                -1 => TypeEcartLogistique::MANQUANT->value,
+            },
+        ]);
+        TransfertLogistiqueService::avancerStatut($transfert->fresh());
+    }
+
+    private function stockDe(Site $site): int
+    {
+        $variante = $this->produit->variantePrincipale()->first();
+
+        return (int) VarianteStock::where('produit_variante_id', $variante->id)->where('site_id', $site->id)->value('qte_stock');
     }
 }
