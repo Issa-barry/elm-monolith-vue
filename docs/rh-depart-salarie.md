@@ -70,7 +70,8 @@ salarié actif ne changent pas.
 
 Les boutons ne s'affichent que si le serveur accepterait l'action (`peut_gerer_depart`). Le statut
 « Sorti » ne se choisit plus dans le formulaire de l'employé (création : Actif ou Suspendu ; un
-salarié sorti garde son statut).
+salarié sorti garde son statut). Il ne se choisit pas non plus à la validation d'un compte, qui ne
+modifie jamais le statut d'une fiche existante (28/11/2026).
 
 ## 6. Données
 

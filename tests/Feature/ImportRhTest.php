@@ -500,6 +500,22 @@ class ImportRhTest extends TestCase
         $this->assertStringContainsString('ne relève pas de vos agences', $this->ligne($import, '000001')['erreurs'][0]);
     }
 
+    public function test_un_utilisateur_limite_rattache_a_aucune_agence_ne_modifie_aucun_salarie(): void
+    {
+        // Sans agence de rattachement, aucun salarié ne relève de lui : une liste vide ne veut pas
+        // dire « toutes les agences » (réservé à l'administrateur et au superviseur). Le middleware
+        // RequireSiteAssigned refuse déjà ce cas en amont : le parseur ne s'appuie pas sur lui.
+        $this->salarie('000001');
+        $sansAgence = $this->utilisateur(self::COMPLET);
+        $sansAgence->sites()->detach();
+
+        $chemin = $this->fichier([['matricule' => '000001', 'date_embauche' => '01/02/2024']])->getRealPath();
+        $rapport = app(ImportRhParser::class)->analyserFichier($chemin, $sansAgence->fresh());
+
+        $ligne = collect($rapport['lignes'])->firstWhere('matricule', '000001');
+        $this->assertStringContainsString('ne relève pas de vos agences', $ligne['erreurs'][0]);
+    }
+
     public function test_isolation_entre_organisations_y_compris_pour_le_super_admin(): void
     {
         $autreOrg = Organization::factory()->create();

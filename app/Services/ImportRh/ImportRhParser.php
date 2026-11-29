@@ -95,7 +95,7 @@ class ImportRhParser
             'lit_salaire' => $voitSalaires && $colonneSalaire,
             'peut_creer_contrat' => $acteur->can('rh-contrats.create'),
             'pdg_designe' => $this->pdg->actuel($acteur->organization_id) !== null,
-            'sites_ecriture' => $this->siteScope->assignedSiteIds($acteur),
+            'sites_ecriture' => $this->sitesEcriture($acteur),
             'employes' => Employe::with(['personne', 'service', 'fonction', 'contratActif'])
                 ->where('organization_id', $acteur->organization_id)
                 ->get()
@@ -181,7 +181,7 @@ class ImportRhParser
         }
 
         $sites = $contexte['sites_ecriture'];
-        if ($sites->isNotEmpty() && ($employe->site_id === null || ! $sites->contains($employe->site_id))) {
+        if ($sites !== null && ($employe->site_id === null || ! $sites->contains($employe->site_id))) {
             $resultat['erreurs'][] = 'Ce salarié ne relève pas de vos agences.';
 
             return null;
@@ -240,6 +240,15 @@ class ImportRhParser
         }
 
         return $trouve;
+    }
+
+    /**
+     * Agences dont l'acteur peut modifier les salariés : null = toutes (administrateur,
+     * superviseur) ; une liste vide = aucune.
+     */
+    private function sitesEcriture(User $acteur): ?Collection
+    {
+        return $acteur->agitSurToutesLesAgences() ? null : $this->siteScope->assignedSiteIds($acteur);
     }
 
     /** Retourne true si un contrat sera créé. */

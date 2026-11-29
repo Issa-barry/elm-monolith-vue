@@ -2,10 +2,10 @@
 
 namespace App\Support\User;
 
-use App\Enums\StatutEmploye;
 use App\Enums\TypeEmploye;
 use App\Models\FonctionRh;
 use App\Models\User;
+use App\Support\Rh\OptionsEmploye;
 
 /**
  * Props de la page Users/Index — extrait de l'ancien `UserController::indexProps()` pour être
@@ -87,7 +87,7 @@ final class UserIndexPayload
                     ->get(['id', 'libelle'])->map(fn (FonctionRh $f) => ['value' => $f->id, 'label' => $f->libelle])
                 : [],
             'type_employe_options' => TypeEmploye::options(),
-            'statut_employe_options' => StatutEmploye::options(),
+            'statut_employe_options' => OptionsEmploye::statutsSaisissables(),
             // Le libellé de rôle (colonne "Rôle" de cette liste, via <RoleBadges>) vient
             // désormais de auth.role_labels (partagé globalement par HandleInertiaRequests,
             // même scope organisation ∪ système) — plus besoin d'une prop dédiée ici.

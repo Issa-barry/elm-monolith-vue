@@ -134,6 +134,35 @@ class AccountValidationServiceTest extends TestCase
         $this->assertSame($this->fonction->id, $employeExistant->fresh()->fonction_rh_id);
     }
 
+    public function test_la_validation_ne_change_pas_le_statut_d_une_fiche_employe_existante(): void
+    {
+        // Salarié sorti par « Enregistrer le départ » (docs/rh-depart-salarie.md) : seule
+        // « Annuler le départ » le rétablit, jamais la validation de son compte.
+        $user = $this->pendingUser();
+        $employeSorti = Employe::create([
+            'organization_id' => $this->org->id,
+            'personne_id' => $user->personne_id,
+            'matricule' => 'EMP-SORTI',
+            'type_employe' => 'interne',
+            'statut' => 'sorti',
+            'date_sortie' => today()->subMonth()->toDateString(),
+            'motif_sortie' => 'Démission',
+        ]);
+
+        $this->service->valider($user, [
+            'is_staff_avec_fiche_employe' => true,
+            'role_id' => $this->roleOrg->id,
+            'site_id' => $this->site->id,
+            'fonction_rh_id' => $this->fonction->id,
+            'type_employe' => 'interne',
+            'statut' => 'actif',
+        ], $this->adminEntreprise);
+
+        $employeSorti->refresh();
+        $this->assertSame('sorti', $employeSorti->statut->value);
+        $this->assertNotNull($employeSorti->date_sortie);
+    }
+
     public function test_super_admin_nest_attribuable_que_par_un_acteur_deja_super_admin(): void
     {
         $user = $this->pendingUser();

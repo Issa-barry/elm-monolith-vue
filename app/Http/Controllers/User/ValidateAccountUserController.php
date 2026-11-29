@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\User;
 
-use App\Enums\StatutEmploye;
 use App\Enums\TypeEmploye;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Rh\AccountValidationService;
+use App\Support\Rh\OptionsEmploye;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -36,7 +36,8 @@ class ValidateAccountUserController extends Controller
             'site_id' => 'nullable|string|exists:sites,id',
             'fonction_rh_id' => [$isStaff ? 'required' : 'nullable', 'string', 'exists:fonctions_rh,id'],
             'type_employe' => [$isStaff ? 'required' : 'nullable', Rule::in(TypeEmploye::values())],
-            'statut' => [$isStaff ? 'required' : 'nullable', Rule::in(StatutEmploye::values())],
+            // « Sorti » exclu : le départ ne s'enregistre que par « Enregistrer le départ » (DepartEmployeService).
+            'statut' => [$isStaff ? 'required' : 'nullable', Rule::in(array_column(OptionsEmploye::statutsSaisissables(), 'value'))],
         ], [
             'fonction_rh_id.required' => 'La fonction RH est obligatoire pour un membre du personnel.',
             'type_employe.required' => 'Le type d\'employé est obligatoire pour un membre du personnel.',

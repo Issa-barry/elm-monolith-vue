@@ -2,7 +2,8 @@
 
 Point d'entrée : `Rh\Employes\StoreEmployeController` (écran RH « Nouvel employé »). La validation d'un
 compte en attente (`AccountValidationService`) crée ou rattache aussi une fiche Employe, par
-`personne_id`.
+`personne_id`, sous le même verrou de la Personne que la création RH. Une fiche rattachée garde son
+statut : la validation ne propose ni n'accepte « Sorti » (28/11/2026).
 
 ## Modèle
 

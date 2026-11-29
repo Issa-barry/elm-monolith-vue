@@ -18,6 +18,8 @@ Employés → Mettre à jour par fichier → Exporter pour mise à jour → modi
 - **IMPRH-002** — Chaque ligne est retrouvée par son **matricule**, dans l'organisation de
   l'utilisateur. Introuvable (ou d'une autre organisation : même message), hors des agences de
   l'utilisateur, ou présent sur plusieurs lignes : erreur. **Aucun salarié n'est jamais créé.**
+  Toutes les agences seulement pour l'administrateur et le superviseur : un utilisateur rattaché à
+  aucune agence n'en modifie aucune (28/11/2026).
 - **IMPRH-003** — Colonnes lues, liste fermée : `date_embauche`, `service`, `fonction`,
   `contrat_type`, `contrat_date_debut`, `contrat_date_fin`, `salaire_base`. Les colonnes `nom`,
   `prenom`, `agence` (et toute autre) ne sont jamais écrites.
