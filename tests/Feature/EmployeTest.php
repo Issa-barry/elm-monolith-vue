@@ -63,7 +63,7 @@ class EmployeTest extends TestCase
             'telephone' => $telephone,
             // Toujours en phase avec `telephone`, comme le fait Personne::resoudreOuCreer() en
             // usage réel — sinon les contrôles d'unicité par telephone_normalise (cf.
-            // EmployeController::assertTelephoneUniqueInOrg) ne trouveraient jamais cette fixture.
+            // UpdateEmployeController::assertTelephoneUniqueInOrg) ne trouveraient jamais cette fixture.
             'telephone_normalise' => Personne::normaliserTelephone($telephone),
         ]);
 
@@ -85,6 +85,24 @@ class EmployeTest extends TestCase
         $this->actingAs($this->user)
             ->get(route('employes.index'))
             ->assertStatus(200);
+    }
+
+    public function test_le_filtre_recherche_trouve_par_matricule_exact_nom_prenom_telephone_et_e_mail(): void
+    {
+        $diallo = $this->makeEmploye(['matricule' => '000101', 'nom' => 'DIALLO', 'prenom' => 'Mamadou', 'telephone' => '+224621234567']);
+        $diallo->personne->update(['email' => 'mamadou.diallo@exemple.test']);
+        $this->makeEmploye(['matricule' => '000102', 'nom' => 'CAMARA', 'prenom' => 'Aïssatou', 'telephone' => '+224629876543']);
+
+        $trouves = fn (string $recherche) => collect($this->actingAs($this->user)->get(route('employes.index', ['search' => $recherche]))
+            ->assertOk()->viewData('page')['props']['employes'])->pluck('matricule')->all();
+
+        $this->assertSame(['000101'], $trouves('000101'), 'matricule exact');
+        $this->assertSame([], $trouves('00010'), 'matricule partiel : pas de correspondance');
+        $this->assertSame(['000101'], $trouves('DIAL'), 'nom partiel');
+        $this->assertSame(['000102'], $trouves('Aïss'), 'prénom partiel');
+        $this->assertSame(['000102'], $trouves('29876543'), 'téléphone partiel');
+        $this->assertSame(['000101'], $trouves('mamadou.diallo@'), 'e-mail partiel');
+        $this->assertSame(['000101', '000102'], collect($trouves(''))->sort()->values()->all(), 'recherche vide : tous');
     }
 
     public function test_index_redirects_unauthenticated(): void

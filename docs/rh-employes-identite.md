@@ -170,7 +170,9 @@ agences (ADR 0025) ; un employé sans agence n'apparaît qu'à ces derniers. Fil
 - consulter la fiche : agences de rattachement, ou vision de toutes les agences ;
 - modifier, transférer, supprimer l'employé, créer, modifier ou supprimer ses contrats : agences de
   rattachement, sauf administrateur ou superviseur (ADR 0034) — la vision de toutes les agences
-  n'ouvre que la lecture ;
+  n'ouvre que la lecture. Le contrat d'un salarié supprimé suit l'agence de ce salarié, et le
+  formulaire de modification d'un contrat ne propose que les salariés des agences de rattachement
+  (28/11/2026) ;
 - toujours limité à l'organisation, super administrateur compris.
 Les boutons Modifier / Supprimer / Nouveau contrat de la liste et de la fiche suivent la même règle
 (`dans_perimetre_ecriture` calculé par le serveur). Le formulaire de création de contrat ne propose

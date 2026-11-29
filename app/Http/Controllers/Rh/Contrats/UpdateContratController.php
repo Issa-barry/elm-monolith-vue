@@ -21,7 +21,7 @@ class UpdateContratController extends Controller
     public function __invoke(Request $request, Contrat $contrat): RedirectResponse
     {
         $this->authorize('update', $contrat);
-        DroitsContrat::exigerPerimetre($contrat->employe);
+        DroitsContrat::exigerPerimetreContrat($contrat);
 
         // Organisation du contrat, pas celle de l'acteur : le Gate::before du super administrateur
         // laisse passer la Policy, l'employé cible doit rester dans l'organisation du contrat.

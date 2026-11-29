@@ -14,6 +14,20 @@ use App\Support\Rh\LiensContactUrgence;
 class DossierEmployeService
 {
     /**
+     * Nom en majuscules, prénom avec une majuscule initiale par mot : même forme à la création et à
+     * la modification.
+     *
+     * @return array{nom: string, prenom: string}
+     */
+    public function nomEtPrenom(array $data): array
+    {
+        return [
+            'nom' => mb_strtoupper($data['nom'], 'UTF-8'),
+            'prenom' => mb_convert_case(mb_strtolower($data['prenom'], 'UTF-8'), MB_CASE_TITLE, 'UTF-8'),
+        ];
+    }
+
+    /**
      * Le sexe n'est plus saisi : il est déduit de la civilité pour garder `personnes.sexe` cohérent.
      *
      * @return array<string, mixed>

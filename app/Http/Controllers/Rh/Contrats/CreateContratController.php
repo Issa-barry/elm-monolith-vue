@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Rh\Contrats;
 
 use App\Enums\StatutContrat;
+use App\Enums\StatutEmploye;
 use App\Enums\StatutTypeRemuneration;
 use App\Enums\TypeContrat;
 use App\Http\Controllers\Controller;
@@ -31,7 +32,7 @@ class CreateContratController extends Controller
         $user = auth()->user();
         $employes = Employe::with('personne')
             ->where('organization_id', $orgId)
-            ->where('statut', 'actif')
+            ->where('statut', StatutEmploye::ACTIF->value)
             ->when(! $user->agitSurToutesLesAgences(), fn ($q) => $q->whereIn('site_id', app(SiteScopeService::class)->assignedSiteIds($user)))
             ->get(['id', 'personne_id', 'matricule'])
             ->sortBy('nom')

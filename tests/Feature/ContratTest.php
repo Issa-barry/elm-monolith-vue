@@ -215,6 +215,60 @@ class ContratTest extends TestCase
         $this->assertSame(['000400' => null, '000500' => null], collect($this->primesAffichees($this->user))->sortKeys()->all());
     }
 
+    // ── agence de rattachement : contrat d'un salarié supprimé, liste du formulaire ──
+
+    private function gerantDuDepot(array $permissions): User
+    {
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        foreach ($permissions as $p) {
+            Permission::firstOrCreate(['name' => $p, 'guard_name' => 'web']);
+        }
+        $gerant = User::factory()->create(['organization_id' => $this->org->id]);
+        $gerant->assignRole('manager');
+        $gerant->givePermissionTo($permissions);
+        $gerant->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        return $gerant;
+    }
+
+    public function test_le_contrat_d_un_salarie_supprime_reste_soumis_a_l_agence_de_ce_salarie(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $horsAgence = $this->makeEmploye(['site_id' => $kaloum->id]);
+        $contratHorsAgence = $this->makeContrat($horsAgence);
+        $dansAgence = $this->makeEmploye(['site_id' => $this->site->id]);
+        $contratDansAgence = $this->makeContrat($dansAgence);
+        $horsAgence->delete();
+        $dansAgence->delete();
+
+        $gerant = $this->gerantDuDepot(['rh-contrats.read', 'rh-contrats.update', 'rh-contrats.delete']);
+
+        $this->actingAs($gerant)->get(route('contrats.edit', $contratHorsAgence))->assertForbidden();
+        $this->actingAs($gerant)->delete(route('contrats.destroy', $contratHorsAgence))->assertForbidden();
+        $this->assertNotSoftDeleted($contratHorsAgence);
+
+        $this->actingAs($gerant)->delete(route('contrats.destroy', $contratDansAgence))->assertRedirect();
+        $this->assertSoftDeleted($contratDansAgence);
+    }
+
+    public function test_le_formulaire_de_modification_ne_propose_que_les_salaries_des_agences_de_rattachement(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $titulaire = $this->makeEmploye(['site_id' => $this->site->id]);
+        $collegue = $this->makeEmploye(['site_id' => $this->site->id]);
+        $horsAgence = $this->makeEmploye(['site_id' => $kaloum->id]);
+        $contrat = $this->makeContrat($titulaire);
+
+        $proposes = fn (User $user) => collect($this->actingAs($user)->get(route('contrats.edit', $contrat))
+            ->assertOk()->viewData('page')['props']['employes'])->pluck('value')->sort()->values()->all();
+
+        $gerant = $this->gerantDuDepot(['rh-contrats.read', 'rh-contrats.update']);
+        $this->assertSame(collect([$titulaire->id, $collegue->id])->sort()->values()->all(), $proposes($gerant));
+
+        // Administrateur : toutes les agences, comme à la création.
+        $this->assertContains($horsAgence->id, $proposes($this->user));
+    }
+
     // ── index : filtres statut et agence ──────────────────────────────────────
 
     /** @return list<string> matricules affichés, triés */

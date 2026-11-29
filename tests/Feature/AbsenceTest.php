@@ -470,6 +470,18 @@ class AbsenceTest extends TestCase
         $this->assertSame('enregistree', $absence->fresh()->statut->value);
     }
 
+    public function test_une_absence_annulee_ne_propose_ni_modification_ni_annulation(): void
+    {
+        $this->absence($this->employe($this->matoto), '2026-11-10', '2026-11-12', statut: 'annulee');
+
+        // Même avec tous les droits et toutes les agences : une absence annulée reste en lecture.
+        $this->actingAs($this->rh())->get(route('absences.index', ['statut' => 'annulee']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('absences.data', 1)
+                ->where('absences.data.0.peut_modifier', false)
+                ->where('absences.data.0.peut_annuler', false));
+    }
+
     public function test_le_responsable_d_agence_gere_les_absences_de_son_agence_seulement(): void
     {
         $deMatoto = $this->employe($this->matoto);

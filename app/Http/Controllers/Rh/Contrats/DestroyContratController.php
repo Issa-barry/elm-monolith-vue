@@ -12,7 +12,7 @@ class DestroyContratController extends Controller
     public function __invoke(Contrat $contrat): RedirectResponse
     {
         $this->authorize('delete', $contrat);
-        DroitsContrat::exigerPerimetre($contrat->employe);
+        DroitsContrat::exigerPerimetreContrat($contrat);
 
         $employeId = $contrat->employe_id;
         $contrat->delete();

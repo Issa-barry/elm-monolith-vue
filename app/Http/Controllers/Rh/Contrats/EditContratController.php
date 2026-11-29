@@ -9,6 +9,7 @@ use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
 use App\Models\Employe;
 use App\Services\Rh\DocumentContratService;
+use App\Services\SiteScopeService;
 use App\Support\Rh\ContratPresenter;
 use App\Support\Rh\DroitsContrat;
 use App\Support\Rh\OptionsContrat;
@@ -20,12 +21,16 @@ class EditContratController extends Controller
     public function __invoke(Contrat $contrat): Response
     {
         $this->authorize('update', $contrat);
-        DroitsContrat::exigerPerimetre($contrat->employe);
+        DroitsContrat::exigerPerimetreContrat($contrat);
 
-        $orgId = auth()->user()->organization_id;
+        $user = auth()->user();
+        $orgId = $user->organization_id;
 
+        // Salariés des agences de rattachement, comme à la création : ceux vers qui la
+        // modification serait acceptée (DroitsContrat::exigerPerimetre).
         $employes = Employe::with('personne')
             ->where('organization_id', $orgId)
+            ->when(! $user->agitSurToutesLesAgences(), fn ($q) => $q->whereIn('site_id', app(SiteScopeService::class)->assignedSiteIds($user)))
             ->get(['id', 'personne_id', 'matricule'])
             ->sortBy('nom')
             ->map(fn ($e) => [

@@ -3,6 +3,7 @@
 namespace App\Support\Rh;
 
 use App\Models\AffectationRemuneration;
+use App\Models\Contrat;
 use App\Models\Employe;
 use App\Services\Rh\AffectationRemunerationService;
 
@@ -30,5 +31,14 @@ final class DroitsContrat
     public static function exigerPerimetre(?Employe $employe): void
     {
         abort_if($employe !== null && ! PerimetreEmploye::peutModifier(auth()->user(), $employe), 403);
+    }
+
+    /**
+     * Contrat existant : agence de son salarié, y compris un salarié supprimé (archivé) — sans
+     * cela, le contrat d'un salarié supprimé échapperait au contrôle d'agence.
+     */
+    public static function exigerPerimetreContrat(Contrat $contrat): void
+    {
+        self::exigerPerimetre(Employe::withTrashed()->find($contrat->employe_id));
     }
 }
