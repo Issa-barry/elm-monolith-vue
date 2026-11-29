@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\StatutContrat;
+use App\Enums\StatutDocumentContrat;
 use App\Enums\TypeContrat;
 use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
+use App\Models\DocumentContrat;
 use App\Models\Employe;
 use App\Models\Organization;
 use App\Models\Personne;
@@ -213,6 +215,111 @@ class ContratTest extends TestCase
         $this->assertSame(['000500' => 0], $this->primesAffichees($lecteur, ['type_contrat' => 'cdi']));
 
         $this->assertSame(['000400' => null, '000500' => null], collect($this->primesAffichees($this->user))->sortKeys()->all());
+    }
+
+    // ── agence de rattachement : contrat d'un salarié supprimé, liste du formulaire ──
+
+    private function gerantDuDepot(array $permissions): User
+    {
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        foreach ($permissions as $p) {
+            Permission::firstOrCreate(['name' => $p, 'guard_name' => 'web']);
+        }
+        $gerant = User::factory()->create(['organization_id' => $this->org->id]);
+        $gerant->assignRole('manager');
+        $gerant->givePermissionTo($permissions);
+        $gerant->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        return $gerant;
+    }
+
+    public function test_le_contrat_d_un_salarie_supprime_reste_soumis_a_l_agence_de_ce_salarie(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $horsAgence = $this->makeEmploye(['site_id' => $kaloum->id]);
+        // Contrats terminés : un contrat actif ne se supprime jamais (test dédié plus bas).
+        $contratHorsAgence = $this->makeContrat($horsAgence, ['statut_contrat' => StatutContrat::TERMINE->value]);
+        $dansAgence = $this->makeEmploye(['site_id' => $this->site->id]);
+        $contratDansAgence = $this->makeContrat($dansAgence, ['statut_contrat' => StatutContrat::TERMINE->value]);
+        $horsAgence->delete();
+        $dansAgence->delete();
+
+        $gerant = $this->gerantDuDepot(['rh-contrats.read', 'rh-contrats.update', 'rh-contrats.delete']);
+
+        $this->actingAs($gerant)->get(route('contrats.edit', $contratHorsAgence))->assertForbidden();
+        $this->actingAs($gerant)->delete(route('contrats.destroy', $contratHorsAgence))->assertForbidden();
+        $this->assertNotSoftDeleted($contratHorsAgence);
+
+        $this->actingAs($gerant)->delete(route('contrats.destroy', $contratDansAgence))->assertRedirect();
+        $this->assertSoftDeleted($contratDansAgence);
+    }
+
+    public function test_le_formulaire_de_modification_ne_propose_que_les_salaries_des_agences_de_rattachement(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $titulaire = $this->makeEmploye(['site_id' => $this->site->id]);
+        $collegue = $this->makeEmploye(['site_id' => $this->site->id]);
+        $horsAgence = $this->makeEmploye(['site_id' => $kaloum->id]);
+        $contrat = $this->makeContrat($titulaire);
+
+        $proposes = fn (User $user) => collect($this->actingAs($user)->get(route('contrats.edit', $contrat))
+            ->assertOk()->viewData('page')['props']['employes'])->pluck('value')->sort()->values()->all();
+
+        $gerant = $this->gerantDuDepot(['rh-contrats.read', 'rh-contrats.update']);
+        $this->assertSame(collect([$titulaire->id, $collegue->id])->sort()->values()->all(), $proposes($gerant));
+
+        // Administrateur : toutes les agences, comme à la création.
+        $this->assertContains($horsAgence->id, $proposes($this->user));
+    }
+
+    // ── index : filtres statut et agence ──────────────────────────────────────
+
+    /** @return list<string> matricules affichés, triés */
+    private function matriculesAffiches(User $user, array $query = []): array
+    {
+        $reponse = $this->actingAs($user)->get(route('contrats.index', $query));
+        $reponse->assertOk()->assertInertia(fn (Assert $page) => $page->component('Contrats/Index'));
+
+        return collect($reponse->viewData('page')['props']['contrats'])->pluck('employe_matricule')->sort()->values()->all();
+    }
+
+    public function test_la_liste_filtre_par_statut_de_contrat(): void
+    {
+        $this->makeContrat($this->makeEmploye(['matricule' => '000610', 'site_id' => $this->site->id]));
+        $this->makeContrat($this->makeEmploye(['matricule' => '000620', 'site_id' => $this->site->id]), [
+            'statut_contrat' => StatutContrat::TERMINE->value,
+            'date_fin' => today()->subDay()->toDateString(),
+        ]);
+
+        $this->assertSame(['000610', '000620'], $this->matriculesAffiches($this->user));
+        $this->assertSame(['000620'], $this->matriculesAffiches($this->user, ['statut_contrat' => StatutContrat::TERMINE->value]));
+        $this->assertSame(['000610'], $this->matriculesAffiches($this->user, ['statut_contrat' => StatutContrat::ACTIF->value]));
+    }
+
+    public function test_la_liste_filtre_par_agence_et_respecte_le_perimetre_de_consultation(): void
+    {
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $this->makeContrat($this->makeEmploye(['matricule' => '000710', 'site_id' => $this->site->id]));
+        $this->makeContrat($this->makeEmploye(['matricule' => '000720', 'site_id' => $kaloum->id]));
+
+        // Toutes agences : le filtre Agence restreint la liste et est renvoyé au formulaire.
+        $this->assertSame(['000710', '000720'], $this->matriculesAffiches($this->user));
+        $this->assertSame(['000720'], $this->matriculesAffiches($this->user, ['site_ids' => [$kaloum->id]]));
+        $this->actingAs($this->user)->get(route('contrats.index', ['site_ids' => [$kaloum->id]]))
+            ->assertInertia(fn (Assert $page) => $page->where('filters.site_ids', [$kaloum->id]));
+
+        // Agence de rattachement seulement : ses contrats, et le filtre Agence est ignoré.
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'rh-contrats.read', 'guard_name' => 'web']);
+        $gerant = User::factory()->create(['organization_id' => $this->org->id]);
+        $gerant->assignRole('manager');
+        $gerant->givePermissionTo('rh-contrats.read');
+        $gerant->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        $this->assertSame(['000710'], $this->matriculesAffiches($gerant));
+        $this->assertSame(['000710'], $this->matriculesAffiches($gerant, ['site_ids' => [$kaloum->id]]));
+        $this->actingAs($gerant)->get(route('contrats.index', ['site_ids' => [$kaloum->id]]))
+            ->assertInertia(fn (Assert $page) => $page->where('filters.site_ids', []));
     }
 
     // ── store : règles CDI ────────────────────────────────────────────────────
@@ -590,13 +697,41 @@ class ContratTest extends TestCase
 
     public function test_destroy_soft_deletes_contrat(): void
     {
+        // Seul un contrat ni actif ni signé se supprime (décision du 29/11/2026).
         $employe = $this->makeEmploye();
-        $contrat = $this->makeContrat($employe);
+        $contrat = $this->makeContrat($employe, ['statut_contrat' => StatutContrat::TERMINE->value]);
 
         $this->actingAs($this->user)
             ->delete(route('contrats.destroy', $contrat))
             ->assertRedirect(route('employes.edit', $employe));
 
         $this->assertSoftDeleted('contrats', ['id' => $contrat->id]);
+    }
+
+    public function test_un_contrat_actif_ne_se_supprime_pas(): void
+    {
+        $contrat = $this->makeContrat($this->makeEmploye());
+
+        $this->actingAs($this->user)->from(route('contrats.index'))
+            ->delete(route('contrats.destroy', $contrat))
+            ->assertSessionHasErrors(['contrat' => 'Un contrat actif ne peut pas être supprimé : terminez-le ou rompez-le depuis « Modifier ».']);
+
+        $this->assertNotSoftDeleted($contrat);
+    }
+
+    public function test_un_contrat_dont_une_version_est_signee_ne_se_supprime_pas(): void
+    {
+        $signe = $this->makeContrat($this->makeEmploye(), ['statut_contrat' => StatutContrat::TERMINE->value]);
+        DocumentContrat::create(['organization_id' => $this->org->id, 'contrat_id' => $signe->id, 'version' => 1, 'donnees' => [], 'fichier_path' => 'contrats/test.pdf', 'empreinte' => str_repeat('0', 64), 'statut' => StatutDocumentContrat::SIGNE->value, 'signe_le' => '2026-01-05']);
+        $aSigner = $this->makeContrat($this->makeEmploye(), ['statut_contrat' => StatutContrat::TERMINE->value]);
+        DocumentContrat::create(['organization_id' => $this->org->id, 'contrat_id' => $aSigner->id, 'version' => 1, 'donnees' => [], 'fichier_path' => 'contrats/test.pdf', 'empreinte' => str_repeat('0', 64), 'statut' => StatutDocumentContrat::A_SIGNER->value]);
+
+        $this->actingAs($this->user)->from(route('contrats.index'))
+            ->delete(route('contrats.destroy', $signe))
+            ->assertSessionHasErrors(['contrat' => 'Ce contrat a une version signée : il ne peut pas être supprimé. Corrigez-le depuis « Modifier ».']);
+        $this->assertNotSoftDeleted($signe);
+
+        $this->actingAs($this->user)->delete(route('contrats.destroy', $aSigner))->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($aSigner);
     }
 }

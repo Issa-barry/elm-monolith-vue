@@ -18,11 +18,15 @@ Employés → Mettre à jour par fichier → Exporter pour mise à jour → modi
 - **IMPRH-002** — Chaque ligne est retrouvée par son **matricule**, dans l'organisation de
   l'utilisateur. Introuvable (ou d'une autre organisation : même message), hors des agences de
   l'utilisateur, ou présent sur plusieurs lignes : erreur. **Aucun salarié n'est jamais créé.**
+  Toutes les agences seulement pour l'administrateur et le superviseur : un utilisateur rattaché à
+  aucune agence n'en modifie aucune (28/11/2026).
 - **IMPRH-003** — Colonnes lues, liste fermée : `date_embauche`, `service`, `fonction`,
   `contrat_type`, `contrat_date_debut`, `contrat_date_fin`, `salaire_base`. Les colonnes `nom`,
   `prenom`, `agence` (et toute autre) ne sont jamais écrites.
 - **IMPRH-004** — **Cellule vide = valeur conservée.** Cellule renseignée = elle remplace la valeur
-  actuelle (date d'embauche, service, fonction), avec l'écart affiché dans l'aperçu.
+  actuelle (date d'embauche, service, fonction), avec l'écart affiché dans l'aperçu. Une nouvelle
+  date d'embauche postérieure au premier événement RH (contrat, absence, prime ou avantage) est en
+  erreur, comme sur la fiche (ADR 0072, 29/11/2026).
 - **IMPRH-005** — Service et fonction : libellé ou code exact d'un élément **actif**. Inconnu :
   erreur avec suggestion ; désactivé : erreur. **Jamais de création de référentiel.** Une fonction
   change par `EmployeAffectationService` (historique d'affectation, motif `import_rh`, site inchangé).

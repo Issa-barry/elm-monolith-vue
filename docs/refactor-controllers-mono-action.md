@@ -2417,3 +2417,92 @@ modification, le transfert et la suppression ; `authorize('create')` puis refus 
 Le sous-domaine Employés est conforme à la convention. Le domaine RH n'est pas clos : il reste
 notamment `ContratController`, `FonctionRhController`, `PaieController` et les contrôleurs
 `Rh/` multi-actions listés dans `OrganisationArchitectureTest`.
+
+## Lots C-0 à C-4 — RH & Personnel : `ContratController` (28/11/2026)
+
+Sous-domaine Contrats en cinq lots, chacun vérifié (tests verts) avant le suivant.
+
+**C-0, tests** : deux scénarios ajoutés à `ContratTest`, verts sur le code d'origine : filtre
+Statut de la liste, et filtre Agence avec le périmètre de consultation (un utilisateur limité à
+ses agences ne voit que leurs contrats et son filtre Agence est ignoré). Chacun échoue quand on
+casse le filtre qu'il protège. `index` passe de 86,5 % à 100 % de couverture.
+
+**C-1, lecture** et **C-2, écriture** : les 6 actions → `app/Http/Controllers/Rh/Contrats/`
+(`Index`, `Create`, `Store`, `Edit`, `Update`, `DestroyContratController`), à côté des
+5 contrôleurs du contrat généré. `ContratController.php` est supprimé et retiré de
+`OrganisationArchitectureTest`. `Route::resource('contrats', ...)->except(['show'])` est remplacé
+par 6 routes explicites.
+
+Méthodes privées classées selon leurs appelants réels (méthodes statiques, noms conservés) :
+
+- `toRow` (liste, modification) → `App\Support\Rh\ContratPresenter` ;
+- `unitesPeriodeEssai` (création, modification) → `App\Support\Rh\OptionsContrat` ;
+- `peutAjouterPrimes` et `exigerPerimetre` (droits communs à plusieurs actions) →
+  `App\Support\Rh\DroitsContrat` ;
+- `rules`, `messages`, `normaliserConditions`, `sansSalaireNonAutorise` (création,
+  modification) → `App\Support\Rh\ReglesContrat` ;
+- `apresEnregistrement` (création, modification) → `App\Support\Rh\ReponseContrat`. Elle
+  recevait l'accès au contrat par le trait `Rh\Contrats\VerifieAccesContrat` ; ce résultat lui
+  est désormais passé en paramètre par les deux contrôleurs, qui utilisent le trait. C'est la
+  seule modification de code de ces deux lots ;
+- `optionsPrimes` (création) et `nombrePrimesParEmploye` (liste) restent dans leur action.
+
+Le script de comparaison trouve les 17 méthodes d'origine, aucune perdue : 14 identiques, et
+`store`, `update`, `apresEnregistrement` ne diffèrent que par ce paramètre.
+
+**C-3, règles de modification dans `ContratService`** : le bloc de `update` (CDI sans date de fin,
+statut non envoyé conservé, puis transaction : verrou de l'employé, contrat actif unique, salarié
+sorti, chevauchement, enregistrement) devient `ContratService::modifier()`, à côté de `creer()`.
+Code identique, au préfixe du service près ; le PDF reste produit par le contrôleur, après la
+transaction. Les deux gardes déplacées (contrat actif unique, salarié sorti) sont protégées :
+3 tests échouent quand on les retire. Plus aucune transaction ni aucun verrou dans les
+contrôleurs Contrats.
+
+**C-4, liste** : la requête (périmètre, filtres), les lignes (droit de mettre à jour le PDF,
+colonne Primes) et les agences du filtre → `App\Support\Rh\ContratListing`, injectée dans
+`IndexContratController`, sur le modèle d'`AbsenceListing`. Mêmes requêtes et mêmes données
+renvoyées ; seuls les noms des variables locales changent.
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour les 6 routes `contrats.*` de l'ancienne ressource.
+- 8 fichiers de tests (`ContratTest`, `ContratPrimesTest`, `ContratsSuccessifsTest`,
+  `DocumentContratTest`, `DepartEmployeTest`, `PerimetreEmployeTest`, `ImportRhTest`,
+  `OrganisationArchitectureTest`) : 128 tests, 1 018 assertions, verts avant le chantier (avec
+  C-0) et après chaque lot. Tests modifiés : les 2 ajouts de C-0 et la ligne retirée de la liste
+  d'`OrganisationArchitectureTest`.
+- Pint, `lint:standards`, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces
+  contrôleurs. OpenAPI non concerné (routes web). Aucun scénario E2E ne couvre les contrats.
+- CRAP (`ub-mode-elm`, seuil 10) : 30 méthodes mesurées, aucune au-dessus. La liste passe de
+  14,5 (`ContratController::index`) à 2 (`IndexContratController::__invoke`) ; la plus élevée de
+  `ContratListing` est `lignes` (6). La modification passe de 8 à 2 dans le contrôleur et
+  `ContratService::modifier` est à 7.
+
+Les sous-domaines Employés et Contrats sont conformes. Le domaine RH n'est pas clos : il reste
+notamment `FonctionRhController`, `PaieController` et les contrôleurs `Rh/` multi-actions listés
+dans `OrganisationArchitectureTest`.
+
+## Lot RH-P4 — Fonctions RH, motifs d'absence, historique des absences (28/11/2026)
+
+Suite de l'audit de cohérence RH (lots P1 et P3 : corrections, sans déplacement).
+
+- `FonctionRhController` (4 actions) → `Rh/Fonctions/{Index,Store,Update,Toggle}FonctionRhController`,
+  sur le modèle de `Rh/Services`. `canManage` et `authorizeSameOrganization` (communs) →
+  `App\Support\Rh\DroitsFonctionRh` ; `toRow` reste dans la liste. Routes explicites, paramètre
+  `{fonction_rh}` conservé.
+- `Rh/MotifsAbsence/MotifAbsenceController` (4 actions) →
+  `Rh/MotifsAbsence/{Index,Store,Update,Toggle}MotifAbsenceController` ; `autoriser` et `libelle` →
+  `App\Support\Rh\ReglesMotifAbsence`.
+- `HistoriqueAbsenceController` n'appelle plus `Comptabilite\HistoriqueActionsController` : la mise
+  en forme d'une ligne de journal (`transformLog`) et les libellés de modules sont dans
+  `App\Support\Audit\JournalActions`. `HistoriqueActionsController::transformLog` délègue à cette
+  classe tant que les historiques de la paie et des rémunérations l'appellent (hors périmètre).
+- Les trois fichiers sont retirés des listes d'`OrganisationArchitectureTest`.
+- Complexité réduite sans changer de règle : `ImportRhParser::analyserContrat` (complexité 29)
+  découpée en lecture du type, des dates, cohérence et conditions de création (messages
+  identiques, même ordre) ; `DocumentContratService::valeursDossier` (18) découpée par rubrique
+  (employeur, salarié, poste, contrat), mêmes clés dans le même ordre.
+
+Code déplacé identique (script de comparaison). `route:list` : 753 routes, seule la classe change
+pour les 8 routes `fonctions-rh.*` et `motifs-absence.*`.

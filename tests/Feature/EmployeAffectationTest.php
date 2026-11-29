@@ -145,6 +145,47 @@ class EmployeAffectationTest extends TestCase
         $this->assertSame($fonction->id, $employe->fonction_rh_id, 'transférer le site ne doit jamais effacer la fonction');
     }
 
+    /** Décision A8 du 29/11/2026 : plus de transfert classique après la sortie. */
+    public function test_un_salarie_sorti_ne_change_plus_d_agence(): void
+    {
+        $org = Organization::factory()->create();
+        $admin = $this->admin($org);
+        $employe = $this->employe($org);
+        $fonction = FonctionRh::create(['organization_id' => $org->id, 'libelle' => 'Gérant de dépôt', 'code' => 'GDE', 'is_active' => true]);
+        $autreFonction = FonctionRh::create(['organization_id' => $org->id, 'libelle' => 'Caissier', 'code' => 'CAI', 'is_active' => true]);
+        $siteA = Site::create(['organization_id' => $org->id, 'nom' => 'Dépôt A', 'type' => 'depot']);
+        $siteB = Site::create(['organization_id' => $org->id, 'nom' => 'Dépôt B', 'type' => 'depot']);
+        app(EmployeAffectationService::class)->definir($employe, $siteA, $fonction, $admin);
+        $employe->update(['statut' => 'sorti', 'date_sortie' => '2026-10-31', 'motif_sortie' => 'Démission']);
+
+        $message = 'Ce salarié est sorti : il ne peut plus être transféré vers une autre agence.';
+        $this->actingAs($admin)->from("/backoffice/employes/{$employe->id}/edit")
+            ->patch("/backoffice/employes/{$employe->id}/transferer-site", ['site_id' => $siteB->id])
+            ->assertSessionHasErrors(['site_id' => $message]);
+
+        $payload = fn (?string $siteId) => [
+            'nom' => 'DIALLO', 'prenom' => 'Mamadou', 'email' => null, 'telephone' => null,
+            'type_employe' => 'interne', 'site_id' => $siteId, 'fonction_rh_id' => $fonction->id,
+        ];
+        $this->actingAs($admin)->from("/backoffice/employes/{$employe->id}/edit")
+            ->put("/backoffice/employes/{$employe->id}", $payload($siteB->id))
+            ->assertSessionHasErrors(['site_id' => $message]);
+        $this->actingAs($admin)->from("/backoffice/employes/{$employe->id}/edit")
+            ->put("/backoffice/employes/{$employe->id}", $payload(null))
+            ->assertSessionHasErrors(['site_id' => $message]);
+
+        $employe->refresh();
+        $this->assertSame($siteA->id, $employe->site_id);
+        $this->assertSame(1, $employe->affectations()->count(), 'aucune affectation ouverte ni close');
+
+        // La fiche reste modifiable quand l'agence ne change pas, y compris la fonction (import RH).
+        $this->actingAs($admin)->put("/backoffice/employes/{$employe->id}", [...$payload($siteA->id), 'type_employe' => 'externe'])
+            ->assertSessionHasNoErrors();
+        app(EmployeAffectationService::class)->definir($employe->fresh(), $siteA, $autreFonction, $admin, 'import_rh');
+        $this->assertSame($autreFonction->id, $employe->fresh()->fonction_rh_id);
+        $this->assertSame('externe', $employe->fresh()->type_employe->value);
+    }
+
     public function test_les_operations_historiques_dun_ancien_site_ne_sont_jamais_modifiees(): void
     {
         $org = Organization::factory()->create();

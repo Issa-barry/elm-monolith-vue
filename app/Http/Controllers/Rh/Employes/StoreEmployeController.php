@@ -40,8 +40,7 @@ class StoreEmployeController extends Controller
         $data['contact_urgence_telephone'] = ReglesEmploye::telephoneUrgence($data, $telephoneInfo['code_phone_pays'] ?? null);
 
         $identite = [
-            'nom' => mb_strtoupper($data['nom'], 'UTF-8'),
-            'prenom' => mb_convert_case(mb_strtolower($data['prenom'], 'UTF-8'), MB_CASE_TITLE, 'UTF-8'),
+            ...$this->dossier->nomEtPrenom($data),
             'email' => $data['email'] ?? null,
             ...$this->dossier->identiteCivile($data),
         ];

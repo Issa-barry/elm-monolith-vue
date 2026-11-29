@@ -2,12 +2,14 @@
 
 namespace App\Services\Rh;
 
+use App\Enums\StatutEmploye;
 use App\Models\Employe;
 use App\Models\EmployeAffectation;
 use App\Models\FonctionRh;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Point d'entrée UNIQUE pour toute modification de l'affectation (site, fonction) d'un employé —
@@ -41,6 +43,10 @@ class EmployeAffectationService
                 return; // Idempotent : rien à faire, aucun bruit dans l'historique.
             }
 
+            if ($siteChanged) {
+                $this->exigerPasSorti($employe);
+            }
+
             $now = now();
 
             if ($active !== null) {
@@ -72,6 +78,17 @@ class EmployeAffectationService
                 $this->synchroniserAccesApplicatif($employe, $active?->site_id, $site);
             }
         });
+    }
+
+    /**
+     * Décision A8 du 29/11/2026 : un salarié sorti ne change plus d'agence (transfert, fiche,
+     * validation de compte). Sa fonction peut encore être corrigée, l'agence restant la même.
+     */
+    private function exigerPasSorti(Employe $employe): void
+    {
+        if ($employe->statut === StatutEmploye::SORTI) {
+            throw ValidationException::withMessages(['site_id' => 'Ce salarié est sorti : il ne peut plus être transféré vers une autre agence.']);
+        }
     }
 
     private function motifParDefaut(?EmployeAffectation $active, bool $siteChanged): string

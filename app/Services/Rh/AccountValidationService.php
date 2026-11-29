@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Mail\AccountValidatedMail;
 use App\Models\Employe;
 use App\Models\FonctionRh;
+use App\Models\Personne;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -167,15 +168,18 @@ class AccountValidationService
      */
     private function resoudreOuCreerEmploye(User $user, ?string $orgId, array $data): Employe
     {
+        // Même verrou que la création RH (StoreEmployeController::creerEmploye) : une création de
+        // fiche simultanée pour la même Personne attend la fin de cette transaction et la trouve.
+        Personne::whereKey($user->personne_id)->lockForUpdate()->first();
+
         $employe = Employe::where('organization_id', $orgId)
             ->where('personne_id', $user->personne_id)
             ->first();
 
+        // Fiche existante : son statut n'est jamais modifié ici (un départ ne se change que par
+        // « Enregistrer / Annuler le départ », DepartEmployeService).
         if ($employe !== null) {
-            $employe->update([
-                'type_employe' => $data['type_employe'],
-                'statut' => $data['statut'],
-            ]);
+            $employe->update(['type_employe' => $data['type_employe']]);
 
             return $employe;
         }

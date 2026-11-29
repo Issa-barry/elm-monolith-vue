@@ -2,7 +2,8 @@
 
 Point d'entrée : `Rh\Employes\StoreEmployeController` (écran RH « Nouvel employé »). La validation d'un
 compte en attente (`AccountValidationService`) crée ou rattache aussi une fiche Employe, par
-`personne_id`.
+`personne_id`, sous le même verrou de la Personne que la création RH. Une fiche rattachée garde son
+statut : la validation ne propose ni n'accepte « Sorti » (28/11/2026).
 
 ## Modèle
 
@@ -27,7 +28,7 @@ La création d'un employé ne crée **jamais** de compte utilisateur.
 | Personne réutilisée sans nom/prénom/email (livreur créé au seul téléphone, client avec `nom_complet` seul) | Les champs **vides** sont complétés avec la saisie RH. |
 | Personne réutilisée avec un nom/prénom/email déjà renseigné et différent | L'identité existante est conservée ; la saisie RH est ignorée pour ces champs. |
 | Personne déjà employée (fiche non supprimée) | Refus : « Cette personne est déjà enregistrée comme employé (…, matricule …) ». |
-| Ancien employé supprimé (soft delete) | Réembauche autorisée : nouvelle fiche, nouveau matricule. |
+| Ancien employé supprimé (soft delete) | Réembauche autorisée : nouvelle fiche, nouveau matricule. Depuis le 29/11/2026, seule une fiche sans contrat ni donnée de paie se supprime ([rh-depart-salarie.md](rh-depart-salarie.md), § 4 quater). |
 | Email déjà porté par un autre employé de l'organisation | Refus (comparaison insensible à la casse). |
 | Site ou fonction d'une autre organisation | Refus (`site_id`, `fonction_rh_id`), en création comme en modification. |
 
@@ -169,7 +170,9 @@ agences (ADR 0025) ; un employé sans agence n'apparaît qu'à ces derniers. Fil
 - consulter la fiche : agences de rattachement, ou vision de toutes les agences ;
 - modifier, transférer, supprimer l'employé, créer, modifier ou supprimer ses contrats : agences de
   rattachement, sauf administrateur ou superviseur (ADR 0034) — la vision de toutes les agences
-  n'ouvre que la lecture ;
+  n'ouvre que la lecture. Le contrat d'un salarié supprimé suit l'agence de ce salarié, et le
+  formulaire de modification d'un contrat ne propose que les salariés des agences de rattachement
+  (28/11/2026) ;
 - toujours limité à l'organisation, super administrateur compris.
 Les boutons Modifier / Supprimer / Nouveau contrat de la liste et de la fiche suivent la même règle
 (`dans_perimetre_ecriture` calculé par le serveur). Le formulaire de création de contrat ne propose

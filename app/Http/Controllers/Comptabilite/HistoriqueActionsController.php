@@ -8,6 +8,7 @@ use App\Models\Absence;
 use App\Models\AuditLog;
 use App\Models\Site;
 use App\Models\User;
+use App\Support\Audit\JournalActions;
 use App\Support\Periodes\Periode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,29 +17,6 @@ use Inertia\Response;
 
 class HistoriqueActionsController extends Controller
 {
-    public const MODULES = [
-        'depenses' => 'Dépenses',
-        'commissions_logistique' => 'Commission logistique',
-        'commissions_vente' => 'Commission vente',
-        'commissions_proprietaires' => 'Commission propriétaires',
-        'salaires' => 'Salaires',
-        'periodes_paiement' => 'Périodes de paiement',
-        'fiches_paiement' => 'Fiches de paiement',
-        'journal' => 'Journal comptable',
-        'rh_types_remuneration' => 'Primes et avantages',
-        'rh_affectations_remuneration' => 'Primes des salariés',
-        'rh_transmissions_paie' => 'Transmission de paie',
-    ];
-
-    /**
-     * Journaux RH confidentiels, jamais affichés dans l'historique comptable (docs/rh-absences.md,
-     * ADR 0070) : motif médical et commentaire d'une absence. Ils restent consultables dans le module
-     * RH (historique de chaque absence). Libellés gardés ici pour transformLog(), partagé avec RH.
-     */
-    private const MODULES_HORS_COMPTABILITE = [
-        'rh_absences' => 'Absences',
-    ];
-
     /**
      * Entités dont le journal est exclu de l'historique comptable, quel que soit le module
      * renseigné dans les métadonnées. Une incidence future d'une absence sur la paie sera
@@ -104,7 +82,7 @@ class HistoriqueActionsController extends Controller
             ->map(fn ($e) => ['value' => $e->value, 'label' => $e->label()])
             ->values();
 
-        $modules = collect(self::MODULES)
+        $modules = collect(JournalActions::MODULES)
             ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
             ->values();
 
@@ -169,23 +147,9 @@ class HistoriqueActionsController extends Controller
         return response()->json($logs);
     }
 
+    /** Mise en forme d'une ligne de journal : App\Support\Audit\JournalActions (partagée avec les historiques RH). */
     public static function transformLog(AuditLog $log): array
     {
-        return [
-            'id' => $log->id,
-            'event_code' => $log->event_code,
-            'event_label' => $log->event_label,
-            'actor_name' => $log->actor_name_snapshot ?? 'Système',
-            'auditable_type' => $log->auditable_type,
-            'auditable_type_label' => class_basename($log->auditable_type ?? ''),
-            'auditable_id' => $log->auditable_id,
-            'module' => $log->meta['module'] ?? null,
-            'module_label' => (self::MODULES + self::MODULES_HORS_COMPTABILITE)[$log->meta['module'] ?? ''] ?? ($log->meta['module'] ?? '—'),
-            'description' => $log->meta['description'] ?? null,
-            'old_values' => $log->old_values,
-            'new_values' => $log->new_values,
-            'meta' => $log->meta,
-            'created_at' => $log->created_at?->format('d/m/Y H:i'),
-        ];
+        return JournalActions::transformLog($log);
     }
 }

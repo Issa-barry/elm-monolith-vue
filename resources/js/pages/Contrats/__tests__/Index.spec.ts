@@ -7,14 +7,19 @@ const permissions = new Set<string>();
 vi.mock('@/composables/usePermissions', () => ({
     usePermissions: () => ({ can: (p: string) => permissions.has(p) }),
 }));
-vi.mock('primevue/useconfirm', () => ({
-    useConfirm: () => ({ require: vi.fn() }),
+const { confirmRequire, toastAdd, routerDelete } = vi.hoisted(() => ({
+    confirmRequire: vi.fn(),
+    toastAdd: vi.fn(),
+    routerDelete: vi.fn(),
 }));
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }));
+vi.mock('primevue/useconfirm', () => ({
+    useConfirm: () => ({ require: confirmRequire }),
+}));
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }));
 vi.mock('@inertiajs/vue3', () => ({
     Head: { template: '<span />' },
     Link: { props: ['href'], template: '<a :href="href"><slot /></a>' },
-    router: { get: vi.fn(), delete: vi.fn(), visit: vi.fn() },
+    router: { get: vi.fn(), delete: routerDelete, visit: vi.fn() },
 }));
 vi.mock('@/layouts/AppLayout.vue', () => ({
     default: { template: '<div><slot /></div>' },
@@ -136,6 +141,28 @@ describe('Contrats — menu de ligne', () => {
         expect(
             lecture.find('[data-testid="action-versions-contrat"]').text(),
         ).toBe('Fiche du contrat');
+    });
+
+    it('affiche le motif du refus de suppression envoyé par le serveur', async () => {
+        const wrapper = monter();
+        const supprimer = wrapper
+            .findAll('dropdown-menu-item-stub')
+            .find((item) => item.text().includes('Supprimer'));
+        await supprimer!.trigger('click');
+        confirmRequire.mock.calls.at(-1)![0].accept();
+
+        const [url, options] = routerDelete.mock.calls.at(-1)!;
+        expect(url).toBe('/backoffice/contrats/01JCONTRAT');
+        options.onError({
+            contrat: 'Un contrat actif ne peut pas être supprimé.',
+        });
+        expect(toastAdd).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                severity: 'error',
+                summary: 'Suppression refusée',
+                detail: 'Un contrat actif ne peut pas être supprimé.',
+            }),
+        );
     });
 
     it('n’affiche pas « Voir » sans le droit de voir les salaires', () => {

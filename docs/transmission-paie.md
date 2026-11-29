@@ -133,6 +133,10 @@ validation est **refusée** tant qu'il reste une anomalie bloquante.
   recalculé, numéroté à la suite. La version précédente reste consultable telle quelle et reste
   celle lue par la Comptabilité tant que la nouvelle n'est pas transmise. Une version validée mais
   pas encore transmise est remplacée dès la validation de la suivante.
+  Côté RH, les contrats, les absences et la date d'embauche restent modifiables pour un mois figé :
+  la version validée ne change pas, l'écart apparaît dans TRANS-016 et se transmet par une nouvelle
+  version. Seuls le départ et les primes et avantages refusent un mois figé (ADR 0072, maintien de
+  cette règle le 29/11/2026).
 - **TRANS-015** — Une fois la paie du mois **validée par la Comptabilité** (période de paie
   « Validé RH », payée ou clôturée), le mois ne reçoit plus de nouvelle version (préparation,
   recalcul, validation et transmission refusés). Une correction se saisit alors côté RH sur le mois

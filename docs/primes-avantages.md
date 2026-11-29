@@ -136,7 +136,7 @@ repère « Avantage en nature · non versé » dans les listes. Le filtre par ca
   **une fois par type** (`COUNT(DISTINCT type_remuneration_id)`). Un changement de montant
   (AFF-007) ou les montants mensuels (AFF-010) n'ajoutent rien ; propositions à valider,
   annulées et terminées exclues. Une seule requête pour toute la liste
-  (`ContratController::nombrePrimesParEmploye`). Colonne affichée seulement avec
+  (`ContratListing::nombrePrimesParEmploye`). Colonne affichée seulement avec
   `rh-affectations-remuneration.read` (sinon `primes_count` = null).
   - **Écarts voulus** : les primes occupées de la fenêtre « Ajouter une prime » (AFF-004 bis)
     incluent aussi les propositions à valider, car elles servent à éviter un chevauchement (AFF-004) ; le PDF du

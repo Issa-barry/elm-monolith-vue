@@ -38,6 +38,7 @@ class UpdateEmployeController extends Controller
         }
 
         ReglesEmploye::assertEmailUniqueInOrg($data['email'] ?? null, $orgId, $employe->id);
+        $this->dossier->exigerDateEmbaucheCoherente($employe, $data['date_embauche'] ?? null);
 
         $telephoneInfo = filled($data['telephone'] ?? null) ? ReglesEmploye::resolveTelephone($data['telephone']) : null;
         if ($telephoneInfo !== null) {
@@ -49,8 +50,7 @@ class UpdateEmployeController extends Controller
 
         DB::transaction(function () use ($employe, $data, $telephoneInfo) {
             $employe->personne->update([
-                'nom' => mb_strtoupper($data['nom'], 'UTF-8'),
-                'prenom' => mb_convert_case(mb_strtolower($data['prenom'], 'UTF-8'), MB_CASE_TITLE, 'UTF-8'),
+                ...$this->dossier->nomEtPrenom($data),
                 'email' => $data['email'] ?? null,
                 'telephone' => $telephoneInfo['telephone'] ?? null,
                 'telephone_normalise' => $telephoneInfo !== null ? Personne::normaliserTelephone($telephoneInfo['telephone']) : null,

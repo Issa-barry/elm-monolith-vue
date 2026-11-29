@@ -213,6 +213,23 @@ class ImportRhTest extends TestCase
         $this->assertNull($valide->fresh()->date_embauche, 'rien n\'est appliqué');
     }
 
+    /** Décision A9 du 29/11/2026 : même règle que la fiche (DossierEmployeService). */
+    public function test_une_date_d_embauche_posterieure_au_premier_contrat_est_en_erreur(): void
+    {
+        $employe = $this->salarie('000001', null, ['date_embauche' => '2024-01-01']);
+        Contrat::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_contrat' => 'cdi', 'date_debut' => '2024-02-01', 'statut_contrat' => 'actif']);
+        $this->salarie('000002', null, ['date_embauche' => '2024-01-01']);
+
+        $import = $this->deposer([
+            ['matricule' => '000001', 'date_embauche' => '02/02/2024'],
+            ['matricule' => '000002', 'date_embauche' => '02/02/2024'],
+        ]);
+
+        $this->assertSame(['La date d\'embauche ne peut pas suivre le premier événement RH enregistré (contrat du 01/02/2024). Corrigez d\'abord cet élément.'], $this->ligne($import, '000001')['erreurs']);
+        $this->assertSame([], $this->ligne($import, '000002')['erreurs'], 'sans événement RH, la date est libre');
+        $this->assertSame(1, $import->nb_lignes_erreur);
+    }
+
     public function test_regles_de_ligne(): void
     {
         $this->salarie('000001');
@@ -498,6 +515,22 @@ class ImportRhTest extends TestCase
         $import = $this->deposer([['matricule' => '000001', 'date_embauche' => '01/02/2024']], $limite);
 
         $this->assertStringContainsString('ne relève pas de vos agences', $this->ligne($import, '000001')['erreurs'][0]);
+    }
+
+    public function test_un_utilisateur_limite_rattache_a_aucune_agence_ne_modifie_aucun_salarie(): void
+    {
+        // Sans agence de rattachement, aucun salarié ne relève de lui : une liste vide ne veut pas
+        // dire « toutes les agences » (réservé à l'administrateur et au superviseur). Le middleware
+        // RequireSiteAssigned refuse déjà ce cas en amont : le parseur ne s'appuie pas sur lui.
+        $this->salarie('000001');
+        $sansAgence = $this->utilisateur(self::COMPLET);
+        $sansAgence->sites()->detach();
+
+        $chemin = $this->fichier([['matricule' => '000001', 'date_embauche' => '01/02/2024']])->getRealPath();
+        $rapport = app(ImportRhParser::class)->analyserFichier($chemin, $sansAgence->fresh());
+
+        $ligne = collect($rapport['lignes'])->firstWhere('matricule', '000001');
+        $this->assertStringContainsString('ne relève pas de vos agences', $ligne['erreurs'][0]);
     }
 
     public function test_isolation_entre_organisations_y_compris_pour_le_super_admin(): void
