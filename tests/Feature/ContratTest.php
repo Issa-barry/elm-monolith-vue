@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Enums\StatutContrat;
+use App\Enums\StatutDocumentContrat;
 use App\Enums\TypeContrat;
 use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
+use App\Models\DocumentContrat;
 use App\Models\Employe;
 use App\Models\Organization;
 use App\Models\Personne;
@@ -235,9 +237,10 @@ class ContratTest extends TestCase
     {
         $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
         $horsAgence = $this->makeEmploye(['site_id' => $kaloum->id]);
-        $contratHorsAgence = $this->makeContrat($horsAgence);
+        // Contrats terminés : un contrat actif ne se supprime jamais (test dédié plus bas).
+        $contratHorsAgence = $this->makeContrat($horsAgence, ['statut_contrat' => StatutContrat::TERMINE->value]);
         $dansAgence = $this->makeEmploye(['site_id' => $this->site->id]);
-        $contratDansAgence = $this->makeContrat($dansAgence);
+        $contratDansAgence = $this->makeContrat($dansAgence, ['statut_contrat' => StatutContrat::TERMINE->value]);
         $horsAgence->delete();
         $dansAgence->delete();
 
@@ -694,13 +697,41 @@ class ContratTest extends TestCase
 
     public function test_destroy_soft_deletes_contrat(): void
     {
+        // Seul un contrat ni actif ni signé se supprime (décision du 29/11/2026).
         $employe = $this->makeEmploye();
-        $contrat = $this->makeContrat($employe);
+        $contrat = $this->makeContrat($employe, ['statut_contrat' => StatutContrat::TERMINE->value]);
 
         $this->actingAs($this->user)
             ->delete(route('contrats.destroy', $contrat))
             ->assertRedirect(route('employes.edit', $employe));
 
         $this->assertSoftDeleted('contrats', ['id' => $contrat->id]);
+    }
+
+    public function test_un_contrat_actif_ne_se_supprime_pas(): void
+    {
+        $contrat = $this->makeContrat($this->makeEmploye());
+
+        $this->actingAs($this->user)->from(route('contrats.index'))
+            ->delete(route('contrats.destroy', $contrat))
+            ->assertSessionHasErrors(['contrat' => 'Un contrat actif ne peut pas être supprimé : terminez-le ou rompez-le depuis « Modifier ».']);
+
+        $this->assertNotSoftDeleted($contrat);
+    }
+
+    public function test_un_contrat_dont_une_version_est_signee_ne_se_supprime_pas(): void
+    {
+        $signe = $this->makeContrat($this->makeEmploye(), ['statut_contrat' => StatutContrat::TERMINE->value]);
+        DocumentContrat::create(['organization_id' => $this->org->id, 'contrat_id' => $signe->id, 'version' => 1, 'donnees' => [], 'fichier_path' => 'contrats/test.pdf', 'empreinte' => str_repeat('0', 64), 'statut' => StatutDocumentContrat::SIGNE->value, 'signe_le' => '2026-01-05']);
+        $aSigner = $this->makeContrat($this->makeEmploye(), ['statut_contrat' => StatutContrat::TERMINE->value]);
+        DocumentContrat::create(['organization_id' => $this->org->id, 'contrat_id' => $aSigner->id, 'version' => 1, 'donnees' => [], 'fichier_path' => 'contrats/test.pdf', 'empreinte' => str_repeat('0', 64), 'statut' => StatutDocumentContrat::A_SIGNER->value]);
+
+        $this->actingAs($this->user)->from(route('contrats.index'))
+            ->delete(route('contrats.destroy', $signe))
+            ->assertSessionHasErrors(['contrat' => 'Ce contrat a une version signée : il ne peut pas être supprimé. Corrigez-le depuis « Modifier ».']);
+        $this->assertNotSoftDeleted($signe);
+
+        $this->actingAs($this->user)->delete(route('contrats.destroy', $aSigner))->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($aSigner);
     }
 }

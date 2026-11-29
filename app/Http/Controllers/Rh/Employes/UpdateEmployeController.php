@@ -38,6 +38,7 @@ class UpdateEmployeController extends Controller
         }
 
         ReglesEmploye::assertEmailUniqueInOrg($data['email'] ?? null, $orgId, $employe->id);
+        $this->dossier->exigerDateEmbaucheCoherente($employe, $data['date_embauche'] ?? null);
 
         $telephoneInfo = filled($data['telephone'] ?? null) ? ReglesEmploye::resolveTelephone($data['telephone']) : null;
         if ($telephoneInfo !== null) {

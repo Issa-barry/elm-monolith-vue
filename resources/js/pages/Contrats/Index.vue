@@ -142,6 +142,13 @@ function confirmDelete(c: Contrat) {
                         summary: 'Contrat supprimé',
                         life: 3000,
                     }),
+                onError: (errors) =>
+                    toast.add({
+                        severity: 'error',
+                        summary: 'Suppression refusée',
+                        detail: Object.values(errors)[0],
+                        life: 7000,
+                    }),
             });
         },
     });

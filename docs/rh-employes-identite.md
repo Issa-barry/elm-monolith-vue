@@ -28,7 +28,7 @@ La création d'un employé ne crée **jamais** de compte utilisateur.
 | Personne réutilisée sans nom/prénom/email (livreur créé au seul téléphone, client avec `nom_complet` seul) | Les champs **vides** sont complétés avec la saisie RH. |
 | Personne réutilisée avec un nom/prénom/email déjà renseigné et différent | L'identité existante est conservée ; la saisie RH est ignorée pour ces champs. |
 | Personne déjà employée (fiche non supprimée) | Refus : « Cette personne est déjà enregistrée comme employé (…, matricule …) ». |
-| Ancien employé supprimé (soft delete) | Réembauche autorisée : nouvelle fiche, nouveau matricule. |
+| Ancien employé supprimé (soft delete) | Réembauche autorisée : nouvelle fiche, nouveau matricule. Depuis le 29/11/2026, seule une fiche sans contrat ni donnée de paie se supprime ([rh-depart-salarie.md](rh-depart-salarie.md), § 4 quater). |
 | Email déjà porté par un autre employé de l'organisation | Refus (comparaison insensible à la casse). |
 | Site ou fonction d'une autre organisation | Refus (`site_id`, `fonction_rh_id`), en création comme en modification. |
 

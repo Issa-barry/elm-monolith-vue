@@ -3,8 +3,13 @@
 namespace App\Services\Rh;
 
 use App\Enums\Civilite;
+use App\Enums\StatutAffectationRemuneration;
+use App\Models\Absence;
+use App\Models\AffectationRemuneration;
 use App\Models\Employe;
 use App\Support\Rh\LiensContactUrgence;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Données du dossier salarié écrites à la création et à la modification : identité civile portée
@@ -56,6 +61,54 @@ class DossierEmployeService
             'contact_urgence_lien' => LiensContactUrgence::valeur($data['contact_urgence_lien'] ?? null, $data['contact_urgence_lien_precision'] ?? null),
             'contact_urgence_telephone' => $data['contact_urgence_telephone'] ?? null,
         ];
+    }
+
+    /** Décision A9 du 29/11/2026 : refuse une date d'embauche qui suit le premier événement RH. */
+    public function exigerDateEmbaucheCoherente(Employe $employe, ?string $date): void
+    {
+        $incoherence = $this->incoherenceDateEmbauche($employe, $date);
+        if ($incoherence !== null) {
+            throw ValidationException::withMessages(['date_embauche' => $incoherence]);
+        }
+    }
+
+    /**
+     * La date d'embauche ne suit jamais le premier contrat, la première absence ou la première
+     * prime ou avantage enregistrés (annulés exclus) : on corrige d'abord ces éléments. Une date
+     * inchangée n'est pas recontrôlée (données antérieures à la règle). Message, ou null.
+     */
+    public function incoherenceDateEmbauche(Employe $employe, ?string $date): ?string
+    {
+        $date = $date === null ? null : Carbon::parse($date)->toDateString();
+        if ($date === null || $date === $employe->date_embauche?->toDateString()) {
+            return null;
+        }
+
+        $premier = $this->premierEvenementRh($employe);
+        if ($premier === null || $date <= $premier['date']) {
+            return null;
+        }
+
+        return "La date d'embauche ne peut pas suivre le premier événement RH enregistré ("
+            .$premier['libelle'].' du '.Carbon::parse($premier['date'])->format('d/m/Y')."). Corrigez d'abord cet élément.";
+    }
+
+    /** @return array{date: string, libelle: string}|null */
+    private function premierEvenementRh(Employe $employe): ?array
+    {
+        $dates = array_map(fn ($d) => substr((string) $d, 0, 10), array_filter([
+            'contrat' => $employe->contrats()->min('date_debut'),
+            'absence' => Absence::where('employe_id', $employe->id)->enregistrees()->min('date_debut'),
+            'prime ou avantage' => AffectationRemuneration::where('employe_id', $employe->id)
+                ->where('statut', '!=', StatutAffectationRemuneration::ANNULEE->value)->min('date_debut'),
+        ]));
+        if ($dates === []) {
+            return null;
+        }
+        asort($dates);
+        $libelle = array_key_first($dates);
+
+        return ['date' => $dates[$libelle], 'libelle' => $libelle];
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Services\ImportFlotte\Normalizers\ImportDateNormalizer;
 use App\Services\ImportFlotte\Normalizers\ImportMontantNormalizer;
 use App\Services\ImportFlotte\Normalizers\ImportTextNormalizer;
 use App\Services\ImportFlotte\Normalizers\ReferenceValueResolver;
+use App\Services\Rh\DossierEmployeService;
 use App\Services\Rh\PdgService;
 use App\Services\SiteScopeService;
 use Illuminate\Support\Collection;
@@ -49,6 +50,7 @@ class ImportRhParser
     public function __construct(
         private readonly SiteScopeService $siteScope,
         private readonly PdgService $pdg,
+        private readonly DossierEmployeService $dossier,
     ) {}
 
     /**
@@ -198,8 +200,7 @@ class ImportRhParser
         if ($erreur) {
             $resultat['erreurs'][] = "Date d'embauche : {$erreur}";
         } elseif ($date !== null && $date !== $actuelle) {
-            $resultat['mise_a_jour']['employe']['date_embauche'] = $date;
-            $this->changement($resultat, 'date_embauche', "Date d'embauche", $this->dateFr($actuelle), $this->dateFr($date));
+            $this->changerDateEmbauche($employe, $actuelle, $date, $resultat);
         }
 
         $service = $this->resoudreReferentiel($ligne[ColonnesImportRh::SERVICE] ?? null, $contexte['services'], 'Service', $resultat);
@@ -215,6 +216,20 @@ class ImportRhParser
         }
 
         return $date ?? $actuelle;
+    }
+
+    /** Nouvelle date d'embauche : même contrôle que la fiche (premier événement RH, décision A9). */
+    private function changerDateEmbauche(Employe $employe, ?string $actuelle, string $date, array &$resultat): void
+    {
+        $incoherence = $this->dossier->incoherenceDateEmbauche($employe, $date);
+        if ($incoherence !== null) {
+            $resultat['erreurs'][] = $incoherence;
+
+            return;
+        }
+
+        $resultat['mise_a_jour']['employe']['date_embauche'] = $date;
+        $this->changement($resultat, 'date_embauche', "Date d'embauche", $this->dateFr($actuelle), $this->dateFr($date));
     }
 
     /** Service ou fonction : libellé ou code exact d'un élément ACTIF ; jamais créé. */

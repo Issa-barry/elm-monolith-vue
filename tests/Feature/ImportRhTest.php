@@ -213,6 +213,23 @@ class ImportRhTest extends TestCase
         $this->assertNull($valide->fresh()->date_embauche, 'rien n\'est appliqué');
     }
 
+    /** Décision A9 du 29/11/2026 : même règle que la fiche (DossierEmployeService). */
+    public function test_une_date_d_embauche_posterieure_au_premier_contrat_est_en_erreur(): void
+    {
+        $employe = $this->salarie('000001', null, ['date_embauche' => '2024-01-01']);
+        Contrat::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_contrat' => 'cdi', 'date_debut' => '2024-02-01', 'statut_contrat' => 'actif']);
+        $this->salarie('000002', null, ['date_embauche' => '2024-01-01']);
+
+        $import = $this->deposer([
+            ['matricule' => '000001', 'date_embauche' => '02/02/2024'],
+            ['matricule' => '000002', 'date_embauche' => '02/02/2024'],
+        ]);
+
+        $this->assertSame(['La date d\'embauche ne peut pas suivre le premier événement RH enregistré (contrat du 01/02/2024). Corrigez d\'abord cet élément.'], $this->ligne($import, '000001')['erreurs']);
+        $this->assertSame([], $this->ligne($import, '000002')['erreurs'], 'sans événement RH, la date est libre');
+        $this->assertSame(1, $import->nb_lignes_erreur);
+    }
+
     public function test_regles_de_ligne(): void
     {
         $this->salarie('000001');

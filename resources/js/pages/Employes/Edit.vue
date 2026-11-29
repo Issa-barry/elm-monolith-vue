@@ -159,6 +159,13 @@ function deleteContrat(c: ContratRow) {
                         summary: 'Contrat supprimé',
                         life: 3000,
                     }),
+                onError: (errors) =>
+                    toast.add({
+                        severity: 'error',
+                        summary: 'Suppression refusée',
+                        detail: Object.values(errors)[0],
+                        life: 7000,
+                    }),
             });
         },
     });
@@ -365,12 +372,28 @@ function deleteContrat(c: ContratRow) {
                                     ]"
                                     option-label="label"
                                     option-value="value"
+                                    :disabled="employe.statut === 'sorti'"
                                     class="w-full"
                                 />
-                                <p class="mt-1 text-xs text-muted-foreground">
+                                <p
+                                    v-if="employe.statut === 'sorti'"
+                                    class="mt-1 text-xs text-muted-foreground"
+                                >
+                                    Salarié sorti : il ne change plus d'agence.
+                                </p>
+                                <p
+                                    v-else
+                                    class="mt-1 text-xs text-muted-foreground"
+                                >
                                     Changer le site ferme l'affectation actuelle
                                     et en ouvre une nouvelle (historique
                                     conservé).
+                                </p>
+                                <p
+                                    v-if="form.errors.site_id"
+                                    class="mt-1 text-xs text-destructive"
+                                >
+                                    {{ form.errors.site_id }}
                                 </p>
                             </div>
                             <div>
