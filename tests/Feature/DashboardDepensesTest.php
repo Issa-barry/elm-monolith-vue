@@ -238,9 +238,9 @@ class DashboardDepensesTest extends TestCase
         $this->assertEquals($props['indicateurs']['avances']['montant'], $tranches->sum('avances'));
     }
 
-    public function test_la_repartition_par_type_totalise_les_payees_et_regroupe_les_autres_types(): void
+    public function test_la_repartition_par_type_totalise_les_payees_sans_regrouper_les_petits_types(): void
     {
-        foreach (range(1, 9) as $n) {
+        foreach (range(1, 12) as $n) {
             $this->depense($n * 1_000, StatutDepense::VALIDE, '2026-11-05', libelleType: "Type {$n}");
         }
         $this->depense(50_000, StatutDepense::SOUMIS, '2026-11-05', libelleType: 'Type 9');
@@ -248,10 +248,38 @@ class DashboardDepensesTest extends TestCase
         $props = $this->page($this->admin());
         $types = $props['repartition_types'];
 
-        $this->assertCount(8, $types);
-        $this->assertSame(['Type 9', 'Type 8', 'Type 7', 'Type 6', 'Type 5', 'Type 4', 'Type 3'], array_column(array_slice($types, 0, 7), 'label'));
-        $this->assertSame(['id' => null, 'label' => 'Autres types', 'montant' => 3_000.0], $types[7]);
+        $this->assertSame(
+            array_map(fn (int $n) => "Type {$n}", range(12, 1)),
+            array_column($types, 'label'),
+        );
+        $this->assertNotContains('Autres types', array_column($types, 'label'));
+        $this->assertSame(1_000.0, $types[11]['montant']);
         $this->assertEquals($props['indicateurs']['payees']['montant'], array_sum(array_column($types, 'montant')));
+    }
+
+    public function test_la_repartition_ne_fusionne_pas_deux_types_de_meme_libelle(): void
+    {
+        $carburant = DepenseType::factory()->create([
+            'organization_id' => $this->org->id,
+            'libelle' => 'CARBURANT',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ]);
+        $this->depense(30_000, StatutDepense::VALIDE, '2026-11-05', libelleType: 'CARBURANT');
+        Depense::factory()->create([
+            'organization_id' => $this->org->id,
+            'user_id' => $this->auteur->id,
+            'depense_type_id' => $carburant->id,
+            'site_id' => $this->matoto->id,
+            'montant' => 10_000,
+            'date_depense' => '2026-11-05',
+            'statut' => StatutDepense::VALIDE->value,
+        ]);
+
+        $types = $this->page($this->admin())['repartition_types'];
+
+        $this->assertSame(['CARBURANT', 'CARBURANT'], array_column($types, 'label'));
+        $this->assertSame([30_000.0, 10_000.0], array_column($types, 'montant'));
+        $this->assertSame((string) $carburant->id, $types[1]['id']);
     }
 
     public function test_la_comparaison_des_agences_est_triee_et_isole_les_depenses_sans_agence(): void

@@ -11,6 +11,7 @@ use App\Models\Absence;
 use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
 use App\Models\Employe;
+use App\Models\FonctionRh;
 use App\Models\MotifAbsence;
 use App\Models\Organization;
 use App\Models\PaieLigne;
@@ -187,6 +188,37 @@ class EmployeTest extends TestCase
         $employes = $response->original->getData()['page']['props']['employes'];
         $this->assertCount(1, $employes);
         $this->assertSame($e1->id, $employes[0]['id']);
+    }
+
+    public function test_index_filtre_par_fonction(): void
+    {
+        $controleur = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Contrôleur', 'code' => 'CTRL', 'is_active' => true]);
+        $assistante = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Assistante', 'code' => 'ASST', 'is_active' => true]);
+        $e1 = $this->makeEmploye(['matricule' => '000050', 'fonction_rh_id' => $controleur->id]);
+        $this->makeEmploye(['matricule' => '000051', 'fonction_rh_id' => $assistante->id]);
+        $this->makeEmploye(['matricule' => '000052']);
+
+        $employes = $this->actingAs($this->user)
+            ->get(route('employes.index', ['fonction_rh_id' => $controleur->id]))
+            ->assertOk()->viewData('page')['props']['employes'];
+
+        $this->assertSame([$e1->id], collect($employes)->pluck('id')->all());
+    }
+
+    public function test_le_filtre_fonction_propose_les_fonctions_actives_et_celles_encore_portees(): void
+    {
+        FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Contrôleur', 'code' => 'CTRL', 'is_active' => true]);
+        $ancienne = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Ancienne fonction', 'code' => 'ANC', 'is_active' => false]);
+        FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Inutilisée', 'code' => 'INU', 'is_active' => false]);
+        $this->makeEmploye(['matricule' => '000060', 'fonction_rh_id' => $ancienne->id]);
+
+        $autreOrg = Organization::factory()->create();
+        FonctionRh::create(['organization_id' => $autreOrg->id, 'libelle' => 'Autre organisation', 'code' => 'AUT', 'is_active' => true]);
+
+        $options = $this->actingAs($this->user)->get(route('employes.index'))
+            ->assertOk()->viewData('page')['props']['fonction_options'];
+
+        $this->assertSame(['Ancienne fonction', 'Contrôleur'], array_column($options, 'label'));
     }
 
     public function test_index_filters_are_combinable(): void

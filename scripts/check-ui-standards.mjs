@@ -206,6 +206,7 @@ const LIST_PAGE_ACTIONS_REQUIRED = [
     'resources/js/pages/TransmissionsPaie/Index.vue',
     'resources/js/pages/Factures/Index.vue',
     'resources/js/pages/Absences/Index.vue',
+    'resources/js/pages/Employes/Index.vue',
 ];
 
 // Copies locales de formatGNF existantes au 28/11/2026 (audit d'organisation). Elles divergent

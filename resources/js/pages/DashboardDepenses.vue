@@ -135,14 +135,14 @@ const breadcrumbs: BreadcrumbItem[] = [
                     :tranches="evolution.tranches"
                 />
 
-                <div class="col-span-12 xl:col-span-8">
+                <div class="col-span-12">
                     <DepensesEvolutionWidget :tranches="evolution.tranches" />
-                </div>
-                <div class="col-span-12 xl:col-span-4">
-                    <DepensesTypesWidget :repartition="repartition_types" />
                 </div>
                 <div class="col-span-12">
                     <DepensesAgencesWidget :agences="repartition_agences" />
+                </div>
+                <div class="col-span-12">
+                    <DepensesTypesWidget :repartition="repartition_types" />
                 </div>
             </div>
         </div>

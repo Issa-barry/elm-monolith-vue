@@ -48,7 +48,7 @@ export interface EvolutionDepenses {
     tranches: TrancheDepenses[];
 }
 
-/** Part des dépenses validées (type ou agence) ; id null = « Autres types » ou « Sans agence ». */
+/** Part des dépenses validées (type ou agence) ; id null = « Type inconnu » ou « Sans agence ». */
 export interface PartDepenses {
     id: string | null;
     label: string;

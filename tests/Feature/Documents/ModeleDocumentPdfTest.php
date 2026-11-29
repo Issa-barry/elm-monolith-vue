@@ -480,13 +480,13 @@ class ModeleDocumentPdfTest extends TestCase
 
     public function test_une_ligne_longue_du_pied_agrandit_la_marge_selon_les_lignes_rendues(): void
     {
-        // 150 caractères : 2 lignes rendues ; 2 lignes courtes : 1 chacune → 4 lignes rendues.
-        $this->org->pied_page_documents = "ENTREPRISE GBALAN PRESTATION\n".str_pad('Sis à Matoto', 151, ' Conakry')."\nNIF : 474736378";
+        // 250 caractères : 3 lignes rendues ; 2 lignes courtes : 1 chacune → 5 lignes rendues.
+        $this->org->pied_page_documents = "ENTREPRISE GBALAN PRESTATION\n".str_pad('Sis à Matoto', 251, ' Conakry')."\nNIF : 474736378";
         $document = FactureVenteDocument::depuis($this->factureVente(), $this->org);
 
-        $this->assertSame(150, mb_strlen($document->organisation->piedPage[1]));
-        $this->assertSame(4, $document->organisation->lignesPiedRendues());
-        $this->assertStringContainsString('@page { margin: 28px 28px '.(64 + 17 + (int) ceil(14.2 * 4)).'px; }', $this->rendre($document));
+        $this->assertSame(250, mb_strlen($document->organisation->piedPage[1]));
+        $this->assertSame(5, $document->organisation->lignesPiedRendues());
+        $this->assertStringContainsString('@page { margin: 28px 28px '.(64 + 17 + (int) ceil(14.2 * 5)).'px; }', $this->rendre($document));
     }
 
     public function test_le_pied_de_page_est_celui_de_l_organisation_du_document(): void

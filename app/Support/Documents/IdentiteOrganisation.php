@@ -16,7 +16,7 @@ final class IdentiteOrganisation
     /** Bornes du pied de page officiel : la marge basse du modèle est calculée pour elles. */
     public const PIED_MAX_LIGNES = 6;
 
-    public const PIED_MAX_CARACTERES_LIGNE = 150;
+    public const PIED_MAX_CARACTERES_LIGNE = 250;
 
     /**
      * Caractères tenant sur une ligne rendue du pied (10,5 px sur la largeur de la page), estimation

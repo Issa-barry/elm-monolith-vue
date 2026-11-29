@@ -196,36 +196,54 @@ describe('DepensesEvolutionWidget', () => {
 });
 
 describe('DepensesTypesWidget', () => {
-    it('donne le pourcentage de chaque type dans la légende et l’infobulle', () => {
+    it('affiche une barre horizontale par type, montant et pourcentage au bout', () => {
+        const repartition = [
+            { id: 'a', label: 'DIVERS', montant: 300 },
+            { id: 'b', label: 'CARBURANT', montant: 200 },
+            { id: 'c', label: 'PAYEMENT MACHINISTE', montant: 150 },
+            { id: 'd', label: 'CARBURANT', montant: 100 },
+            { id: 'e', label: 'GPS', montant: 80 },
+            { id: 'f', label: 'MECANIQUE', montant: 70 },
+            { id: 'g', label: 'CHANTIER KK', montant: 60 },
+            { id: 'h', label: 'LOYER', montant: 30 },
+            { id: 'i', label: 'EAU', montant: 10 },
+        ];
         const wrapper = mount(DepensesTypesWidget, {
-            props: {
-                repartition: [
-                    { id: 'a', label: 'Carburant', montant: 300 },
-                    { id: null, label: 'Autres types', montant: 100 },
-                ],
-            },
+            props: { repartition },
             global: { stubs },
         });
 
+        expect(wrapper.text()).toContain('Répartition par type de dépense');
         const chart = wrapper.findComponent(ChartStub);
-        expect((chart.props('data') as { labels: string[] }).labels).toEqual([
-            'Carburant',
-            'Autres types',
-        ]);
-        // Légende HTML sous le camembert : jamais coupée sur téléphone.
+        expect(chart.props('type')).toBe('bar');
         expect(
-            wrapper
-                .findAll('[data-testid="types-legende"] li')
-                .map((li) => texte(li.text())),
-        ).toEqual(['Carburant (75,0 %)', 'Autres types (25,0 %)']);
+            (chart.props('options') as { indexAxis: string }).indexAxis,
+        ).toBe('y');
+        // Aucun regroupement ni fusion : neuf types, neuf barres, doublon de libellé compris.
+        expect((chart.props('data') as { labels: string[] }).labels).toEqual(
+            repartition.map((r) => r.label),
+        );
+        expect(chart.props('height')).toBe(9 * 44 + 40);
+
+        const [plugin] = chart.props('plugins') as {
+            afterDatasetsDraw: (chart: unknown) => void;
+        }[];
+        const fillText = vi.fn();
+        plugin.afterDatasetsDraw({
+            ctx: { save: vi.fn(), restore: vi.fn(), fillText },
+            getDatasetMeta: () => ({
+                data: repartition.map((_, i) => ({ x: 100, y: i * 44 })),
+            }),
+        });
+        expect(fillText).toHaveBeenCalledTimes(9);
+        expect(texte(fillText.mock.calls[0][0])).toBe('300 · 30,0 %');
+        expect(texte(fillText.mock.calls[8][0])).toBe('10 · 1,0 %');
+
         const options = chart.props('options') as {
             plugins: {
                 tooltip: {
                     callbacks: {
-                        label: (c: {
-                            dataIndex: number;
-                            parsed: number;
-                        }) => string;
+                        label: (c: { parsed: { x: number } }) => string;
                     };
                 };
             };
@@ -233,11 +251,10 @@ describe('DepensesTypesWidget', () => {
         expect(
             texte(
                 options.plugins.tooltip.callbacks.label({
-                    dataIndex: 0,
-                    parsed: 300,
+                    parsed: { x: 300 },
                 }),
             ),
-        ).toBe('Carburant : 300 GNF (75,0 %)');
+        ).toBe('Dépenses payées : 300 GNF (30,0 %)');
     });
 
     it('affiche un état vide sans dépense payée', () => {
