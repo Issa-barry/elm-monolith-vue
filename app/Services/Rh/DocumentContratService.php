@@ -61,15 +61,35 @@ class DocumentContratService
     public function valeursDossier(Contrat $contrat, Organization $organisation): array
     {
         $employe = $this->employe($contrat);
-        $personne = $employe?->personne;
-        $nomComplet = trim(implode(' ', array_filter([$personne?->prenom, $personne?->nom])));
+
+        return [
+            ...$this->valeursEmployeur($contrat, $organisation),
+            ...$this->valeursSalarie($employe),
+            ...$this->valeursPoste($employe),
+            ...$this->valeursContrat($contrat),
+            'document.lieu_signature' => self::LIEU_SIGNATURE_BLANC,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursEmployeur(Contrat $contrat, Organization $organisation): array
+    {
         $pdg = $this->pdg->actuel($contrat->organization_id);
-        $site = $employe?->site;
 
         return [
             'employeur.nom' => $organisation->name ?: null,
             'employeur.representant_nom' => $pdg ? (PdgService::nom($pdg) ?: null) : null,
             'employeur.representant_qualite' => $pdg ? PdgService::QUALITE : null,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursSalarie(?Employe $employe): array
+    {
+        $personne = $employe?->personne;
+        $nomComplet = trim(implode(' ', array_filter([$personne?->prenom, $personne?->nom])));
+
+        return [
             'salarie.civilite' => $personne?->civilite?->label(),
             'salarie.nom_complet' => $nomComplet !== '' ? $nomComplet : null,
             'salarie.prenom' => $personne?->prenom ?: null,
@@ -80,10 +100,26 @@ class DocumentContratService
             'salarie.nationalite' => $personne?->nationalite ?: null,
             'salarie.adresse' => collect([$personne?->adresse, $personne?->ville])->filter()->implode(', ') ?: null,
             'salarie.date_embauche' => $employe?->date_embauche?->format('d/m/Y'),
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursPoste(?Employe $employe): array
+    {
+        $site = $employe?->site;
+
+        return [
             'poste.fonction' => $employe?->fonction?->libelle,
             'poste.service' => $employe?->service?->libelle,
             'poste.agence' => $site?->nom,
             'poste.lieu_travail' => $site ? (collect([$site->nom, $site->ville])->filter()->unique()->implode(', ') ?: null) : null,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursContrat(Contrat $contrat): array
+    {
+        return [
             'contrat.type' => match ($contrat->type_contrat) {
                 TypeContrat::CDI => 'contrat à durée indéterminée',
                 TypeContrat::CDD => 'contrat à durée déterminée',
@@ -94,7 +130,6 @@ class DocumentContratService
             'contrat.periode_essai' => self::textePeriodeEssai($contrat->periode_essai_duree, $contrat->periode_essai_unite),
             'contrat.horaires' => self::texteHeures($contrat->heures_hebdomadaires),
             'contrat.salaire_base' => $contrat->salaire_base === null ? null : DocumentPdf::montant($contrat->salaire_base),
-            'document.lieu_signature' => self::LIEU_SIGNATURE_BLANC,
         ];
     }
 

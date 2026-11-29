@@ -2482,3 +2482,27 @@ renvoyées ; seuls les noms des variables locales changent.
 Les sous-domaines Employés et Contrats sont conformes. Le domaine RH n'est pas clos : il reste
 notamment `FonctionRhController`, `PaieController` et les contrôleurs `Rh/` multi-actions listés
 dans `OrganisationArchitectureTest`.
+
+## Lot RH-P4 — Fonctions RH, motifs d'absence, historique des absences (28/11/2026)
+
+Suite de l'audit de cohérence RH (lots P1 et P3 : corrections, sans déplacement).
+
+- `FonctionRhController` (4 actions) → `Rh/Fonctions/{Index,Store,Update,Toggle}FonctionRhController`,
+  sur le modèle de `Rh/Services`. `canManage` et `authorizeSameOrganization` (communs) →
+  `App\Support\Rh\DroitsFonctionRh` ; `toRow` reste dans la liste. Routes explicites, paramètre
+  `{fonction_rh}` conservé.
+- `Rh/MotifsAbsence/MotifAbsenceController` (4 actions) →
+  `Rh/MotifsAbsence/{Index,Store,Update,Toggle}MotifAbsenceController` ; `autoriser` et `libelle` →
+  `App\Support\Rh\ReglesMotifAbsence`.
+- `HistoriqueAbsenceController` n'appelle plus `Comptabilite\HistoriqueActionsController` : la mise
+  en forme d'une ligne de journal (`transformLog`) et les libellés de modules sont dans
+  `App\Support\Audit\JournalActions`. `HistoriqueActionsController::transformLog` délègue à cette
+  classe tant que les historiques de la paie et des rémunérations l'appellent (hors périmètre).
+- Les trois fichiers sont retirés des listes d'`OrganisationArchitectureTest`.
+- Complexité réduite sans changer de règle : `ImportRhParser::analyserContrat` (complexité 29)
+  découpée en lecture du type, des dates, cohérence et conditions de création (messages
+  identiques, même ordre) ; `DocumentContratService::valeursDossier` (18) découpée par rubrique
+  (employeur, salarié, poste, contrat), mêmes clés dans le même ordre.
+
+Code déplacé identique (script de comparaison). `route:list` : 753 routes, seule la classe change
+pour les 8 routes `fonctions-rh.*` et `motifs-absence.*`.

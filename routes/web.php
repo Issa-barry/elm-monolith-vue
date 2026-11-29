@@ -161,7 +161,6 @@ use App\Http\Controllers\Divers\IndexDashboardVehiculesController;
 use App\Http\Controllers\Divers\MarkReadContactController;
 use App\Http\Controllers\Divers\UnreadCountContactController;
 use App\Http\Controllers\EquipeLivraisonController;
-use App\Http\Controllers\FonctionRhController;
 use App\Http\Controllers\FournisseurController;
 use App\Http\Controllers\ImportVehiculesMajController;
 use App\Http\Controllers\InstallWizard\ResolvePhoneInstallWizardController;
@@ -266,6 +265,10 @@ use App\Http\Controllers\Rh\Employes\ShowEmployeController;
 use App\Http\Controllers\Rh\Employes\StoreEmployeController;
 use App\Http\Controllers\Rh\Employes\TransfererSiteEmployeController;
 use App\Http\Controllers\Rh\Employes\UpdateEmployeController;
+use App\Http\Controllers\Rh\Fonctions\IndexFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\StoreFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\ToggleFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\UpdateFonctionRhController;
 use App\Http\Controllers\Rh\Imports\AbandonnerImportRhController;
 use App\Http\Controllers\Rh\Imports\ConfirmImportRhController;
 use App\Http\Controllers\Rh\Imports\CreateImportRhController;
@@ -278,7 +281,10 @@ use App\Http\Controllers\Rh\ModelesContrat\ChangerStatutModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\EditModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\IndexModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\UpdateModeleContratController;
-use App\Http\Controllers\Rh\MotifsAbsence\MotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\IndexMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\StoreMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\ToggleMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\UpdateMotifAbsenceController;
 use App\Http\Controllers\Rh\SaisieRemunerationController;
 use App\Http\Controllers\Rh\Services\IndexServiceRhController;
 use App\Http\Controllers\Rh\Services\StoreServiceRhController;
@@ -1073,15 +1079,13 @@ Route::prefix('backoffice')->group(function () {
             // Pas de create()/edit() : la création/modification se fait exclusivement en popup
             // (écran Fonctions RH ou sélecteur embarqué Employé/validation de compte), mirroring
             // les routes produits/categories — jamais de navigation vers une page dédiée.
-            // ->parameters(...) : Laravel générerait {fonctions_rh} (pluriel) par défaut pour ce
-            // nom de ressource composé — ne correspond pas au paramètre {fonction_rh} (singulier)
-            // attendu par FonctionRhController (et déjà utilisé par la route toggle ci-dessous),
-            // ce qui ferait échouer silencieusement le binding implicite (modèle vide injecté,
-            // jamais une 404/500 franche) sur update().
-            Route::resource('fonctions-rh', FonctionRhController::class)
-                ->parameters(['fonctions-rh' => 'fonction_rh'])
-                ->only(['index', 'store', 'update']);
-            Route::patch('fonctions-rh/{fonction_rh}/toggle', [FonctionRhController::class, 'toggle'])
+            // Fonctions RH : contrôleurs à action unique. Paramètre {fonction_rh} (singulier), lié à
+            // $fonctionRh dans les contrôleurs : noms, URI et méthodes identiques à l'ancien
+            // Route::resource('fonctions-rh', ...)->parameters(['fonctions-rh' => 'fonction_rh']).
+            Route::get('fonctions-rh', IndexFonctionRhController::class)->name('fonctions-rh.index');
+            Route::post('fonctions-rh', StoreFonctionRhController::class)->name('fonctions-rh.store');
+            Route::match(['put', 'patch'], 'fonctions-rh/{fonction_rh}', UpdateFonctionRhController::class)->name('fonctions-rh.update');
+            Route::patch('fonctions-rh/{fonction_rh}/toggle', ToggleFonctionRhController::class)
                 ->name('fonctions-rh.toggle');
             // Services RH : référentiel par organisation (permission rh-referentiels.gerer).
             Route::get('services-rh', IndexServiceRhController::class)->name('services-rh.index');
@@ -1089,10 +1093,10 @@ Route::prefix('backoffice')->group(function () {
             Route::put('services-rh/{serviceRh}', UpdateServiceRhController::class)->name('services-rh.update');
             Route::patch('services-rh/{serviceRh}/toggle', ToggleServiceRhController::class)->name('services-rh.toggle');
             // Motifs d'absence : référentiel par organisation (permission rh-referentiels.gerer, docs/rh-absences.md).
-            Route::get('motifs-absence', [MotifAbsenceController::class, 'index'])->name('motifs-absence.index');
-            Route::post('motifs-absence', [MotifAbsenceController::class, 'store'])->name('motifs-absence.store');
-            Route::put('motifs-absence/{motifAbsence}', [MotifAbsenceController::class, 'update'])->name('motifs-absence.update');
-            Route::patch('motifs-absence/{motifAbsence}/toggle', [MotifAbsenceController::class, 'toggle'])->name('motifs-absence.toggle');
+            Route::get('motifs-absence', IndexMotifAbsenceController::class)->name('motifs-absence.index');
+            Route::post('motifs-absence', StoreMotifAbsenceController::class)->name('motifs-absence.store');
+            Route::put('motifs-absence/{motifAbsence}', UpdateMotifAbsenceController::class)->name('motifs-absence.update');
+            Route::patch('motifs-absence/{motifAbsence}/toggle', ToggleMotifAbsenceController::class)->name('motifs-absence.toggle');
             // Absences des salariés : saisie, modification, annulation logique (docs/rh-absences.md, ADR 0070).
             Route::prefix('absences')->name('absences.')->group(function () {
                 Route::get('/', IndexAbsenceController::class)->name('index');
