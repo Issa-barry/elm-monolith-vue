@@ -80,6 +80,7 @@ Chaque document technique indique en tête son **statut** :
 - [Disponibilité et alerte de stock faible](stock-alertes.md)
 - [Date métier des mouvements de stock](stock-mouvements-date.md)
 - [Tableau de bord du stock](tableau-de-bord-stock.md)
+- [Tableau de bord des écarts de stock](tableau-de-bord-ecarts.md)
 - [Capacités de chargement des véhicules](capacites-vehicule.md)
 - [Tableau de bord du parc (Stat-Véhicules)](tableau-de-bord-vehicules.md)
 - [Parrainage véhicule](parrainage-vehicule.md)

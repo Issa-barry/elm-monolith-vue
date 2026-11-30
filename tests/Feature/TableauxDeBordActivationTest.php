@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Commission\TableauDeBordCommissionsService;
 use App\Services\Depenses\TableauDeBordDepensesService;
 use App\Services\Rh\TableauDeBordRhService;
+use App\Services\Stock\TableauDeBordEcartsService;
 use App\Services\Stock\TableauDeBordStockService;
 use App\Services\TableauDeBordService;
 use App\Services\Vehicules\TableauDeBordVehiculesService;
@@ -39,6 +40,7 @@ class TableauxDeBordActivationTest extends TestCase
         'commissions' => [TableauDeBordFeature::COMMISSIONS, 'dashboard.commissions', TableauDeBordCommissionsService::class],
         'depenses' => [TableauDeBordFeature::DEPENSES, 'dashboard.depenses', TableauDeBordDepensesService::class],
         'stock' => [TableauDeBordFeature::STOCK, 'dashboard.stock', TableauDeBordStockService::class],
+        'ecarts' => [TableauDeBordFeature::ECARTS, 'dashboard.ecarts', TableauDeBordEcartsService::class],
         'rh' => [TableauDeBordFeature::RH, 'dashboard.rh', TableauDeBordRhService::class],
         'vehicules' => [TableauDeBordFeature::VEHICULES, 'dashboard.vehicules', TableauDeBordVehiculesService::class],
     ];
@@ -82,13 +84,14 @@ class TableauxDeBordActivationTest extends TestCase
 
     // ── Valeurs par défaut et persistance ──────────────────────────────────────────────────
 
-    public function test_une_organisation_neuve_n_a_que_stat_ventes_et_stat_stock_actives(): void
+    public function test_une_organisation_neuve_n_a_que_stat_ventes_stat_stock_et_stat_ecarts_actives(): void
     {
         $this->assertSame([
             TableauDeBordFeature::VENTES => true,
             TableauDeBordFeature::COMMISSIONS => false,
             TableauDeBordFeature::DEPENSES => false,
             TableauDeBordFeature::STOCK => true,
+            TableauDeBordFeature::ECARTS => true,
             TableauDeBordFeature::RH => false,
             TableauDeBordFeature::VEHICULES => false,
         ], $this->etats($this->org));
@@ -245,6 +248,7 @@ class TableauxDeBordActivationTest extends TestCase
                 'commissions' => false,
                 'depenses' => true,
                 'stock' => true,
+                'ecarts' => true,
                 'rh' => false,
                 'vehicules' => false,
             ]));
@@ -252,18 +256,20 @@ class TableauxDeBordActivationTest extends TestCase
 
     // ── Paramètres → Tableaux de bord ──────────────────────────────────────────────────────
 
-    public function test_la_page_de_parametres_liste_les_six_tableaux_dans_l_ordre_du_menu(): void
+    public function test_la_page_de_parametres_liste_les_sept_tableaux_dans_l_ordre_du_menu(): void
     {
         $this->actingAs($this->utilisateur())->get(route('settings.tableaux-de-bord.edit'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('settings/TableauxDeBord')
-                ->has('tableaux', 6)
+                ->has('tableaux', 7)
                 ->where('tableaux.0.cle', TableauDeBordFeature::VENTES)
                 ->where('tableaux.0.libelle', 'Stat-Ventes')
                 ->where('tableaux.0.actif', true)
-                ->where('tableaux.5.cle', TableauDeBordFeature::VEHICULES)
-                ->where('tableaux.5.actif', false)
+                ->where('tableaux.4.cle', TableauDeBordFeature::ECARTS)
+                ->where('tableaux.4.actif', true)
+                ->where('tableaux.6.cle', TableauDeBordFeature::VEHICULES)
+                ->where('tableaux.6.actif', false)
                 ->has('tableaux.0.description'));
     }
 

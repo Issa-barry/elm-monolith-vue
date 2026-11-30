@@ -19,6 +19,7 @@ import {
 } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    ArrowLeftRight,
     Briefcase,
     Building2,
     Calculator,
@@ -242,6 +243,15 @@ const mainNavItems = computed((): NavItem[] => {
             title: 'Stat-Stock',
             href: '/backoffice/tableau-de-bord/stock',
             icon: Warehouse,
+            group: 'Tableau de bord',
+        });
+
+    // Même droit et même module que les transferts (docs/tableau-de-bord-ecarts.md).
+    if (tableauDeBordActif('ecarts') && canSee('logistique.read', 'logistique'))
+        items.push({
+            title: 'Stat-Écarts',
+            href: '/backoffice/tableau-de-bord/ecarts',
+            icon: ArrowLeftRight,
             group: 'Tableau de bord',
         });
 

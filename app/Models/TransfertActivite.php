@@ -42,6 +42,7 @@ class TransfertActivite extends Model
         'chargement_demarre' => 'a démarré le chargement',
         'chargement_valide' => 'a validé le chargement',
         'reception_validee' => 'a validé la réception',
+        'reception_invalidee' => 'a invalidé la réception',
         'cloture' => 'a clôturé le transfert',
         'annule' => 'a annulé le transfert',
         'commission_generee' => 'a généré la commission logistique',
