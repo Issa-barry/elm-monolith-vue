@@ -1,7 +1,9 @@
 # Transmission de paie — RH → Comptabilité, figée et versionnée
 
 Décisions : [ADR 0040](adr/0040-transmission-paie-figee-versionnee.md), révisé le 31/10/2026 par
-[ADR 0047](adr/0047-validation-rh-met-a-disposition-comptabilite.md) (plus de transmission manuelle).
+[ADR 0047](adr/0047-validation-rh-met-a-disposition-comptabilite.md) (plus de transmission manuelle)
+et complété le 30/11/2026 par [ADR 0073](adr/0073-paie-deux-fois-par-mois.md) (paie deux fois par
+mois : une transmission par quinzaine, voir la section dédiée).
 Lot 4 de la conception RH ↔
 Comptabilité ([paie.md](paie.md)), livré le 29/10/2026. Écran : *RH → Transmission de paie*
 (`/backoffice/transmissions-paie`).
@@ -61,6 +63,50 @@ type se recouvrent, avant la date de désactivation du type.
 - **TRANS-007** — Double garantie : un type désactivé ne produit plus rien à partir de sa date de
   désactivation, même si une affectation était restée ouverte.
 - Arrondi à 2 décimales.
+
+## Paie deux fois par mois (ADR 0073)
+
+Le **rythme de paie** de l'organisation se règle dans *Paramètres → RH → Rythme de paie* (droit
+`parametres.update`) : *Mensuel* (par défaut) ou *Deux fois par mois*.
+
+- **TRANS-009 — Quinzaines fixes** : 1re quinzaine du 1er au 15, 2e quinzaine du 16 au dernier
+  jour du mois (13 à 16 jours). Jamais un intervalle glissant.
+- **TRANS-010 — Une transmission par quinzaine** : chaque quinzaine a ses propres versions,
+  brouillon, validation, correction et annulation. Valider la 1re ne touche jamais la 2e ; une
+  quinzaine validée par la Comptabilité ne bloque pas l'autre. Préparer le mois entier d'un mois
+  payé deux fois, ou une quinzaine d'un mois mensuel, est refusé.
+- **TRANS-011 — Salaire de base** : moitié du salaire mensuel par quinzaine ; en cas d'entrée ou
+  de départ, `moitié × jours du contrat dans la quinzaine / jours de la quinzaine`. Exemple :
+  3 000 000 GNF, entrée le 10 décembre → 1re quinzaine 600 000 GNF (6/15), 2e 1 500 000 GNF ;
+  départ le 20 décembre → 2e quinzaine 468 750 GNF (5/16). La colonne `jours_mois` de cette ligne
+  contient les jours de la quinzaine.
+- **TRANS-012 — Éléments du mois** : primes et avantages (mensuels, ponctuels, en pourcentage,
+  saisis chaque mois) gardent leur calcul au mois (TRANS-002 à TRANS-007) et sont versés **en
+  entier avec la 2e quinzaine**, jamais avec la 1re. Leurs anomalies ne bloquent que la 2e
+  quinzaine.
+- **TRANS-012 bis — Prime « Tous les 2 semaines »** (lot 3, [primes-avantages.md](primes-avantages.md)
+  PRIME-011) : versée dans **chaque** quinzaine, sur les seuls jours de la quinzaine. Proratisable :
+  `montant × jours de droit / jours de la quinzaine` (500 000 GNF, début le 10 décembre → 1re
+  quinzaine 200 000 GNF (6/15), 2e 500 000 GNF ; départ le 20 → 2e quinzaine 156 250 GNF (5/16)) ;
+  sinon montant entier dès un jour de droit. Une proposition ou une fin à valider ne bloque que la
+  quinzaine qu'elle touche. Une paie **mensuelle** qui en rencontre une est bloquée
+  (`periodicite_incompatible`).
+- **TRANS-013 — Gel par période** : une 1re quinzaine figée fige le 1er au 15 (contrat, embauche,
+  départ : « au plus tôt le 16 ») ; les primes du mois restent modifiables jusqu'au gel de la 2e
+  quinzaine (`CalendrierPaieService::exigerModifiableMensuel`). Les primes « Tous les 2 semaines »
+  sont figées quinzaine par quinzaine, comme le contrat (`exigerModifiable`).
+- **TRANS-014 — Changement de rythme** :
+  - il vaut à partir du premier mois non figé, et au plus tôt du mois en cours : jamais un mois
+    passé ;
+  - les mois précédents gardent leur rythme et ne sont jamais recalculés ;
+  - il est refusé si un brouillon RH ou une paie entamée par la Comptabilité existe sur ces mois.
+    Les périodes comptables vides, créées à la consultation, sont retirées ;
+  - historique (`paie_rythmes`) et journal (module `rh_rythme_paie`).
+- **Côté Comptabilité** ([paie.md](paie.md), PAIE-006) : chaque quinzaine est reprise, validée et
+  payée séparément ; une transmission de quinzaine n'est jamais reprise dans une paie mensuelle.
+- **Activation** : le rythme *Deux fois par mois* reste refusé par le serveur tant que le réglage
+  `PAIE_QUINZAINES_DISPONIBLES` vaut `false` (valeur par défaut, en attente de la validation
+  finale après le lot 3).
 
 ## Totaux affichés
 
@@ -183,10 +229,14 @@ validation est **refusée** tant qu'il reste une anomalie bloquante.
 
 - `app/Services/Rh/Paie/CalculElementsPaieService.php` (calcul, empreinte),
   `app/Services/Rh/Paie/TransmissionPaieService.php` (seul point d'écriture),
-  `app/Services/Rh/Paie/CalendrierPaieService.php` (mois figés),
+  `app/Services/Rh/Paie/CalendrierPaieService.php` (périodes figées),
+  `app/Services/Rh/Paie/RythmePaieService.php` (rythme de paie, ADR 0073),
+  `app/Support/Rh/Paie/PeriodePaie.php` (mois entier ou quinzaine),
   `app/Services/Rh/Paie/DonneesPaieRhService.php`, `app/Contracts/Rh/SourceDonneesPaie.php`.
+- Paramètres : `app/Http/Controllers/Settings/Paie/{Edit,Update}RythmePaieController.php`,
+  `resources/js/pages/settings/RythmePaie.vue`, `config/paie.php`.
 - `app/Models/TransmissionPaie.php`, `app/Models/TransmissionPaieLigne.php`,
   `app/Enums/StatutTransmissionPaie.php`, `app/Policies/TransmissionPaiePolicy.php`,
   `app/Http/Controllers/Rh/TransmissionPaieController.php`.
 - `resources/js/pages/TransmissionsPaie/Index.vue`, `resources/js/pages/TransmissionsPaie/Show.vue`.
-- Tests : `tests/Feature/TransmissionPaieTest.php`.
+- Tests : `tests/Feature/TransmissionPaieTest.php`, `tests/Feature/PaieQuinzaineTest.php`.

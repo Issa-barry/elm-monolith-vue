@@ -253,9 +253,22 @@ class OrganisationTest extends TestCase
             ->assertSessionHasErrors('pied_page_documents');
 
         $this->actingAs($user)
-            ->put(route('organisation.update'), ['name' => $org->name, 'code' => $org->code, 'pied_page_documents' => "ENTREPRISE GBALAN PRESTATION\n".str_repeat('a', 151)])
-            ->assertSessionHasErrors(['pied_page_documents' => 'La ligne 2 compte 151 caractères (maximum 150) : appuyez sur Entrée pour passer à la ligne entre chaque information.']);
+            ->put(route('organisation.update'), ['name' => $org->name, 'code' => $org->code, 'pied_page_documents' => "ENTREPRISE GBALAN PRESTATION\n".str_repeat('a', 251)])
+            ->assertSessionHasErrors(['pied_page_documents' => 'La ligne 2 compte 251 caractères (maximum 250) : appuyez sur Entrée pour passer à la ligne entre chaque information.']);
 
         $this->assertNull($org->fresh()->pied_page_documents);
+    }
+
+    public function test_update_accepte_une_ligne_de_pied_de_page_de_250_caracteres(): void
+    {
+        $org = Organization::factory()->create();
+        $user = $this->makeUser($org, 'admin_entreprise');
+        $ligne = str_repeat('a', 250);
+
+        $this->actingAs($user)
+            ->put(route('organisation.update'), ['name' => $org->name, 'code' => $org->code, 'pied_page_documents' => implode("\n", array_fill(0, 6, $ligne))])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(implode("\n", array_fill(0, 6, $ligne)), $org->fresh()->pied_page_documents);
     }
 }

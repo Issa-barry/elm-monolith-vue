@@ -2,6 +2,7 @@
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -88,6 +89,14 @@ function aDesActions(contrat: Contrat): boolean {
         can('rh-contrats.delete')
     );
 }
+// Cellule « Contrat de travail » cliquable : mêmes conditions que « Préparer le PDF » et « Fiche du
+// contrat » du menu ⋮ (le serveur vérifie à nouveau l'accès).
+function peutOuvrir(contrat: Contrat): boolean {
+    if (contrat.document_courant) {
+        return can('rh-contrats.read') && can('rh-remunerations.read');
+    }
+    return contrat.peut_generer && contrat.statut_contrat === 'actif';
+}
 const confirm = useConfirm();
 const toast = useToast();
 
@@ -96,20 +105,21 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Contrats', href: '/backoffice/contrats' },
 ];
 
+// Ordre A2 : Agence (sélecteur de DataFilters) → Statut → Type. Filtrage par le serveur.
 const filterFields: FilterField[] = [
-    {
-        key: 'type_contrat',
-        label: 'Type',
-        type: 'select',
-        options: props.type_contrat_options,
-        placeholder: 'Tous types',
-    },
     {
         key: 'statut_contrat',
         label: 'Statut',
         type: 'select',
         options: props.statut_contrat_options,
         placeholder: 'Tous statuts',
+    },
+    {
+        key: 'type_contrat',
+        label: 'Type',
+        type: 'select',
+        options: props.type_contrat_options,
+        placeholder: 'Tous types',
     },
 ];
 
@@ -159,7 +169,7 @@ function confirmDelete(c: Contrat) {
     <Head><title>Contrats</title></Head>
     <AppLayout :breadcrumbs="breadcrumbs" :hide-mobile-header="true">
         <div class="flex flex-col gap-6 p-6">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 class="text-2xl font-semibold tracking-tight">
                         Contrats
@@ -170,24 +180,27 @@ function confirmDelete(c: Contrat) {
                         }}
                     </p>
                 </div>
-                <Link
-                    v-if="can('rh-contrats.create')"
-                    href="/backoffice/contrats/create"
-                >
-                    <Button
-                        ><Plus class="mr-2 h-4 w-4" />Nouveau contrat</Button
-                    >
-                </Link>
+                <ListPageActions>
+                    <template #filters>
+                        <DataFilters
+                            trigger-only
+                            url="/backoffice/contrats"
+                            :values="filters"
+                            :fields="filterFields"
+                            :sites="sites"
+                            :result-count="filteredContrats.length"
+                        />
+                    </template>
+                    <template v-if="can('rh-contrats.create')" #primary>
+                        <Link href="/backoffice/contrats/create">
+                            <Button
+                                ><Plus class="mr-2 h-4 w-4" />Nouveau
+                                contrat</Button
+                            >
+                        </Link>
+                    </template>
+                </ListPageActions>
             </div>
-
-            <!-- Filtres -->
-            <DataFilters
-                url="/backoffice/contrats"
-                :values="filters"
-                :fields="filterFields"
-                :sites="sites"
-                :result-count="filteredContrats.length"
-            />
 
             <!-- Table -->
             <div class="overflow-hidden rounded-xl border bg-card">
@@ -293,20 +306,34 @@ function confirmDelete(c: Contrat) {
 
                     <Column header="Contrat de travail" style="width: 170px">
                         <template #body="{ data }">
-                            <StatusDot
-                                v-if="data.document_courant"
-                                :status="data.document_courant.statut"
-                                :label="`V${data.document_courant.version} · ${data.document_courant.statut_label}`"
-                            />
-                            <span
-                                v-else
-                                class="text-sm text-muted-foreground"
-                                >{{
-                                    data.statut_contrat === 'actif'
-                                        ? 'PDF à préparer'
-                                        : 'Aucun PDF'
-                                }}</span
+                            <!-- Un clic ouvre la page du contrat (PDF, versions, signature) -->
+                            <component
+                                :is="peutOuvrir(data) ? Link : 'span'"
+                                v-bind="
+                                    peutOuvrir(data)
+                                        ? {
+                                              href: `/backoffice/contrats/${data.id}/document`,
+                                              class: 'inline-flex rounded-sm underline-offset-2 hover:underline',
+                                          }
+                                        : {}
+                                "
+                                data-testid="cellule-contrat-travail"
                             >
+                                <StatusDot
+                                    v-if="data.document_courant"
+                                    :status="data.document_courant.statut"
+                                    :label="`V${data.document_courant.version} · ${data.document_courant.statut_label}`"
+                                />
+                                <span
+                                    v-else
+                                    class="text-sm text-muted-foreground"
+                                    >{{
+                                        data.statut_contrat === 'actif'
+                                            ? 'PDF à préparer'
+                                            : 'Aucun PDF'
+                                    }}</span
+                                >
+                            </component>
                         </template>
                     </Column>
 

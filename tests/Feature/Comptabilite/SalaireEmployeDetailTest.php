@@ -12,6 +12,7 @@ use App\Models\PaieVariable;
 use App\Models\Personne;
 use App\Services\PaieCalculService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\HasAdminSetup;
@@ -128,7 +129,7 @@ class SalaireEmployeDetailTest extends TestCase
         $fevrier->refresh();
 
         $this->actingAs($this->user)
-            ->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
                 'montant' => 1_200_000,
                 'mode_paiement' => 'especes',
             ])
@@ -152,7 +153,7 @@ class SalaireEmployeDetailTest extends TestCase
         $this->makeLignePeriode($employe, 1, 2025);
 
         $this->actingAs($this->user)
-            ->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
                 'montant' => 999_999,
                 'mode_paiement' => 'especes',
             ])
@@ -166,7 +167,7 @@ class SalaireEmployeDetailTest extends TestCase
         $userSansPermission = $this->makeUserWithPermissions($this->org, ['comptabilite.read']);
 
         $this->actingAs($userSansPermission)
-            ->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
                 'montant' => 100_000,
                 'mode_paiement' => 'especes',
             ])

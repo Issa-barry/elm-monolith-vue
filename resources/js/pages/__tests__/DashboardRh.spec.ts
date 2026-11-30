@@ -41,7 +41,10 @@ const CartesStub = stub('RhCartesWidget', [
     'contrats',
     'finsCdd',
     'absences',
+    'primes',
+    'paie',
 ]);
+const PrimesTypesStub = stub('RhPrimesTypesWidget', ['lignes']);
 const AgencesStub = stub('RhAgencesWidget', ['lignes']);
 const DossiersStub = stub('RhDossiersWidget', ['dossiers']);
 const MotifsStub = stub('RhMotifsWidget', ['lignes']);
@@ -80,7 +83,13 @@ function monter(props: Record<string, unknown> = {}) {
             ],
             agence: null,
             perimetre_limite: false,
-            blocs: { effectifs: true, contrats: true, absences: true },
+            blocs: {
+                effectifs: true,
+                contrats: true,
+                absences: true,
+                primes: false,
+                paie: false,
+            },
             effectifs: { actifs: 0, suspendus: 0, entrees: 0, sorties: 0 },
             effectifs_agences: [],
             a_completer: {
@@ -94,6 +103,8 @@ function monter(props: Record<string, unknown> = {}) {
             contrats: { cdi: 0, cdd: 0, sans_contrat: 0 },
             fins_cdd: [],
             absences: ABSENCES,
+            primes: null,
+            paie: null,
             ...props,
         },
         global: {
@@ -106,6 +117,7 @@ function monter(props: Record<string, unknown> = {}) {
                 RhDossiersWidget: DossiersStub,
                 RhMotifsWidget: MotifsStub,
                 RhFinsCddWidget: FinsStub,
+                RhPrimesTypesWidget: PrimesTypesStub,
             },
         },
     });
@@ -150,7 +162,13 @@ describe('DashboardRh', () => {
 
     it('n’affiche pas les blocs que le serveur n’envoie pas', () => {
         const wrapper = monter({
-            blocs: { effectifs: false, contrats: false, absences: true },
+            blocs: {
+                effectifs: false,
+                contrats: false,
+                absences: true,
+                primes: false,
+                paie: false,
+            },
             effectifs: null,
             effectifs_agences: null,
             a_completer: null,
@@ -200,5 +218,47 @@ describe('DashboardRh', () => {
 
         expect(mention).toContain('agence actuelle de chaque salarié');
         expect(mention).toContain('absences passées comprises');
+        expect(
+            monter().find('[data-testid="dashboard-rh-agence-paie"]').exists(),
+        ).toBe(false);
+        expect(
+            monter().find('[data-testid="RhPrimesTypesWidget"]').exists(),
+        ).toBe(false);
+    });
+
+    it('lot R2 : transmet primes et paie, tableau par type et agence de la paie', () => {
+        const primes = {
+            mois: [],
+            primes: 0,
+            avantages: 0,
+            total_verse: 0,
+            beneficiaires: 0,
+            salaries: 0,
+            par_type: [
+                {
+                    cle: 't1',
+                    libelle: 'Transport',
+                    code: 'TRANSPORT',
+                    versement: 'verse',
+                    beneficiaires: 1,
+                    montant: 200_000,
+                },
+            ],
+        };
+        const wrapper = monter({ primes, paie: null });
+
+        expect(wrapper.findComponent(CartesStub).props('primes')).toEqual(
+            primes,
+        );
+        expect(wrapper.findComponent(CartesStub).props('paie')).toBeNull();
+        expect(wrapper.findComponent(PrimesTypesStub).props('lignes')).toEqual(
+            primes.par_type,
+        );
+        expect(
+            wrapper.find('[data-testid="dashboard-rh-agence-paie"]').text(),
+        ).toContain('agence enregistrée dans la paie du mois');
+        expect(
+            wrapper.find('[data-testid="dashboard-rh-aide"]').text(),
+        ).toContain('version validée par les RH');
     });
 });

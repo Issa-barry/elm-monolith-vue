@@ -24,6 +24,8 @@ interface Transmission {
     id: string;
     annee: number;
     mois: number;
+    /** 0 = mois entier, 1 = du 1er au 15, 2 = du 16 à la fin du mois (ADR 0073). */
+    quinzaine: number;
     libelle_mois: string;
     version: number;
     statut: string;
@@ -48,6 +50,8 @@ const props = defineProps<{
     filters: { annee: string };
     annees: { value: string; label: string }[];
     mois_propose: { annee: number; mois: number };
+    /** Rythme de paie à partir de chaque date (le plus récent d'abord) ; vide = toujours mensuel. */
+    rythmes_paie?: { applicable_du: string; rythme: string }[];
     peut_agir_toutes_agences: boolean;
 }>();
 
@@ -82,29 +86,50 @@ const peutPreparer = computed(
 const showPreparer = ref(false);
 const form = useForm({
     periode: `${props.mois_propose.annee}-${String(props.mois_propose.mois).padStart(2, '0')}`,
+    quinzaine: 1,
     motif: '',
 });
 
-/** Une version figée existe déjà pour le mois choisi : c'est une correction, motif obligatoire. */
+/** Le mois choisi est-il payé deux fois par mois ? Le serveur le revérifie (ADR 0073). */
+const moisParQuinzaine = computed(() => {
+    if (!form.periode) return false;
+    const debutMois = `${form.periode}-01`;
+    const entree = [...(props.rythmes_paie ?? [])]
+        .sort((a, b) => b.applicable_du.localeCompare(a.applicable_du))
+        .find((r) => r.applicable_du <= debutMois);
+    return entree?.rythme === 'quinzaine';
+});
+
+const quinzaineEnvoyee = computed(() =>
+    moisParQuinzaine.value ? form.quinzaine : 0,
+);
+
+/** Une version figée existe déjà pour la période choisie : c'est une correction, motif obligatoire. */
 const versionFigeeExistante = computed(() => {
     const [annee, mois] = form.periode.split('-').map(Number);
     return props.transmissions.some(
         (t) =>
             t.annee === annee &&
             t.mois === mois &&
+            (t.quinzaine ?? 0) === quinzaineEnvoyee.value &&
             ['validee', 'transmise', 'remplacee'].includes(t.statut),
     );
 });
 
 const erreurMois = computed(() => {
     const erreurs = form.errors as Record<string, string>;
-    return erreurs.mois ?? erreurs.annee ?? '';
+    return erreurs.mois ?? erreurs.annee ?? erreurs.quinzaine ?? '';
 });
 
 function preparer() {
     form.transform((data) => {
         const [annee, mois] = data.periode.split('-').map(Number);
-        return { annee, mois, motif: data.motif.trim() || null };
+        return {
+            annee,
+            mois,
+            quinzaine: quinzaineEnvoyee.value,
+            motif: data.motif.trim() || null,
+        };
     }).post('/backoffice/transmissions-paie', {
         onSuccess: () => {
             showPreparer.value = false;
@@ -172,7 +197,7 @@ function ouvrir(t: Transmission) {
                     @row-click="(e) => ouvrir(e.data)"
                 >
                     <Column
-                        header="Mois"
+                        header="Période"
                         style="min-width: 130px"
                         body-class="whitespace-nowrap"
                     >
@@ -337,6 +362,34 @@ function ouvrir(t: Transmission) {
                     {{ erreurMois }}
                 </p>
             </div>
+            <fieldset v-if="moisParQuinzaine" data-testid="tp-quinzaine">
+                <legend class="mb-1.5 block text-xs font-medium">
+                    Quinzaine <span class="text-destructive">*</span>
+                </legend>
+                <p class="mb-2 text-xs text-muted-foreground">
+                    Ce mois est payé deux fois. Les primes et avantages du mois
+                    sont versés avec la 2e quinzaine.
+                </p>
+                <div class="flex flex-col gap-2 sm:flex-row sm:gap-4">
+                    <label
+                        v-for="q in [
+                            { value: 1, label: '1re quinzaine (1er au 15)' },
+                            { value: 2, label: '2e quinzaine (16 à la fin)' },
+                        ]"
+                        :key="q.value"
+                        class="flex cursor-pointer items-center gap-2 text-sm"
+                    >
+                        <input
+                            v-model="form.quinzaine"
+                            type="radio"
+                            name="tp-quinzaine"
+                            :value="q.value"
+                            class="h-4 w-4 accent-primary"
+                        />
+                        {{ q.label }}
+                    </label>
+                </div>
+            </fieldset>
             <div v-if="versionFigeeExistante || form.errors.motif">
                 <Label for="tp-motif" class="mb-1.5 block text-xs font-medium">
                     Motif de la nouvelle version

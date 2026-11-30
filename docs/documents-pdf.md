@@ -73,13 +73,17 @@ officiels diffèrent.
 - Propre à chaque organisation : champ « Pied de page des factures et bons » de Paramètres →
   Organisation (`organizations.pied_page_documents`, administrateurs). Aucune valeur par défaut :
   sans texte, pas de bloc.
-- Une ligne par ligne saisie (lignes vides ignorées), **6 lignes de 150 caractères au plus** —
-  limite contrôlée côté serveur, car la marge basse est calculée pour elle.
+- Une ligne par ligne saisie (lignes vides ignorées), **6 lignes de 250 caractères au plus**
+  (150 jusqu'au 29/11/2026) — limite contrôlée côté serveur, car la marge basse est calculée pour
+  elle.
 - Rendu centré sous un trait fin gris, au-dessus de la ligne mention / pagination, répété sur
   chaque page. Une ligne saisie trop longue pour la largeur de la page passe à la ligne dans le PDF.
   La marge basse grandit avec le nombre de lignes **rendues** (64 px sans pied, sinon
   64 + 17 + 14,2 px par ligne rendue, estimée à 95 caractères par ligne) : le contenu ne passe
   jamais sous le pied.
+- Factures et bons reprennent le pied actuel à chaque rendu. Le contrat de travail le fige dans
+  l'instantané de chaque version ; un changement du pied rend son PDF « à mettre à jour »
+  ([rh-contrat-pdf.md](rh-contrat-pdf.md#3-modifier-un-contrat-versions-et-signature)).
 
 ## Règles du modèle
 

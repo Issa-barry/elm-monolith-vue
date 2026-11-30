@@ -145,6 +145,25 @@ describe('Primes sur la fiche salarié', () => {
         expect(wrapper.find('[data-testid="prime-P1"]').exists()).toBe(true);
     });
 
+    it('affiche le rythme « Tous les 2 semaines » d’une prime versée à chaque quinzaine (ADR 0073)', () => {
+        const wrapper = monter([
+            prime({
+                type: { ...prime().type, periodicite: 'quinzaine' },
+            }),
+            prime({ id: 'P2' }),
+        ]);
+
+        expect(wrapper.find('[data-testid="prime-P1"]').text()).toContain(
+            'Tous les 2 semaines',
+        );
+        expect(wrapper.find('[data-testid="prime-P2"]').text()).toContain(
+            'Mensuelle',
+        );
+        expect(wrapper.find('[data-testid="prime-P2"]').text()).not.toContain(
+            'Tous les 2 semaines',
+        );
+    });
+
     it('indique qu’aucune prime n’est attribuée', () => {
         expect(monter([]).text()).toContain(
             'Aucune prime ni aucun avantage attribué.',

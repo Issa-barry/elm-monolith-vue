@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PaieLigne;
 use App\Models\PaiePaiement;
 use App\Services\Comptabilite\PaiementSalaireService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -26,8 +27,13 @@ class PaiePaiementController extends Controller
             PaiementSalaireService::messages(),
         );
 
+        // Idempotence (ADR 0073, lot 2) : même clé d'opération = même paiement, jamais deux.
+        $operation = PaiementSalaireService::operationPourLigne($request, $ligne, $data);
+
         try {
-            $paiements->payerLigne($ligne, $request->user(), $data);
+            $paiements->payerLigne($ligne, $request->user(), $data, $operation);
+        } catch (UniqueConstraintViolationException) {
+            return back()->with('success', 'Paiement enregistré.');
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['montant' => $e->getMessage()]);
         } catch (HttpExceptionInterface $e) {

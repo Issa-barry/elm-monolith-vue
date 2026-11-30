@@ -109,7 +109,7 @@ const { can } = usePermissions();
 
             <!-- Rejeter -->
             <DropdownMenuItem
-                v-if="d.can_valider"
+                v-if="d.can_rejeter"
                 class="cursor-pointer text-destructive focus:text-destructive"
                 @click="emit('rejeter', d.id)"
             >

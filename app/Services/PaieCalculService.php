@@ -10,7 +10,9 @@ use App\Models\Depense;
 use App\Models\PaieLigne;
 use App\Models\PaiePeriode;
 use App\Models\PaieVariable;
+use App\Support\Rh\Paie\PeriodePaie;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,13 +26,14 @@ use Illuminate\Support\Facades\DB;
 class PaieCalculService
 {
     /**
-     * Période de paie du mois, créée vide (brouillon) si elle n'existe pas encore. Ses lignes
-     * n'arrivent que par la reprise de la transmission RH : aucune ligne n'est déduite des contrats.
+     * Période de paie — le mois entier, ou une quinzaine au rythme « deux fois par mois »
+     * (ADR 0073) — créée vide (brouillon) si elle n'existe pas encore. Ses lignes n'arrivent que par
+     * la reprise de la transmission RH : aucune ligne n'est déduite des contrats.
      */
-    public function getOrCreerPeriode(string $orgId, int $mois, int $annee): PaiePeriode
+    public function getOrCreerPeriode(string $orgId, int $mois, int $annee, int $quinzaine = PeriodePaie::MOIS_ENTIER): PaiePeriode
     {
         return PaiePeriode::firstOrCreate(
-            ['organization_id' => $orgId, 'mois' => $mois, 'annee' => $annee],
+            ['organization_id' => $orgId, 'mois' => $mois, 'annee' => $annee, 'quinzaine' => $quinzaine],
             ['statut' => StatutPeriodePaie::BROUILLON],
         );
     }
@@ -102,9 +105,10 @@ class PaieCalculService
      * un ancien type « prime » / « autre gain » n'est jamais repris : les primes viennent du
      * référentiel RH (docs/paie.md).
      *
-     * Mois de rattachement : celui de la dépense. Si la paie de ce mois est déjà validée et que la
-     * dépense n'y figure pas (validée après coup), elle est reprise en régularisation dans le premier
-     * mois suivant encore ouvert. Une période validée n'est jamais modifiée.
+     * Période de rattachement : celle de la date de la dépense — le mois, ou la quinzaine au rythme
+     * « deux fois par mois » (ADR 0073). Si cette période est déjà validée et que la dépense n'y
+     * figure pas (validée après coup), elle est reprise en régularisation dans la première période
+     * suivante encore ouverte. Une période validée n'est jamais modifiée.
      */
     public function importerDepenses(PaieLigne $ligne, PaiePeriode $periode): void
     {
@@ -112,9 +116,10 @@ class PaieCalculService
             return;
         }
 
-        $debutMois = Carbon::create($periode->annee, $periode->mois, 1)->startOfMonth();
-        $fin = $debutMois->copy()->endOfMonth();
-        $debut = $this->debutDesRegularisations($periode, $debutMois);
+        $periodePaie = $periode->periode();
+        $debutPeriode = $periodePaie->du();
+        $fin = $periodePaie->au();
+        $debut = $this->debutDesRegularisations($periode);
 
         $ligne->variables()->whereNotNull('depense_id')->delete();
 
@@ -148,8 +153,9 @@ class PaieCalculService
             if ($depense->commentaire) {
                 $libelle .= ' — '.$depense->commentaire;
             }
-            if ($depense->date_depense->lt($debutMois)) {
-                $libelle = mb_substr($libelle, 0, 125).' (régularisation '.$depense->date_depense->format('m/Y').')';
+            if ($depense->date_depense->lt($debutPeriode)) {
+                $libelle = mb_substr($libelle, 0, 120).' (régularisation '
+                    .$depense->date_depense->format($periodePaie->estMoisEntier() ? 'm/Y' : 'd/m/Y').')';
             }
 
             $ligne->variables()->create([
@@ -191,23 +197,52 @@ class PaieCalculService
     }
 
     /**
-     * Premier jour dont une dépense peut encore être reprise dans cette période : le mois lui-même,
-     * plus les mois précédents consécutifs déjà validés (leurs dépenses tardives y sont régularisées).
+     * Premier jour dont une dépense peut encore être reprise dans cette période : la période
+     * elle-même, plus les périodes précédentes consécutives déjà validées (leurs dépenses tardives y
+     * sont régularisées). Les périodes se suivent quel que soit leur rythme : la 2e quinzaine suit la
+     * 1re, et le mois (ou la 1re quinzaine) suit la fin du mois précédent (mois entier ou 2e quinzaine).
      */
-    private function debutDesRegularisations(PaiePeriode $periode, Carbon $debutMois): Carbon
+    private function debutDesRegularisations(PaiePeriode $periode): Carbon
     {
         $verrouilles = PaiePeriode::where('organization_id', $periode->organization_id)
             ->whereIn('statut', self::statutsVerrouilles())
-            ->get(['annee', 'mois'])
-            ->mapWithKeys(fn (PaiePeriode $p) => [sprintf('%04d-%02d', $p->annee, $p->mois) => true]);
+            ->get(['annee', 'mois', 'quinzaine'])
+            ->mapWithKeys(fn (PaiePeriode $p) => [self::cle($p->annee, $p->mois, (int) $p->quinzaine) => true]);
 
-        $debut = $debutMois->copy();
-        $precedent = $debutMois->copy()->subMonthNoOverflow();
-        while ($verrouilles->has($precedent->format('Y-m'))) {
-            $debut = $precedent->copy();
-            $precedent->subMonthNoOverflow();
+        $courante = $periode->periode();
+        $debut = $courante->du();
+        while (($precedente = self::precedenteVerrouillee($courante, $verrouilles)) !== null) {
+            $debut = $precedente->du();
+            $courante = $precedente;
         }
 
         return $debut;
+    }
+
+    /** @param  Collection<string, bool>  $verrouilles */
+    private static function precedenteVerrouillee(PeriodePaie $periode, Collection $verrouilles): ?PeriodePaie
+    {
+        if ($periode->quinzaine === PeriodePaie::DEUXIEME_QUINZAINE) {
+            $candidates = [new PeriodePaie($periode->annee, $periode->mois, PeriodePaie::PREMIERE_QUINZAINE)];
+        } else {
+            $moisPrecedent = $periode->debutMois()->subMonthNoOverflow();
+            $candidates = [
+                new PeriodePaie($moisPrecedent->year, $moisPrecedent->month, PeriodePaie::MOIS_ENTIER),
+                new PeriodePaie($moisPrecedent->year, $moisPrecedent->month, PeriodePaie::DEUXIEME_QUINZAINE),
+            ];
+        }
+
+        foreach ($candidates as $candidate) {
+            if ($verrouilles->has(self::cle($candidate->annee, $candidate->mois, $candidate->quinzaine))) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static function cle(int $annee, int $mois, int $quinzaine): string
+    {
+        return sprintf('%04d-%02d-%d', $annee, $mois, $quinzaine);
     }
 }

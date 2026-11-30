@@ -187,6 +187,7 @@ class RechercheEmployeParTelephone
                 'nom' => $personne->nom,
                 'nom_complet' => $personne->nom_complet,
                 'email' => $personne->email,
+                'site_id' => $this->siteActuel($personne->user, $acteur->organization_id),
                 'roles' => array_values(array_filter([
                     $personne->livreur ? 'livreur' : null,
                     $personne->proprietaire ? 'propriétaire de véhicule' : null,
@@ -196,5 +197,20 @@ class RechercheEmployeParTelephone
                 ])),
             ],
         ];
+    }
+
+    /**
+     * Site actuel du compte de la personne, proposé par défaut dans « Nouvel employé » : son site par
+     * défaut (`user_sites.is_default`), sinon sa première agence de rattachement — même règle que
+     * AccountValidationService::resoudreSite(). Jamais le site de l'acteur ; null sans compte ou
+     * sans agence. Simple préremplissage : le choix reste libre et revalidé à l'enregistrement.
+     */
+    private function siteActuel(?User $user, string $organizationId): ?string
+    {
+        return $user?->sites()
+            ->where('sites.organization_id', $organizationId)
+            ->orderByDesc('user_sites.is_default')
+            ->orderBy('sites.nom')
+            ->value('sites.id');
     }
 }

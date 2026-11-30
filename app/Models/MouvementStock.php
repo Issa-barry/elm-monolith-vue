@@ -24,6 +24,7 @@ class MouvementStock extends Model
         'stock_apres',
         'source_type',
         'source_id',
+        'occurrence',
         'notes',
         'created_by',
         'annule_par_id',

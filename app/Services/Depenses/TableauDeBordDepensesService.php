@@ -46,9 +46,6 @@ class TableauDeBordDepensesService
     /** Périodes proposées : celles de Stat-Ventes et Stat-Commissions, dates libres comprises. */
     public const PERIODES = Periode::TABLEAU_DE_BORD;
 
-    /** Types affichés dans la répartition ; les suivants sont regroupés dans « Autres types ». */
-    public const TYPES_AFFICHES = 7;
-
     /**
      * Index (organization_id, statut, date_depense, …) de depenses : couvrant pour ces sommes depuis la
      * migration du 25/11/2026 (même nom, mêmes trois premières colonnes).
@@ -261,16 +258,17 @@ class TableauDeBordDepensesService
     }
 
     /**
-     * Répartition des dépenses validées par type, du plus gros au plus petit ; au-delà de
-     * TYPES_AFFICHES types, les suivants forment « Autres types ». Chaque dépense a un seul type :
-     * la somme des parts est égale aux dépenses payées.
+     * Répartition des dépenses validées par type, du plus gros au plus petit : un élément par type de
+     * dépense (`depense_type_id`), sans regroupement des petits montants ni fusion des types de même
+     * libellé (décision du 29/11/2026). Chaque dépense a un seul type : la somme des parts est égale
+     * aux dépenses payées.
      *
      * @param  Collection<int, object>  $lignes
      * @return list<array{id: ?string, label: string, montant: float}>
      */
     private function parType(Collection $lignes): array
     {
-        $lignes = $lignes
+        return $lignes
             ->groupBy(fn ($l) => (string) $l->type_id)
             ->map(fn (Collection $parType) => [
                 'id' => $parType->first()->type_id === null ? null : (string) $parType->first()->type_id,
@@ -279,20 +277,8 @@ class TableauDeBordDepensesService
             ])
             ->filter(fn (array $l) => $l['montant'] > 0)
             ->sortByDesc('montant')
-            ->values();
-
-        if ($lignes->count() <= self::TYPES_AFFICHES + 1) {
-            return $lignes->all();
-        }
-
-        return [
-            ...$lignes->take(self::TYPES_AFFICHES)->all(),
-            [
-                'id' => null,
-                'label' => 'Autres types',
-                'montant' => round($lignes->slice(self::TYPES_AFFICHES)->sum('montant'), 2),
-            ],
-        ];
+            ->values()
+            ->all();
     }
 
     /**

@@ -26,7 +26,7 @@ class IndexEmployeController extends Controller
 
         $user = auth()->user();
         $orgId = $user->organization_id;
-        $filters = $request->only(['statut', 'type_employe', 'type_contrat', 'service_rh_id', 'search', 'primes']);
+        $filters = $request->only(['statut', 'type_employe', 'type_contrat', 'fonction_rh_id', 'service_rh_id', 'search', 'primes']);
         $filtreSiteIds = $user->voitToutesLesAgences()
             ? array_values(array_filter((array) $request->input('site_ids', [])))
             : [];
@@ -39,6 +39,10 @@ class IndexEmployeController extends Controller
 
         if ($filtreSiteIds !== []) {
             $query->whereIn('site_id', $filtreSiteIds);
+        }
+
+        if (! empty($filters['fonction_rh_id'])) {
+            $query->where('fonction_rh_id', $filters['fonction_rh_id']);
         }
 
         if (! empty($filters['service_rh_id'])) {
@@ -97,6 +101,7 @@ class IndexEmployeController extends Controller
             'statut_options' => StatutEmploye::options(),
             'type_employe_options' => TypeEmploye::options(),
             'type_contrat_options' => TypeContrat::options(),
+            'fonction_options' => OptionsEmploye::fonctionFiltreOptions($orgId),
             'service_options' => OptionsEmploye::serviceOptions($orgId),
             // null sans le droit de voir les primes : ni bandeau ni filtre.
             'nb_primes_a_valider' => $voitPrimes ? $this->nombrePrimesAValider($user, $orgId) : null,

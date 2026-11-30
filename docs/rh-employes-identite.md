@@ -54,7 +54,7 @@ unique `(organization_id, telephone_normalise)` refuse la seconde personne : l'u
 |---|---|---|
 | Un dossier employé existe (actif, suspendu ou sorti) | Orange : « Un employé existe déjà avec ce numéro » — nom, matricule, statut, agence | **Aucune création** : « Ouvrir la fiche » / « Compléter le dossier » (selon les droits et l'agence). Hors de ses agences, l'existence est dite sans lien. |
 | Plusieurs dossiers employés (données anciennes) | « Plusieurs dossiers … choisissez le bon » + la liste | Aucun choix automatique, aucune création |
-| Numéro d'une personne connue sous un autre rôle (livreur, utilisateur, propriétaire…) | Bleu : nom et rôles de la personne | Création possible, rattachée à cette personne ; nom et prénom repris, non modifiables ici |
+| Numéro d'une personne connue sous un autre rôle (livreur, utilisateur, propriétaire…) | Bleu : nom et rôles de la personne | Création possible, rattachée à cette personne ; nom et prénom repris, non modifiables ici ; **Site** prérempli avec le site actuel de son compte, s'il en a un (voir ci-dessous) |
 | Numéro inconnu | Vert : « Aucun employé trouvé. Vous pouvez créer un nouveau dossier. » | Création, numéro déjà rempli |
 | Numéro secondaire d'une autre fiche (CONTACT-063, 11/11/2026) | Rouge : la fiche (nom, fonctions) et « Ouvrir la fiche », ou un message neutre si elle n'est pas consultable | **Aucune création**, aucun rattachement automatique |
 | Ancien dossier supprimé | Mention « ancien dossier archivé » | Réembauche possible (règle ci-dessus) |
@@ -66,6 +66,15 @@ unique `(organization_id, telephone_normalise)` refuse la seconde personne : l'u
   reste modifiable (et l'effacement garde ses règles, voir « Modification »).
 - La recherche n'est qu'une aide : le contrôle qui fait foi est celui de l'enregistrement (tableau
   ci-dessus), refait côté serveur.
+- **Site prérempli (29/11/2026)** : quand le numéro appartient à une personne qui a un compte
+  applicatif, le champ **Site** reprend le site actuel de ce compte : son site par défaut
+  (`user_sites.is_default`), sinon sa première agence de rattachement par ordre alphabétique (même
+  règle que la validation de compte, `AccountValidationService`). Jamais le site de la personne qui
+  crée le dossier ; seules les agences de l'organisation sont retenues. Sans compte ou sans agence,
+  le champ reste vide (« Aucun site »). Le champ reste modifiable avec les mêmes choix
+  qu'auparavant, et le site enregistré est revalidé par le serveur (`site_id` de l'organisation).
+  Le site choisi suit ensuite la synchronisation décrite dans « Effet sur le compte utilisateur
+  existant ».
 - Import Excel RH : sans effet, l'import ne crée jamais de salarié.
 - Aucune migration : la contrainte unique sur le téléphone normalisé existait déjà ; les numéros
   enregistrés sont tous au format international.
@@ -163,7 +172,13 @@ Tous les champs sont **facultatifs** : les dossiers existants restent valides sa
 
 Limitées aux agences de l'utilisateur (agence actuelle de l'employé), sauf vision de toutes les
 agences (ADR 0025) ; un employé sans agence n'apparaît qu'à ces derniers. Filtre Agence
-(`site_ids[]`), plus filtre Service pour les employés.
+(`site_ids[]`).
+
+Liste Employés (29/11/2026) : en-tête `ListPageActions`, tous les filtres dans le tiroir
+(`DataFilters trigger-only`) : Agence → Statut → Fonction (`fonction_rh_id`) → Service → Type →
+Contrat → Primes. Le filtre Fonction propose les fonctions actives et celles encore portées par un
+salarié ; le filtre Service n'apparaît que si l'organisation a défini des services. Filtrage par
+le serveur (`IndexEmployeController`).
 
 **Fiche et contrats (31/10/2026)** : même cloisonnement en accès direct, vérifié par le serveur
 (`App\Support\Rh\PerimetreEmploye`, règle unique aussi utilisée par les primes et le départ) :

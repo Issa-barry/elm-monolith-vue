@@ -5,6 +5,7 @@ import { formatGNF } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link } from '@inertiajs/vue3';
 import { ArrowLeft } from 'lucide-vue-next';
+import { computed } from 'vue';
 
 interface DetailFiche {
     id: string;
@@ -42,9 +43,20 @@ const sections: { key: string; label: string }[] = [
     { key: 'parrains_p1', label: 'Commissions parrains — 1re quinzaine' },
     { key: 'parrains_p2', label: 'Commissions parrains — 2e quinzaine' },
     { key: 'proprietaires', label: 'Commissions propriétaires' },
+    // Paie deux fois par mois (ADR 0073) : 1re quinzaine, échéance du 15.
+    { key: 'salaires_p1', label: 'Salaires — 1re quinzaine' },
     { key: 'salaires', label: 'Salaires' },
     { key: 'fournisseurs', label: 'Factures d’achat à payer' },
 ];
+
+// Section des salaires de 1re quinzaine affichée seulement si elle a du contenu (rythme mensuel : jamais).
+const sectionsVisibles = computed(() =>
+    sections.filter(
+        (s) =>
+            s.key !== 'salaires_p1' ||
+            (props.detail.salaires_p1 ?? []).length > 0,
+    ),
+);
 
 function restant(item: DetailFiche): number {
     return item.montant_restant ?? item.reste_a_payer ?? 0;
@@ -77,7 +89,7 @@ function retourHref(): string {
             <h1 class="text-xl font-semibold">{{ site.nom }}</h1>
 
             <div
-                v-for="section in sections"
+                v-for="section in sectionsVisibles"
                 :key="section.key"
                 class="space-y-2"
             >

@@ -26,6 +26,7 @@ const base = {
     user: { id: 'agent', name: 'Aperçu UI' },
     validateur: { id: 'validateur', name: 'Validateur UI' },
     can_valider: false,
+    can_rejeter: false,
 };
 const rows = [
     base,
@@ -35,6 +36,7 @@ const rows = [
         statut: 'soumis',
         statut_label: 'Soumise',
         can_valider: true,
+        can_rejeter: true,
         montant: 1234567890,
         beneficiaire_label: 'Bénéficiaire avec un nom particulièrement long',
         site: {
@@ -97,6 +99,7 @@ async function mountExpenses(
                     : rows.map((d) => ({
                           ...d,
                           can_valider: options.readonly ? false : d.can_valider,
+                          can_rejeter: options.readonly ? false : d.can_rejeter,
                       })),
                 links: [
                     { url: null, label: '&laquo; Précédent', active: false },

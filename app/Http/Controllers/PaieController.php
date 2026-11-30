@@ -25,6 +25,7 @@ class PaieController extends Controller
             ->withCount('lignes')
             ->orderByDesc('annee')
             ->orderByDesc('mois')
+            ->orderByDesc('quinzaine')
             ->paginate(20)
             ->withQueryString()
             ->through(fn ($p) => [
@@ -140,6 +141,7 @@ class PaieController extends Controller
                 'libelle' => $v->libelle,
                 'montant' => (float) $v->montant,
                 'note' => $v->note,
+                'issue_d_une_depense' => $v->depense_id !== null,
             ]),
             'paiements' => $l->paiements->map(fn ($p) => [
                 'id' => $p->id,

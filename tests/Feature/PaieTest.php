@@ -16,6 +16,7 @@ use App\Models\Site;
 use App\Models\User;
 use App\Services\PaieCalculService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\Feature\Concerns\HasCaissesDediees;
@@ -279,7 +280,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 400_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -303,7 +304,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 1_000_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -325,7 +326,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 999_999,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -347,7 +348,7 @@ class PaieTest extends TestCase
         $user->assignRole('manager');
 
         $this->actingAs($user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -388,7 +389,7 @@ class PaieTest extends TestCase
         ]);
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -409,7 +410,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 400_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -439,7 +440,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($this->user)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 400_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -501,7 +502,7 @@ class PaieTest extends TestCase
         $ligne = PaieLigne::where('paie_periode_id', $periode->id)->firstOrFail();
 
         $this->actingAs($autreUser)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 400_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',

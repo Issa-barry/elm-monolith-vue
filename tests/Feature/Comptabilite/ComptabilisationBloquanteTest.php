@@ -124,7 +124,7 @@ class ComptabilisationBloquanteTest extends TestCase
 
         $this->casserMapping('paiement_salaire');
 
-        $response = $this->actingAs($this->user)->post(route('paie-paiements.store', $ligne), [
+        $response = $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
             'montant' => 1_000_000,
             'date_paiement' => '2026-08-30',
             'mode_paiement' => 'especes',

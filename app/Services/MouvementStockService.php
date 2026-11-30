@@ -74,6 +74,7 @@ class MouvementStockService
         ?string $notes = null,
         ?string $date = null,
         bool $allowNegative = false,
+        int $occurrence = 0,
     ): MouvementStock {
         // VarianteStock::lockOuCreer() (24-25/08/2026) : récupère la ligne sous verrou, ou la
         // matérialise à 0 si c'est le tout premier mouvement pour cette variante × site — de
@@ -117,6 +118,7 @@ class MouvementStockService
             'stock_apres' => $stockApres,
             'source_type' => $sourceType,
             'source_id' => $sourceId,
+            'occurrence' => $occurrence,
             'notes' => $notes,
             'created_by' => $userId,
         ]);
@@ -258,6 +260,7 @@ class MouvementStockService
             'stock_apres' => $stockApres,
             'source_type' => $mouvement->source_type,
             'source_id' => $mouvement->source_id,
+            'occurrence' => self::occurrenceSuivante($mouvement->source_type, $mouvement->source_id, $mouvement->site_id, $typeContraire),
             'notes' => "Contre-mouvement — annule le mouvement {$mouvement->id}",
             'created_by' => Auth::id(),
         ]);
@@ -325,10 +328,13 @@ class MouvementStockService
                 continue;
             }
 
+            // Seule une entrée active compte : celle d'une réception invalidée est annulée
+            // (supprimerEntreeDestination()) et la nouvelle réception doit entrer en stock.
             $dejaTraite = MouvementStock::where('source_type', TransfertLigne::class)
                 ->where('source_id', $ligne->id)
                 ->where('site_id', $transfert->site_destination_id)
                 ->where('type', 'entree')
+                ->whereNull('annule_par_id')
                 ->exists();
 
             if ($dejaTraite) {
@@ -344,8 +350,29 @@ class MouvementStockService
                 sourceType: TransfertLigne::class,
                 sourceId: $ligne->id,
                 userId: $userId,
+                occurrence: self::occurrenceSuivante(TransfertLigne::class, $ligne->id, $transfert->site_destination_id, 'entree'),
             );
         }
+    }
+
+    /**
+     * Rang du prochain mouvement d'une même source, d'un même site et d'un même type : 0 pour le
+     * premier, puis un de plus que le dernier (index unique mouvements_source_occurrence_unique).
+     * Deux écritures concurrentes calculent le même rang et la seconde est refusée par l'index.
+     */
+    private static function occurrenceSuivante(?string $sourceType, ?string $sourceId, string $siteId, string $type): int
+    {
+        if ($sourceType === null || $sourceId === null) {
+            return 0;
+        }
+
+        $dernier = MouvementStock::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('site_id', $siteId)
+            ->where('type', $type)
+            ->max('occurrence');
+
+        return $dernier === null ? 0 : (int) $dernier + 1;
     }
 
     /**

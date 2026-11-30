@@ -15,6 +15,7 @@ use App\Services\Tresorerie\SiteCentralTresorerieResolver;
 use App\Services\Tresorerie\SupportTresorerieSuppressionService;
 use App\Services\Tresorerie\TresorerieDisponibiliteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\HasAdminSetup;
@@ -52,7 +53,7 @@ class SalaireDecaissementTest extends TestCase
 
     private function payer(PaieLigne $ligne, array $donnees)
     {
-        return $this->actingAs($this->user)->post(route('comptabilite.salaires.payer', $ligne), array_merge([
+        return $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), array_merge([
             'date_paiement' => now()->toDateString(),
         ], $donnees));
     }
@@ -258,11 +259,11 @@ class SalaireDecaissementTest extends TestCase
         $url = "/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements";
 
         // Chaque mois tiendrait dans la caisse (1 000 000), pas le total.
-        $this->actingAs($this->user)->post($url, ['montant' => 1_600_000, 'mode_paiement' => 'especes'])
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post($url, ['montant' => 1_600_000, 'mode_paiement' => 'especes'])
             ->assertSessionHasErrors('montant');
         $this->assertSame(0, PaiePaiement::count());
 
-        $this->actingAs($this->user)->post($url, ['montant' => 1_500_000, 'mode_paiement' => 'especes'])
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post($url, ['montant' => 1_500_000, 'mode_paiement' => 'especes'])
             ->assertSessionHasNoErrors();
 
         $this->assertSame(0.0, $this->solde($caisse));
@@ -276,7 +277,7 @@ class SalaireDecaissementTest extends TestCase
         $caisse = $this->equiperPayeurEspeces($this->user, $this->agence->id, 500_000);
         $ligne = $this->ligneValidee($this->agence);
 
-        $this->actingAs($this->user)->post(route('paie-paiements.store', $ligne), [
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
             'montant' => 100_000,
             'date_paiement' => now()->toDateString(),
             'mode_paiement' => 'especes',
@@ -289,7 +290,7 @@ class SalaireDecaissementTest extends TestCase
     {
         $ligne = $this->ligneValidee($this->agence);
 
-        $this->actingAs($this->user)->post(route('paie-paiements.store', $ligne), [
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
             'montant' => 100_000,
             'date_paiement' => now()->toDateString(),
             'mode_paiement' => 'especes',

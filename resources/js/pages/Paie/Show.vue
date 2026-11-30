@@ -24,6 +24,7 @@ interface Variable {
     libelle: string;
     montant: number;
     note: string | null;
+    issue_d_une_depense: boolean;
 }
 interface Paiement {
     id: string;
@@ -515,7 +516,13 @@ function fmt(n: number) {
                                             {{ fmt(v.montant) }}
                                         </td>
                                         <td class="py-1">
-                                            <div class="flex gap-1">
+                                            <span
+                                                v-if="v.issue_d_une_depense"
+                                                class="text-xs text-muted-foreground"
+                                                title="Retenue issue d'une dépense : elle se corrige depuis la dépense."
+                                                >Dépense</span
+                                            >
+                                            <div v-else class="flex gap-1">
                                                 <Button
                                                     v-if="
                                                         !periode.est_verrouille &&

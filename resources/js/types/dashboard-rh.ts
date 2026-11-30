@@ -1,13 +1,67 @@
 /**
- * Tableau de bord RH, Stat-RH lot R1 (App\Services\Rh\TableauDeBordRhService) : tous les chiffres
- * sont calculés par le serveur. Chaque bloc n'est envoyé qu'avec la permission de sa liste RH
- * (Employés, Contrats, Absences) : null sinon.
+ * Tableau de bord RH, Stat-RH lots R1 et R2 (App\Services\Rh\TableauDeBordRhService) : tous les
+ * chiffres sont calculés par le serveur. Chaque bloc n'est envoyé qu'avec la permission de sa liste
+ * (Employés, Contrats, Absences, Transmission de paie, Paiement salaire) : null sinon.
  */
 
 export interface BlocsRh {
     effectifs: boolean;
     contrats: boolean;
     absences: boolean;
+    /** Lot R2 : Transmission de paie (`rh-transmissions-paie.read`). */
+    primes: boolean;
+    /** Lot R2 : Paiement salaire (`rh-paie.read`). */
+    paie: boolean;
+}
+
+/**
+ * Mois de paie compté par le bloc Primes : version validée par les RH, calcul provisoire du mois
+ * ouvert, ou rien (mois figé sans version validée).
+ */
+export interface MoisPrimesRh {
+    annee: number;
+    mois: number;
+    libelle: string;
+    statut: 'valide' | 'provisoire' | 'aucune';
+}
+
+export interface PrimeTypeRh {
+    cle: string;
+    libelle: string;
+    code: string | null;
+    /** verse : payé dans le net ; valorise : avantage en nature, hors net. */
+    versement: 'verse' | 'valorise';
+    beneficiaires: number;
+    montant: number;
+}
+
+/** Primes et avantages des mois de paie qui recoupent la période (lot R2). Montants en GNF. */
+export interface PrimesRh {
+    mois: MoisPrimesRh[];
+    /** Primes, indemnités et allocations versées. */
+    primes: number;
+    /** Avantages en nature : valorisés, jamais dans le net. */
+    avantages: number;
+    /** Salaires de base + primes versées. */
+    total_verse: number;
+    /** Salariés avec au moins une prime ou un avantage. */
+    beneficiaires: number;
+    /** Salariés de la paie des mois comptés. */
+    salaries: number;
+    par_type: PrimeTypeRh[];
+}
+
+/** Paie validée par la Comptabilité sur les mois comptés (lot R2). Montants en GNF. */
+export interface PaieRh {
+    /** Mois validés (Validé RH, payé, clôturé), du plus ancien au plus récent. */
+    mois: string[];
+    masse_salariale: number;
+    primes: number;
+    net: number;
+    paye: number;
+    reste: number;
+    salaries: number;
+    salaries_a_payer: number;
 }
 
 /** Effectif à ce jour ; entrées (date d'embauche) et sorties (date de sortie) de la période. */

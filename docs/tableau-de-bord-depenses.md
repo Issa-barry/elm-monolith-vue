@@ -84,15 +84,20 @@ elles ne s'additionnent pas.
 - **Évolution des dépenses payées** : barres empilées charges entreprise + avances récupérables,
   une barre par jour jusqu'à 31 jours, par mois au-delà (`TranchesPeriode`). L'infobulle donne les
   deux montants et les dépenses payées de la tranche.
-- **Répartition par type de dépense** : dépenses validées par type, du plus gros au plus petit ;
-  au-delà de 7 types, les suivants forment « Autres types ». Pourcentage du total des dépenses
-  payées dans la légende, l'infobulle et sur la part (si elle atteint 5 %). La légende est en HTML
-  sous le camembert, aux mesures de la légende Chart.js d'Apollo (police par défaut 12 px gras,
-  pastille de 17 px, 28 px entre éléments, 40 px entre lignes) : elle passe à la ligne sans être
-  coupée sur téléphone.
 - **Comparaison des agences** : dépenses validées par agence de saisie (`depenses.site_id`), en
-  barres horizontales classées du plus gros au plus petit, montant et pourcentage des dépenses
-  payées au bout de chaque barre. Une ancienne dépense sans agence forme « Sans agence ».
+  barres horizontales classées du plus gros au plus petit. Une ancienne dépense sans agence forme
+  « Sans agence ».
+- **Répartition par type de dépense** (décision du 29/11/2026, remplace le camembert), sous la
+  comparaison des agences : dépenses validées par type, en barres horizontales classées du plus
+  gros au plus petit, sur le modèle de la comparaison des agences. **Une ligne par type de
+  dépense** (`depense_type_id`), même pour un petit montant : aucun regroupement en « Autres
+  types », aucune limite au nombre de types, aucune fusion de deux types de même libellé (deux types
+  « CARBURANT » distincts font deux lignes). Une dépense sans type forme « Type inconnu ».
+
+Les deux cartes de comparaison partagent le composant `DepensesBarresWidget.vue` (barres d'Apollo
+de 12 px, primary-500) : montant compact et pourcentage des dépenses payées au bout de chaque barre
+et dans l'infobulle, 44 px par ligne, toute la largeur de l'écran. Sur téléphone, le graphique garde
+560 px de large et défile horizontalement.
 
 Chaque dépense a un seul type et une seule agence : la somme des parts de chaque graphique est égale
 aux dépenses payées. Les pourcentages s'affichent avec une décimale (« 56,7 % », « < 0,1 % » pour

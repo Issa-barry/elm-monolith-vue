@@ -239,9 +239,21 @@ function formatDate(iso: string | null): string {
     return `${d}/${m}/${y}`;
 }
 
+/** Prime « Tous les 2 semaines » : un montant par quinzaine de paie (ADR 0073). */
+const PERIODICITE_QUINZAINE = 'quinzaine';
+
+function libelleMontant(prefixe: string, periodicite?: string): string {
+    return periodicite === PERIODICITE_QUINZAINE
+        ? `${prefixe} (GNF, tous les 2 semaines)`
+        : `${prefixe} (GNF, par mois)`;
+}
+
 /** Rythme de versement, affiché en étiquette (catégorie, pas un statut). */
 function rythme(a: Affectation): string {
     if (a.type.periodicite === 'ponctuelle') return 'Ponctuelle';
+    if (a.type.periodicite === PERIODICITE_QUINZAINE) {
+        return 'Tous les 2 semaines';
+    }
     if (a.type.nature_montant === 'variable') return 'Mensuelle · variable';
     return 'Mensuelle';
 }
@@ -1165,7 +1177,12 @@ const champSelect =
                         for="af-montant"
                         class="mb-1.5 block text-xs font-medium"
                     >
-                        Montant attribué (GNF, par mois)
+                        {{
+                            libelleMontant(
+                                'Montant attribué',
+                                typeChoisi?.periodicite,
+                            )
+                        }}
                         <span class="text-destructive">*</span>
                     </Label>
                     <MontantInput
@@ -1355,7 +1372,12 @@ const champSelect =
                     for="ch-montant"
                     class="mb-1.5 block text-xs font-medium"
                 >
-                    Nouveau montant (GNF, par mois)
+                    {{
+                        libelleMontant(
+                            'Nouveau montant',
+                            changement.type.periodicite,
+                        )
+                    }}
                     <span class="text-destructive">*</span>
                 </Label>
                 <MontantInput

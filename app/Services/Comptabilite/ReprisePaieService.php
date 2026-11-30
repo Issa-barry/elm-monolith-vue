@@ -7,6 +7,7 @@ use App\Enums\AuditEvent;
 use App\Enums\StatutLignePaie;
 use App\Enums\StatutPeriodePaie;
 use App\Enums\StatutTransmissionPaie;
+use App\Enums\TypeVariablePaie;
 use App\Models\Contrat;
 use App\Models\Employe;
 use App\Models\Organization;
@@ -60,11 +61,13 @@ class ReprisePaieService
      */
     public function etat(PaiePeriode $periode): array
     {
-        $courante = $this->source->transmissionCourante($periode->organization_id, $periode->annee, $periode->mois);
+        // Même période, quinzaine comprise (ADR 0073) : chaque quinzaine a sa propre transmission.
+        $quinzaine = (int) $periode->quinzaine;
+        $courante = $this->source->transmissionCourante($periode->organization_id, $periode->annee, $periode->mois, $quinzaine);
         $reprise = $periode->transmission_paie_id !== null ? TransmissionPaie::find($periode->transmission_paie_id) : null;
         $verrouillee = $periode->statut instanceof StatutPeriodePaie && $periode->statut->estVerrouille();
 
-        $brouillon = $verrouillee ? null : $this->source->brouillonEnCours($periode->organization_id, $periode->annee, $periode->mois);
+        $brouillon = $verrouillee ? null : $this->source->brouillonEnCours($periode->organization_id, $periode->annee, $periode->mois, $quinzaine);
         $aJour = $courante !== null && $reprise?->id === $courante->id;
 
         return [
@@ -155,11 +158,12 @@ class ReprisePaieService
             }
 
             $precedente = $periode->transmission_paie_id !== null ? TransmissionPaie::find($periode->transmission_paie_id) : null;
+            $manuelles = $this->variablesManuelles($periode, $elements, $transmission);
 
             PaieVariable::whereIn('paie_ligne_id', (clone $lignesPeriode)->select('id'))->delete();
             (clone $lignesPeriode)->delete();
 
-            $this->creerLignes($periode, $elements);
+            $this->creerLignes($periode, $elements, $manuelles);
             $totaux = $this->verifierConcordance($periode, $transmission);
 
             try {
@@ -175,30 +179,90 @@ class ReprisePaieService
                 'statut' => $periode->statut === StatutPeriodePaie::BROUILLON ? StatutPeriodePaie::CALCULE : $periode->statut,
             ]);
 
-            $description = "Transmission RH version {$transmission->version} reprise : {$totaux['nb_salaries']} salarié(s), "
-                .'net à payer '.$this->format($totaux['net']).' GNF';
-            if ($precedente !== null) {
-                $description .= " (remplace la version {$precedente->version})";
-            }
-
-            $this->audit->record($periode, AuditEvent::UPDATED, $acteur,
-                $precedente !== null ? ['transmission_version' => $precedente->version] : null,
-                [
-                    'transmission_version' => $transmission->version,
-                    'nb_salaries' => $totaux['nb_salaries'],
-                    'total_verse' => $totaux['verse'],
-                    'total_avantages_nature' => $totaux['valorise'],
-                    'total_net' => $totaux['net'],
-                ],
-                [
-                    'module' => 'salaires',
-                    'description' => $description,
-                    'transmission_paie_id' => $transmission->id,
-                ],
-            );
+            $this->journaliser($periode, $acteur, $transmission, $precedente, $totaux, $manuelles->flatten(1));
 
             return $periode->fresh();
         });
+    }
+
+    /**
+     * Variables saisies à la main sur l'ancien écran Paie (sans dépense), mises de côté avant le
+     * remplacement des lignes : elles sont rattachées à la nouvelle ligne du même salarié, avec
+     * leurs colonnes d'origine (identifiant et dates compris). Les retenues issues des dépenses ne
+     * sont pas concernées : importerDepenses les recrée depuis les dépenses.
+     *
+     * Refus si un salarié concerné n'est plus dans la version : la variable ne serait plus nulle
+     * part. Le comptable la supprime ou la reporte, puis reprend la transmission.
+     *
+     * @param  Collection<int, TransmissionPaieLigne>  $elements
+     * @return Collection<string, list<array<string, mixed>>> colonnes brutes, par salarié
+     */
+    private function variablesManuelles(PaiePeriode $periode, Collection $elements, TransmissionPaie $transmission): Collection
+    {
+        $variables = PaieVariable::whereNull('depense_id')
+            ->whereHas('ligne', fn ($l) => $l->where('paie_periode_id', $periode->id))
+            ->with('ligne:id,employe_id')
+            ->orderBy('id')
+            ->get();
+
+        $salariesDeLaVersion = $elements->pluck('employe_id')->flip();
+        $absente = $variables->first(fn (PaieVariable $v) => ! $salariesDeLaVersion->has($v->ligne->employe_id));
+        if ($absente !== null) {
+            $nom = Employe::withTrashed()->find($absente->ligne->employe_id)?->nom_complet ?? 'un salarié';
+            $nature = $absente->type->estDeduction() ? 'La retenue manuelle' : 'La variable manuelle';
+
+            throw new InvalidArgumentException("{$nature} « {$absente->libelle} » de {$nom} ne peut pas être conservée : "
+                ."ce salarié n'est plus dans la version {$transmission->version}. Supprimez ou reportez cette retenue, puis reprenez la transmission.");
+        }
+
+        return $variables->groupBy(fn (PaieVariable $v) => $v->ligne->employe_id)
+            ->map(fn (Collection $parSalarie) => $parSalarie->map(fn (PaieVariable $v) => $v->getAttributes())->values()->all());
+    }
+
+    /** @param  list<array<string, mixed>>  $variables */
+    private function rattacherVariablesManuelles(PaieLigne $ligne, array $variables): void
+    {
+        foreach ($variables as $colonnes) {
+            DB::table('paie_variables')->insert(['paie_ligne_id' => $ligne->id] + $colonnes);
+        }
+    }
+
+    /**
+     * @param  array{nb_salaries: int, verse: float, valorise: float, net: float}  $totaux
+     * @param  Collection<int, array<string, mixed>>  $manuelles  colonnes des variables conservées
+     */
+    private function journaliser(PaiePeriode $periode, User $acteur, TransmissionPaie $transmission, ?TransmissionPaie $precedente, array $totaux, Collection $manuelles): void
+    {
+        $retenues = $manuelles->filter(fn (array $v) => TypeVariablePaie::from($v['type'])->estDeduction());
+        $totalRetenues = round((float) $retenues->sum(fn (array $v) => (float) $v['montant']), 2);
+
+        $description = "Transmission RH version {$transmission->version} reprise : {$totaux['nb_salaries']} salarié(s), "
+            .'net à payer '.$this->format($totaux['net']).' GNF';
+        if ($retenues->isNotEmpty()) {
+            $description .= ", {$retenues->count()} retenue(s) manuelle(s) conservée(s) (".$this->format($totalRetenues).' GNF)';
+        }
+        if ($precedente !== null) {
+            $description .= " (remplace la version {$precedente->version})";
+        }
+
+        $this->audit->record($periode, AuditEvent::UPDATED, $acteur,
+            $precedente !== null ? ['transmission_version' => $precedente->version] : null,
+            [
+                'transmission_version' => $transmission->version,
+                'nb_salaries' => $totaux['nb_salaries'],
+                'total_verse' => $totaux['verse'],
+                'total_avantages_nature' => $totaux['valorise'],
+                'total_net' => $totaux['net'],
+                'retenues_manuelles_conservees' => $retenues->count(),
+                'total_retenues_manuelles' => $totalRetenues,
+                'gains_manuels_conserves' => $manuelles->count() - $retenues->count(),
+            ],
+            [
+                'module' => 'salaires',
+                'description' => $description,
+                'transmission_paie_id' => $transmission->id,
+            ],
+        );
     }
 
     private function exigerDroits(PaiePeriode $periode, User $acteur): void
@@ -223,7 +287,10 @@ class ReprisePaieService
             ->lockForUpdate()
             ->first();
 
-        if ($transmission === null || $transmission->annee !== $periode->annee || $transmission->mois !== $periode->mois) {
+        // Même période, quinzaine comprise (ADR 0073) : une quinzaine ne se reprend jamais dans une
+        // paie mensuelle, ni l'inverse.
+        if ($transmission === null || $transmission->annee !== $periode->annee || $transmission->mois !== $periode->mois
+            || (int) $transmission->quinzaine !== (int) $periode->quinzaine) {
             throw new InvalidArgumentException("Cette version de transmission ne concerne pas la paie de {$periode->labelPeriode()}.");
         }
         if ($transmission->statut === StatutTransmissionPaie::REMPLACEE) {
@@ -241,11 +308,12 @@ class ReprisePaieService
 
     /**
      * Une ligne de paie par salarié : copie des montants du mois de la version, sans recalcul, puis
-     * retenues de la Comptabilité (dépenses validées) et net.
+     * variables saisies à la main conservées, retenues issues des dépenses validées et net.
      *
      * @param  Collection<int, TransmissionPaieLigne>  $elements
+     * @param  Collection<string, list<array<string, mixed>>>  $manuelles
      */
-    private function creerLignes(PaiePeriode $periode, Collection $elements): void
+    private function creerLignes(PaiePeriode $periode, Collection $elements, Collection $manuelles): void
     {
         $parSalarie = $elements->groupBy('employe_id');
 
@@ -290,6 +358,7 @@ class ReprisePaieService
                 'statut' => StatutLignePaie::EN_ATTENTE,
             ]);
 
+            $this->rattacherVariablesManuelles($ligne, $manuelles->get($employeId, []));
             $this->calcul->importerDepenses($ligne, $periode);
             $ligne->load('variables');
             $this->calcul->calculerLigne($ligne);

@@ -41,6 +41,7 @@ class ContratTest extends TestCase
         $this->org = Organization::factory()->create();
         $this->site = Site::create(['organization_id' => $this->org->id, 'nom' => 'Dépôt', 'type' => 'depot']);
         $this->designerPdg($this->org);
+        $this->activerModelesContrat($this->org);
         $this->user = $this->makeUser([
             'rh-contrats.read', 'rh-contrats.create', 'rh-contrats.update', 'rh-contrats.delete',
             'rh-employes.read',
@@ -426,6 +427,24 @@ class ContratTest extends TestCase
 
         $response->assertSessionHasErrors('employe_id');
         $this->assertDatabaseCount('contrats', 1);
+    }
+
+    public function test_create_signale_le_contrat_actif_de_chaque_employe(): void
+    {
+        $avecContrat = $this->makeEmploye(['nom' => 'SIDIBE', 'prenom' => 'Fatoumata']);
+        $contrat = $this->makeContrat($avecContrat, ['date_debut' => '2026-11-01']);
+        $sansContrat = $this->makeEmploye(['nom' => 'BAH', 'prenom' => 'Aissatou']);
+        $this->makeContrat($sansContrat, ['statut_contrat' => StatutContrat::TERMINE->value]);
+
+        $this->actingAs($this->user)
+            ->get(route('contrats.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Contrats/Create')
+                ->where('employes', fn ($employes) => collect($employes)->firstWhere('value', $avecContrat->id)['contrat_actif'] === [
+                    'id' => $contrat->id,
+                    'type_contrat_label' => TypeContrat::CDI->label(),
+                    'date_debut' => '01/11/2026',
+                ] && collect($employes)->firstWhere('value', $sansContrat->id)['contrat_actif'] === null));
     }
 
     public function test_can_create_contrat_after_previous_one_is_terminated(): void

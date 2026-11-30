@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\StatutPeriodePaie;
+use App\Support\Rh\Paie\PeriodePaie;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +18,8 @@ class PaiePeriode extends Model
         'organization_id',
         'mois',
         'annee',
+        // 0 = mois entier, 1 = du 1er au 15, 2 = du 16 à la fin du mois (ADR 0073).
+        'quinzaine',
         'statut',
         'notes',
         'transmission_paie_id',
@@ -27,6 +30,7 @@ class PaiePeriode extends Model
     protected $casts = [
         'mois' => 'integer',
         'annee' => 'integer',
+        'quinzaine' => 'integer',
         'statut' => StatutPeriodePaie::class,
         'reprise_le' => 'datetime',
     ];
@@ -52,12 +56,16 @@ class PaiePeriode extends Model
         return $this->belongsTo(User::class, 'reprise_par');
     }
 
+    /** Mois entier, ou quinzaine au rythme « deux fois par mois » (ADR 0073). */
+    public function periode(): PeriodePaie
+    {
+        return new PeriodePaie($this->annee, $this->mois, (int) ($this->quinzaine ?? PeriodePaie::MOIS_ENTIER));
+    }
+
+    /** « Novembre 2026 » ou « Décembre 2026, 1re quinzaine (1er au 15) ». */
     public function labelPeriode(): string
     {
-        $mois = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
-            'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
-
-        return $mois[$this->mois].' '.$this->annee;
+        return ucfirst($this->periode()->libelle());
     }
 
     public function peutEtrePayee(): bool

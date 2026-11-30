@@ -19,6 +19,7 @@ import {
 } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    ArrowLeftRight,
     Briefcase,
     Building2,
     Calculator,
@@ -245,14 +246,25 @@ const mainNavItems = computed((): NavItem[] => {
             group: 'Tableau de bord',
         });
 
-    // Ouvert à qui consulte une des listes RH ; chaque bloc suit la permission de sa liste
-    // (docs/tableau-de-bord-rh.md).
+    // Même droit et même module que les transferts (docs/tableau-de-bord-ecarts.md).
+    if (tableauDeBordActif('ecarts') && canSee('logistique.read', 'logistique'))
+        items.push({
+            title: 'Stat-Écarts',
+            href: '/backoffice/tableau-de-bord/ecarts',
+            icon: ArrowLeftRight,
+            group: 'Tableau de bord',
+        });
+
+    // Ouvert à qui consulte une des listes RH (Employés, Contrats, Absences, Transmission de paie,
+    // Paiement salaire) ; chaque bloc suit la permission de sa liste (docs/tableau-de-bord-rh.md).
     if (
         tableauDeBordActif('rh') &&
         moduleActive('rh') &&
         (can('rh-employes.read') ||
             can('rh-contrats.read') ||
-            can('rh-absences.read'))
+            can('rh-absences.read') ||
+            can('rh-transmissions-paie.read') ||
+            can('rh-paie.read'))
     )
         items.push({
             title: 'Stat-RH',

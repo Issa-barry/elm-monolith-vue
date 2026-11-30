@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { formatPourcentage } from '@/lib/pourcentages';
+import { formatPourcentage, partEnPourcentage } from '@/lib/pourcentages';
+import { formatGNF } from '@/lib/utils';
 import type {
     AbsencesRh,
     ContratsRh,
     EffectifsRh,
     FinCddRh,
+    PaieRh,
+    PrimesRh,
 } from '@/types/dashboard-rh';
 import { computed } from 'vue';
+import { montantCompact } from '../commissions/apollo';
 import type { LigneIndicateurs } from '../shared/indicateurs';
 import LignesIndicateursApollo from '../shared/LignesIndicateursApollo.vue';
 import { nombreTexte, pluriel } from './nombres';
@@ -16,14 +20,157 @@ import { nombreTexte, pluriel } from './nombres';
 // sa permission (le serveur n'envoie pas le bloc sinon) :
 // - Effectifs (à ce jour ; entrées et sorties de la période) ;
 // - Contrats (à ce jour) ;
-// - Absences (jours écoulés de la période).
+// - Absences (jours écoulés de la période) ;
+// - Primes (lot R2 : mois de paie de la période, version validée par les RH ou calcul provisoire) ;
+// - Paie (lot R2 : mois validés par la Comptabilité).
+// Montants abrégés comme Stat-Dépenses (« 1,7 M »), montant complet en infobulle.
 const props = defineProps<{
     effectifs: EffectifsRh | null;
     sansDateEmbauche: number | null;
     contrats: ContratsRh | null;
     finsCdd: FinCddRh[] | null;
     absences: AbsencesRh | null;
+    primes?: PrimesRh | null;
+    paie?: PaieRh | null;
 }>();
+
+function montant(valeur: number): { valeur: string; valeurComplete: string } {
+    return {
+        valeur: montantCompact(valeur),
+        valeurComplete: formatGNF(valeur),
+    };
+}
+
+/** « paie de novembre 2026 », « paie d’octobre 2026 » ou « 3 mois de paie, septembre 2026 – novembre 2026 ». */
+function moisTexte(libelles: string[]): string {
+    const bas = libelles.map((l) => l.toLowerCase());
+    if (bas.length === 1)
+        return `paie ${/^[aeiou]/.test(bas[0]) ? 'd’' : 'de '}${bas[0]}`;
+
+    return `${bas.length} mois de paie, ${bas[0]} – ${bas[bas.length - 1]}`;
+}
+
+function precisionPrimes(p: PrimesRh): string {
+    if (p.mois.length === 0) return 'aucun mois de paie écoulé sur la période';
+    const valides = p.mois.filter((m) => m.statut === 'valide').length;
+    const provisoires = p.mois.filter((m) => m.statut === 'provisoire').length;
+    let etat = 'aucune paie validée';
+    if (provisoires === 0 && valides > 0) etat = 'validée par les RH';
+    else if (valides === 0 && provisoires > 0)
+        etat = 'provisoire, recalculée à chaque saisie';
+    else if (valides > 0)
+        etat = `${valides} validé${valides > 1 ? 's' : ''} par les RH, ${provisoires} provisoire${provisoires > 1 ? 's' : ''}`;
+
+    return `${moisTexte(p.mois.map((m) => m.libelle))}, ${etat}`;
+}
+
+function etatPrimes(p: PrimesRh): string {
+    const provisoires = p.mois.filter((m) => m.statut === 'provisoire').length;
+    const valides = p.mois.filter((m) => m.statut === 'valide').length;
+    if (provisoires > 0 && valides > 0) return 'En partie provisoire';
+    if (provisoires > 0) return 'Provisoire, avant validation RH';
+
+    return valides > 0 ? 'Validées par les RH' : 'Aucune paie sur la période';
+}
+
+function lignePrimes(p: PrimesRh): LigneIndicateurs {
+    return {
+        id: 'primes',
+        titre: 'Primes',
+        precision: precisionPrimes(p),
+        cartes: [
+            {
+                id: 'primes-versees',
+                titre: 'Primes versées',
+                icone: 'pi-wallet',
+                definition:
+                    'Primes, indemnités et allocations du mois : version validée par les RH, sinon calcul du moment à partir des primes attribuées et validées (provisoire).',
+                ...montant(p.primes),
+                detail: etatPrimes(p),
+            },
+            {
+                id: 'beneficiaires',
+                titre: 'Bénéficiaires',
+                icone: 'pi-users',
+                definition:
+                    'Salariés qui reçoivent au moins une prime ou un avantage en nature sur les mois comptés.',
+                valeur: nombreTexte(p.beneficiaires),
+                detail: `sur ${pluriel(p.salaries, 'salarié')} de la paie`,
+            },
+            {
+                id: 'part-primes',
+                titre: 'Part des primes',
+                icone: 'pi-percentage',
+                definition:
+                    'Primes versées ÷ total versé (salaires de base + primes versées). Les avantages en nature ne sont pas versés.',
+                valeur:
+                    p.total_verse > 0
+                        ? partEnPourcentage(p.primes, p.total_verse)
+                        : '—',
+                detail: `du total versé, ${formatGNF(p.total_verse)}`,
+            },
+            {
+                id: 'avantages',
+                titre: 'Avantages en nature',
+                icone: 'pi-gift',
+                definition:
+                    'Avantages en nature valorisés (logement, véhicule…) : comptés dans la rémunération, jamais dans le net à payer.',
+                ...montant(p.avantages),
+                detail: 'Hors net à payer',
+            },
+        ],
+    };
+}
+
+function lignePaie(p: PaieRh): LigneIndicateurs {
+    return {
+        id: 'paie',
+        titre: 'Paie',
+        precision:
+            p.mois.length === 0
+                ? 'aucun mois validé par la Comptabilité sur la période'
+                : `${moisTexte(p.mois)}, validée par la Comptabilité`,
+        cartes: [
+            {
+                id: 'masse-salariale',
+                titre: 'Masse salariale',
+                icone: 'pi-money-bill',
+                definition:
+                    'Total brut (salaires de base + primes versées) des mois validés par la Comptabilité : Validé RH, payé ou clôturé.',
+                ...montant(p.masse_salariale),
+                detail: `${pluriel(p.salaries, 'salarié')} · brut`,
+            },
+            {
+                id: 'paie-primes',
+                titre: 'Dont primes',
+                icone: 'pi-wallet',
+                definition:
+                    'Primes, indemnités et allocations comprises dans la masse salariale validée.',
+                ...montant(p.primes),
+                detail: `${partEnPourcentage(p.primes, p.masse_salariale)} de la masse salariale`,
+            },
+            {
+                id: 'paye',
+                titre: 'Payé',
+                icone: 'pi-check-circle',
+                definition:
+                    'Paiements de salaire enregistrés sur ces mois (sorties de trésorerie réelles).',
+                ...montant(p.paye),
+                detail: `sur ${formatGNF(p.net)} net à payer`,
+            },
+            {
+                id: 'reste',
+                titre: 'Reste à payer',
+                icone: 'pi-clock',
+                definition:
+                    'Net à payer − paiements enregistrés, salarié par salarié.',
+                ...montant(p.reste),
+                ton: p.reste > 0 ? 'avertissement' : 'neutre',
+                detail: `${pluriel(p.salaries_a_payer, 'salarié')} à payer`,
+            },
+        ],
+    };
+}
 
 function ligneEffectifs(e: EffectifsRh): LigneIndicateurs {
     const sansDate = props.sansDateEmbauche ?? 0;
@@ -204,6 +351,8 @@ const lignes = computed((): LigneIndicateurs[] => {
     if (props.contrats)
         resultat.push(ligneContrats(props.contrats, props.finsCdd ?? []));
     if (props.absences) resultat.push(ligneAbsences(props.absences));
+    if (props.primes) resultat.push(lignePrimes(props.primes));
+    if (props.paie) resultat.push(lignePaie(props.paie));
 
     return resultat;
 });

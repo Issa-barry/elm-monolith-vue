@@ -34,6 +34,7 @@ class ContratsSuccessifsTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->org = Organization::factory()->create();
         $this->designerPdg($this->org);
+        $this->activerModelesContrat($this->org);
         $site = Site::create(['organization_id' => $this->org->id, 'nom' => 'Matoto', 'type' => 'depot']);
 
         Role::firstOrCreate(['name' => 'admin_entreprise', 'guard_name' => 'web']);

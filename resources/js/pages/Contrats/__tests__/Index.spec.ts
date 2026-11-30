@@ -215,3 +215,37 @@ describe('Contrats — colonne Primes', () => {
         ).toBe(false);
     });
 });
+
+describe('Contrats — colonne Contrat de travail', () => {
+    beforeEach(() => {
+        permissions.clear();
+        permissions.add('rh-contrats.read');
+        permissions.add('rh-remunerations.read');
+    });
+
+    const cellule = (surcharge: Record<string, unknown> = {}) =>
+        monter(surcharge).get('[data-testid="cellule-contrat-travail"]');
+
+    it('ouvre la page du contrat en un clic', () => {
+        expect(cellule().attributes('href')).toBe(
+            '/backoffice/contrats/01JCONTRAT/document',
+        );
+    });
+
+    it('ouvre la page pour préparer le PDF manquant d’un contrat actif', () => {
+        const c = cellule({ document_courant: null });
+        expect(c.attributes('href')).toBe(
+            '/backoffice/contrats/01JCONTRAT/document',
+        );
+        expect(c.text()).toBe('PDF à préparer');
+    });
+
+    it('reste un simple texte sans le droit d’ouvrir la page', () => {
+        permissions.delete('rh-remunerations.read');
+        expect(cellule().element.tagName).toBe('SPAN');
+        expect(
+            cellule({ document_courant: null, peut_generer: false }).element
+                .tagName,
+        ).toBe('SPAN');
+    });
+});

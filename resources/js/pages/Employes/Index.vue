@@ -2,6 +2,7 @@
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -69,6 +70,7 @@ type Filters = {
     statut?: string;
     type_employe?: string;
     type_contrat?: string;
+    fonction_rh_id?: string;
     service_rh_id?: string;
     site_ids?: string[];
     search?: string;
@@ -83,6 +85,7 @@ const props = defineProps<{
     statut_options: Option[];
     type_employe_options: Option[];
     type_contrat_options: Option[];
+    fonction_options: Option[];
     service_options: Option[];
     // null sans le droit de voir les primes : ni bandeau ni filtre.
     nb_primes_a_valider: number | null;
@@ -97,20 +100,31 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Employés', href: '/backoffice/employes' },
 ];
 
+// Ordre A2 : Agence (sélecteur de DataFilters) → Statut → autres filtres. Filtrage par le serveur.
+// Service n'est proposé que si l'organisation en a défini (pas de liste vide).
 const filterFields: FilterField[] = [
     {
         key: 'statut',
         label: 'Statut',
         type: 'select',
         options: props.statut_options,
-        inline: true,
     },
     {
-        key: 'service_rh_id',
-        label: 'Service',
+        key: 'fonction_rh_id',
+        label: 'Fonction',
         type: 'select',
-        options: props.service_options,
+        options: props.fonction_options,
     },
+    ...(props.service_options.length > 0
+        ? [
+              {
+                  key: 'service_rh_id',
+                  label: 'Service',
+                  type: 'select' as const,
+                  options: props.service_options,
+              },
+          ]
+        : []),
     {
         key: 'type_employe',
         label: 'Type',
@@ -220,37 +234,49 @@ function confirmDelete(e: Employe) {
                         }}
                     </p>
                 </div>
-                <div class="flex flex-wrap gap-2">
+                <ListPageActions>
                     <!-- Import des dossiers et contrats : mêmes droits que côté serveur (ImportRhPolicy) -->
-                    <Link
-                        v-if="can('imports-rh.read')"
-                        href="/backoffice/employes/imports"
-                    >
-                        <Button variant="outline">
-                            <History class="mr-2 h-4 w-4" />Imports
-                        </Button>
-                    </Link>
-                    <Link
-                        v-if="
-                            can('imports-rh.create') &&
-                            can('rh-employes.update')
-                        "
-                        href="/backoffice/employes/imports/nouveau"
-                    >
-                        <Button variant="outline">
-                            <Upload class="mr-2 h-4 w-4" />Mettre à jour par
-                            fichier
-                        </Button>
-                    </Link>
-                    <Link
-                        v-if="can('rh-employes.create')"
-                        href="/backoffice/employes/create"
-                    >
-                        <Button
-                            ><Plus class="mr-2 h-4 w-4" />Nouvel employé</Button
+                    <template #import>
+                        <Link
+                            v-if="can('imports-rh.read')"
+                            href="/backoffice/employes/imports"
                         >
-                    </Link>
-                </div>
+                            <Button variant="outline">
+                                <History class="mr-2 h-4 w-4" />Imports
+                            </Button>
+                        </Link>
+                        <Link
+                            v-if="
+                                can('imports-rh.create') &&
+                                can('rh-employes.update')
+                            "
+                            href="/backoffice/employes/imports/nouveau"
+                        >
+                            <Button variant="outline">
+                                <Upload class="mr-2 h-4 w-4" />Mettre à jour par
+                                fichier
+                            </Button>
+                        </Link>
+                    </template>
+                    <template #filters>
+                        <DataFilters
+                            trigger-only
+                            url="/backoffice/employes"
+                            :values="filters"
+                            :fields="filterFields"
+                            :sites="sites"
+                            :result-count="employes.length"
+                        />
+                    </template>
+                    <template v-if="can('rh-employes.create')" #primary>
+                        <Link href="/backoffice/employes/create">
+                            <Button
+                                ><Plus class="mr-2 h-4 w-4" />Nouvel
+                                employé</Button
+                            >
+                        </Link>
+                    </template>
+                </ListPageActions>
             </div>
 
             <!-- Primes à valider : les valideurs retrouvent ici les fiches concernées (ADR 0052) -->
@@ -276,15 +302,6 @@ function confirmDelete(e: Employe) {
                     Voir les salariés concernés
                 </Link>
             </div>
-
-            <!-- Filtres -->
-            <DataFilters
-                url="/backoffice/employes"
-                :values="filters"
-                :fields="filterFields"
-                :sites="sites"
-                :result-count="employes.length"
-            />
 
             <!-- Table -->
             <div class="overflow-hidden rounded-xl border bg-card">

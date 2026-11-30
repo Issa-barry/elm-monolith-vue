@@ -4,19 +4,17 @@ namespace App\Http\Controllers\Rh\Contrats;
 
 use App\Enums\StatutContrat;
 use App\Http\Controllers\Controller;
-use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
 use App\Models\DocumentContrat;
 use App\Models\Organization;
 use App\Services\Rh\DocumentContratService;
 use App\Services\Rh\ModeleContratService;
-use App\Support\Rh\Contrats\VariablesContrat;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Page « Contrat de travail » d'un contrat (ADR 0044, 0048) : état du PDF, informations reprises
- * automatiquement et versions générées (voir, télécharger, marquer signé). Plus de formulaire de
+ * Page « Contrat de travail » d'un contrat (ADR 0044, 0048) : état du PDF, synthèse des conditions
+ * et versions générées (voir, télécharger, marquer signé). Plus de formulaire de
  * génération : le PDF est produit à la création et à la modification du contrat, et remis à jour
  * à l'ouverture de cette page tant que la dernière version n'est pas signée. Lecture : accès à la
  * liste + droit de voir les salaires ; mise à jour et signature : accès en écriture.
@@ -76,24 +74,31 @@ class ShowDocumentContratController extends Controller
                 'modele_revision' => $d->donnees['modele']['revision'] ?? null,
             ])->values(),
             'peut_generer' => $peutGenerer,
-            'variables' => [],
-            'avantages' => [],
+            'conditions' => $this->conditions($contrat, $documents),
         ];
 
-        // Informations reprises (lecture seule) : celles que le modèle actif utilise.
-        if ($modele->estActif()) {
-            $textes = [$modele->titre, ...collect($modele->articles)->flatMap(fn (array $a) => [$a['titre'], $a['texte']])->all()];
-            $valeurs = $documents->valeursDossier($contrat, Organization::findOrFail($contrat->organization_id));
-
-            $props['variables'] = collect(VariablesContrat::extraire($textes))
-                ->filter(fn (string $cle) => (VariablesContrat::CATALOGUE[$cle]['source'] ?? null) === 'dossier' && ! in_array($cle, ['document.date', 'document.lieu_signature'], true))
-                ->map(fn (string $cle) => ['cle' => $cle, 'libelle' => VariablesContrat::libelleCourt($cle), 'valeur' => $valeurs[$cle] ?? null])
-                ->values();
-            $props['avantages'] = $documents->avantagesDisponibles($contrat)
-                ->map(fn (AffectationRemuneration $a) => $documents->texteAvantage($a))
-                ->values();
-        }
-
         return Inertia::render('Contrats/Document', $props);
+    }
+
+    /**
+     * Synthèse des conditions du contrat (29/11/2026) : seulement l'essentiel. Le détail des
+     * informations reprises (employeur, PDG, état civil…) se lit dans le PDF ; une information
+     * manquante qui bloque le PDF est donnée par l'état du PDF.
+     *
+     * @return array<string, string|int|null>
+     */
+    private function conditions(Contrat $contrat, DocumentContratService $documents): array
+    {
+        $valeurs = $documents->valeursDossier($contrat, Organization::findOrFail($contrat->organization_id));
+
+        return [
+            'fonction' => $valeurs['poste.fonction'] ?? null,
+            'lieu_travail' => $valeurs['poste.lieu_travail'] ?? null,
+            'salaire_base' => $valeurs['contrat.salaire_base'] ?? null,
+            'periode_essai' => $valeurs['contrat.periode_essai'] ?? null,
+            'horaires' => $valeurs['contrat.horaires'] ?? null,
+            'motif_cdd' => $valeurs['contrat.motif_cdd'] ?? null,
+            'nombre_avantages' => $documents->avantagesDisponibles($contrat)->count(),
+        ];
     }
 }

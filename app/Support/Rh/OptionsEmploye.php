@@ -34,6 +34,18 @@ final class OptionsEmploye
             ->all();
     }
 
+    /** Filtre de la liste : fonctions actives, plus celles encore portées par un salarié. */
+    public static function fonctionFiltreOptions(string $orgId): array
+    {
+        return FonctionRh::where('organization_id', $orgId)
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereHas('employes'))
+            ->orderBy('libelle')
+            ->get(['id', 'libelle'])
+            ->map(fn (FonctionRh $f) => ['value' => $f->id, 'label' => $f->libelle])
+            ->values()
+            ->all();
+    }
+
     public static function serviceOptions(string $orgId, ?string $serviceActuelId = null): array
     {
         // Services actifs, plus le service actuel de l'employé même s'il a été désactivé depuis.

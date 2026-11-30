@@ -54,6 +54,7 @@ const transmission = (surcharge: Record<string, unknown> = {}) => ({
     id: '01JTRANSMISSION',
     annee: 2026,
     mois: 10,
+    quinzaine: 0,
     libelle_mois: 'Octobre 2026',
     version: 2,
     statut: 'transmise',
@@ -74,13 +75,17 @@ const transmission = (surcharge: Record<string, unknown> = {}) => ({
     ...surcharge,
 });
 
-const monter = (surcharge: Record<string, unknown> = {}) =>
+const monter = (
+    surcharge: Record<string, unknown> = {},
+    rythmes_paie: { applicable_du: string; rythme: string }[] = [],
+) =>
     shallowMount(TransmissionsPaieIndex, {
         props: {
             transmissions: [transmission(surcharge)],
             filters: { annee: '2026' },
             annees: [],
             mois_propose: { annee: 2026, mois: 11 },
+            rythmes_paie,
             peut_agir_toutes_agences: true,
         },
         global: {
@@ -148,7 +153,35 @@ describe('Transmission de paie — liste', () => {
     it('conserve l’affichage de la version de chaque ligne', () => {
         const wrapper = monter({ version: 3 });
 
-        expect(cellule(wrapper, 'Mois').text()).toContain('Version 3');
+        // Colonne « Période » (ADR 0073) : un mois, ou un mois et sa quinzaine.
+        expect(cellule(wrapper, 'Période').text()).toContain('Version 3');
+    });
+
+    it('affiche la quinzaine d’une transmission payée deux fois par mois (ADR 0073)', () => {
+        const wrapper = monter({
+            quinzaine: 1,
+            libelle_mois: 'Décembre 2026, 1re quinzaine (1er au 15)',
+        });
+
+        expect(cellule(wrapper, 'Période').text()).toContain(
+            'Décembre 2026, 1re quinzaine (1er au 15)',
+        );
+    });
+
+    it('demande la quinzaine seulement pour un mois payé deux fois', () => {
+        expect(monter().find('[data-testid="tp-quinzaine"]').exists()).toBe(
+            false,
+        );
+        expect(
+            monter({}, [{ applicable_du: '2026-12-01', rythme: 'quinzaine' }])
+                .find('[data-testid="tp-quinzaine"]')
+                .exists(),
+        ).toBe(false);
+        expect(
+            monter({}, [{ applicable_du: '2026-11-01', rythme: 'quinzaine' }])
+                .find('[data-testid="tp-quinzaine"]')
+                .exists(),
+        ).toBe(true);
     });
 
     it('affiche les primes et avantages accordés sous l’intitulé « Primes et avantages » (ADR 0067)', () => {

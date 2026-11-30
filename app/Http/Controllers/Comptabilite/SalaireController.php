@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Comptabilite;
 
 use App\Contracts\Rh\SourceDonneesPaie;
 use App\Enums\AuditEvent;
+use App\Enums\RythmePaie;
 use App\Enums\StatutDepense;
 use App\Http\Controllers\Controller;
 use App\Models\Depense;
@@ -20,11 +21,15 @@ use App\Services\Comptabilite\PaiementSalaireService;
 use App\Services\Comptabilite\ReprisePaieService;
 use App\Services\Comptabilite\ValidationPeriodePaieService;
 use App\Services\PaieCalculService;
+use App\Services\Rh\Paie\RythmePaieService;
 use App\Services\SiteScopeService;
 use App\Services\Tresorerie\DecaissementSalaireResolver;
 use App\Support\Commission\CommissionSummaryFormatter;
+use App\Support\Rh\Paie\PeriodePaie;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -61,6 +66,7 @@ class SalaireController extends Controller
         private ReprisePaieService $reprise,
         private SourceDonneesPaie $sourcePaie,
         private DecaissementSalaireResolver $decaissement,
+        private RythmePaieService $rythme,
     ) {}
 
     public function index(Request $request): Response
@@ -69,18 +75,18 @@ class SalaireController extends Controller
 
         $user = auth()->user();
         $orgId = $user->organization_id;
-        [$moisParDefaut, $anneeParDefaut] = $request->hasAny(['mois', 'annee'])
-            ? [now()->month, now()->year]
-            : $this->moisParDefaut($user, $orgId);
-        $filtreMois = (int) $request->input('mois', $moisParDefaut);
-        $filtreAnnee = (int) $request->input('annee', $anneeParDefaut);
+        $parDefaut = $request->hasAny(['mois', 'annee']) ? null : $this->periodeParDefaut($user, $orgId);
+        $filtreMois = (int) $request->input('mois', $parDefaut?->mois ?? now()->month);
+        $filtreAnnee = (int) $request->input('annee', $parDefaut?->annee ?? now()->year);
+        $filtreQuinzaine = $this->quinzaineChoisie($request, $orgId, $filtreAnnee, $filtreMois, $parDefaut?->quinzaine);
         $filtreStatut = (string) $request->input('statut', '');
         $search = trim((string) $request->input('search', ''));
 
         $sites = $this->sitesFiltrables($user, $orgId);
         $filtreSiteIds = $this->filtreSiteIds($request, $user);
 
-        $periode = $this->paieCalc->getOrCreerPeriode($orgId, $filtreMois, $filtreAnnee);
+        // Une période par mois, ou par quinzaine au rythme « deux fois par mois » (ADR 0073).
+        $periode = $this->paieCalc->getOrCreerPeriode($orgId, $filtreMois, $filtreAnnee, $filtreQuinzaine);
         $etatReprise = $this->reprise->etat($periode);
         $elementsParSalarie = $this->elementsTransmis($periode);
 
@@ -155,13 +161,16 @@ class SalaireController extends Controller
         $periodesDisponibles = PaiePeriode::where('organization_id', $orgId)
             ->orderByDesc('annee')
             ->orderByDesc('mois')
-            ->get(['id', 'mois', 'annee'])
+            ->orderByDesc('quinzaine')
+            ->get(['id', 'mois', 'annee', 'quinzaine'])
             ->map(fn ($p) => [
                 'mois' => $p->mois,
                 'annee' => $p->annee,
+                'quinzaine' => (int) $p->quinzaine,
                 'label' => $p->labelPeriode(),
             ])
             ->values();
+        $periodesDuMois = $this->rythme->periodesDuMois($orgId, $filtreAnnee, $filtreMois);
 
         return Inertia::render('Comptabilite/Salaire/Index', [
             'lignes' => $lignes,
@@ -170,6 +179,7 @@ class SalaireController extends Controller
                 'id' => $periode->id,
                 'mois' => $periode->mois,
                 'annee' => $periode->annee,
+                'quinzaine' => (int) $periode->quinzaine,
                 'label' => $periode->labelPeriode(),
                 'statut' => $periode->statut?->value,
                 'statut_label' => $periode->statut?->label(),
@@ -188,6 +198,11 @@ class SalaireController extends Controller
             'periodes_disponibles' => $periodesDisponibles,
             'filtre_mois' => $filtreMois,
             'filtre_annee' => $filtreAnnee,
+            // Quinzaine choisie (0 = mois entier) et quinzaines du mois s'il est payé deux fois.
+            'filtre_quinzaine' => $filtreQuinzaine,
+            'quinzaines' => count($periodesDuMois) > 1
+                ? array_map(fn (PeriodePaie $p) => ['value' => (string) $p->quinzaine, 'label' => ucfirst((string) $p->libelleQuinzaine())], $periodesDuMois)
+                : [],
             'filtre_statut' => $filtreStatut,
             'filtre_site_ids' => $filtreSiteIds,
             'search' => $search,
@@ -211,14 +226,25 @@ class SalaireController extends Controller
             PaiementSalaireService::messages(),
         );
 
+        // Idempotence (ADR 0073, lot 2) : un double clic ou une nouvelle tentative de la même
+        // opération rend le paiement d'origine, sans nouvelle sortie d'argent.
+        $operation = PaiementSalaireService::operationPourLigne($request, $ligne, $data);
+
         try {
-            $this->paiementSalaire->payerLigne($ligne, auth()->user(), $data);
+            $paiement = $this->paiementSalaire->payerLigne($ligne, auth()->user(), $data, $operation);
+        } catch (UniqueConstraintViolationException) {
+            // Dernier filet (paie_paiements_ligne_operation_unique) : l'envoi jumeau est déjà passé.
+            return back()->with('success', 'Paiement enregistré.');
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['montant' => $e->getMessage()]);
         } catch (HttpExceptionInterface $e) {
             throw $e;
         } catch (RuntimeException $e) {
             return back()->withErrors(['comptabilisation' => "Paiement non enregistré : {$e->getMessage()}"]);
+        }
+
+        if (! $paiement->wasRecentlyCreated) {
+            return back()->with('success', 'Paiement enregistré.');
         }
 
         $employe = $ligne->employe;
@@ -247,7 +273,7 @@ class SalaireController extends Controller
             ->where('employe_id', $employeId)
             ->whereHas('periode', fn ($q) => $q->where('organization_id', $orgId))
             ->get()
-            ->sortByDesc(fn (PaieLigne $l) => sprintf('%04d-%02d', $l->periode->annee, $l->periode->mois));
+            ->sortByDesc(fn (PaieLigne $l) => $l->periode->periode()->rang());
 
         $totalBrut = (float) $lignes->sum('brut');
         $totalDeductions = (float) $lignes->sum('deductions');
@@ -338,15 +364,23 @@ class SalaireController extends Controller
         $employe = Employe::where('organization_id', $orgId)->findOrFail($employeId);
 
         $data = $request->validate(PaiementSalaireService::regles(), PaiementSalaireService::messages());
+        $operation = PaiementSalaireService::operationPourEmploye($request, $employe, $data);
 
         try {
-            $this->paiementSalaire->payerEmploye($employe, auth()->user(), [...$data, 'date_paiement' => now()->toDateString()]);
+            $paiements = $this->paiementSalaire->payerEmploye($employe, auth()->user(), [...$data, 'date_paiement' => now()->toDateString()], $operation);
+        } catch (UniqueConstraintViolationException) {
+            return back()->with('success', 'Paiement enregistré.');
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['montant' => $e->getMessage()]);
         } catch (HttpExceptionInterface $e) {
             throw $e;
         } catch (RuntimeException $e) {
             return back()->withErrors(['comptabilisation' => "Paiement non enregistré : {$e->getMessage()}"]);
+        }
+
+        // Rejeu de la même opération : paiements d'origine rendus, rien de nouveau à journaliser.
+        if (! $paiements->contains(fn (PaiePaiement $p) => $p->wasRecentlyCreated)) {
+            return back()->with('success', 'Paiement enregistré.');
         }
 
         $montantFmt = number_format((float) $data['montant'], 0, ',', "\u{202F}");
@@ -365,13 +399,7 @@ class SalaireController extends Controller
         abort_unless(auth()->user()->can('comptabilite.read'), 403);
 
         $orgId = auth()->user()->organization_id;
-        $filtreMois = (int) $request->input('mois', now()->month);
-        $filtreAnnee = (int) $request->input('annee', now()->year);
-
-        $periode = PaiePeriode::where('organization_id', $orgId)
-            ->where('mois', $filtreMois)
-            ->where('annee', $filtreAnnee)
-            ->first();
+        $periode = $this->periodeExportee($request, $orgId);
 
         $lignes = $periode ? $this->lignesExportees($request, $periode)->get() : collect();
 
@@ -411,11 +439,7 @@ class SalaireController extends Controller
         $orgId = auth()->user()->organization_id;
         $filtreMois = (int) $request->input('mois', now()->month);
         $filtreAnnee = (int) $request->input('annee', now()->year);
-
-        $periode = PaiePeriode::where('organization_id', $orgId)
-            ->where('mois', $filtreMois)
-            ->where('annee', $filtreAnnee)
-            ->first();
+        $periode = $this->periodeExportee($request, $orgId);
 
         $lignes = $periode
             ? $this->lignesExportees($request, $periode)
@@ -449,7 +473,50 @@ class SalaireController extends Controller
             'generated_at' => now()->format('d/m/Y à H:i'),
         ])->setPaper('a4', 'landscape');
 
-        return $pdf->download('salaires-'.$filtreMois.'-'.$filtreAnnee.'.pdf');
+        $suffixe = (int) $periode?->quinzaine > 0 ? '-q'.$periode->quinzaine : '';
+
+        return $pdf->download('salaires-'.$filtreMois.'-'.$filtreAnnee.$suffixe.'.pdf');
+    }
+
+    /** Période exportée : mêmes mois, année et quinzaine que l'écran (ADR 0073). */
+    private function periodeExportee(Request $request, string $orgId): ?PaiePeriode
+    {
+        $mois = (int) $request->input('mois', now()->month);
+        $annee = (int) $request->input('annee', now()->year);
+
+        return PaiePeriode::where('organization_id', $orgId)
+            ->where('mois', $mois)
+            ->where('annee', $annee)
+            ->where('quinzaine', $this->quinzaineChoisie($request, $orgId, $annee, $mois))
+            ->first();
+    }
+
+    /**
+     * Quinzaine affichée (ADR 0073) : 0 pour un mois payé une fois ; pour un mois payé deux fois, celle
+     * demandée, sinon celle proposée par défaut, sinon celle du jour (mois en cours), la 2e (mois
+     * passé) ou la 1re (mois à venir).
+     */
+    private function quinzaineChoisie(Request $request, string $orgId, int $annee, int $mois, ?int $parDefaut = null): int
+    {
+        $quinzaines = $this->rythme->rythmeDuMois($orgId, $annee, $mois)->quinzaines();
+        if (count($quinzaines) === 1) {
+            return $quinzaines[0];
+        }
+
+        $demandee = (int) $request->input('quinzaine', 0);
+        if (in_array($demandee, $quinzaines, true)) {
+            return $demandee;
+        }
+        if ($parDefaut !== null && in_array($parDefaut, $quinzaines, true)) {
+            return $parDefaut;
+        }
+
+        $debutMois = Carbon::create($annee, $mois, 1)->startOfDay();
+        if ($debutMois->isSameMonth(now())) {
+            return now()->day <= 15 ? PeriodePaie::PREMIERE_QUINZAINE : PeriodePaie::DEUXIEME_QUINZAINE;
+        }
+
+        return $debutMois->lt(now()) ? PeriodePaie::DEUXIEME_QUINZAINE : PeriodePaie::PREMIERE_QUINZAINE;
     }
 
     /**
@@ -491,24 +558,35 @@ class SalaireController extends Controller
      * (SiteScopeService), puis filtres de l'écran. Sans agence rattachée ni vision 360°, aucune ligne.
      */
     /**
-     * Mois affiché sans choix de l'utilisateur (docs/paie.md) : le mois précédent tant qu'il reste un
-     * salarié à payer dans son périmètre, sinon le mois en cours. Ne crée aucune période.
-     *
-     * @return array{int, int}
+     * Période affichée sans choix de l'utilisateur (docs/paie.md) : la période précédente tant qu'il
+     * reste un salarié à payer dans son périmètre, sinon la période en cours. Au rythme « deux fois
+     * par mois » (ADR 0073), une période est une quinzaine : la précédente de la 2e quinzaine est la
+     * 1re ; celle de la 1re (ou d'un mois entier) est la fin du mois précédent. Ne crée aucune période.
      */
-    private function moisParDefaut(User $user, string $orgId): array
+    private function periodeParDefaut(User $user, string $orgId): PeriodePaie
     {
-        $precedent = now()->startOfMonth()->subMonth();
+        $parQuinzaine = fn (Carbon $jour) => $this->rythme->rythmeDuMois($orgId, $jour->year, $jour->month) === RythmePaie::QUINZAINE;
+        $courante = PeriodePaie::contenant(now(), $parQuinzaine(now()));
+
+        if ($courante->quinzaine === PeriodePaie::DEUXIEME_QUINZAINE) {
+            $precedente = new PeriodePaie($courante->annee, $courante->mois, PeriodePaie::PREMIERE_QUINZAINE);
+        } else {
+            $moisPrecedent = now()->startOfMonth()->subMonth();
+            $precedente = new PeriodePaie($moisPrecedent->year, $moisPrecedent->month,
+                $parQuinzaine($moisPrecedent) ? PeriodePaie::DEUXIEME_QUINZAINE : PeriodePaie::MOIS_ENTIER);
+        }
+
         $periode = PaiePeriode::where('organization_id', $orgId)
-            ->where('mois', $precedent->month)
-            ->where('annee', $precedent->year)
+            ->where('mois', $precedente->mois)
+            ->where('annee', $precedente->annee)
+            ->where('quinzaine', $precedente->quinzaine)
             ->first();
 
         $resteAPayer = $periode !== null
             && ! $periode->statut->estCloture()
             && $this->lignesDuPerimetre($periode, $user, [], '')->where('reste_a_payer', '>', 0)->exists();
 
-        return $resteAPayer ? [$precedent->month, $precedent->year] : [now()->month, now()->year];
+        return $resteAPayer ? $precedente : $courante;
     }
 
     private function lignesDuPerimetre(PaiePeriode $periode, User $user, array $filtreSiteIds, string $filtreStatut): Builder
