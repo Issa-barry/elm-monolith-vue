@@ -14,6 +14,8 @@ use App\Models\Contrat;
 use App\Models\Employe;
 use App\Models\SaisieRemuneration;
 use App\Models\TransmissionPaieLigne;
+use App\Models\TypeRemuneration;
+use App\Support\Rh\Paie\PeriodePaie;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -36,14 +38,29 @@ use Illuminate\Support\Collection;
  * - avantage en nature : calculé de la même façon, mais « valorisé » : hors net à payer.
  * Un jour de droit est un jour où l'affectation, la période d'emploi et la période d'application du
  * type se recouvrent, avant la date de désactivation du type.
+ *
+ * Paie deux fois par mois (ADR 0073) : une quinzaine reçoit la **moitié du salaire mensuel** du
+ * contrat, au prorata des jours réels de la quinzaine en cas d'entrée ou de départ (15 jours pour la
+ * 1re, 13 à 16 pour la 2e). Les éléments calculés au mois (primes et avantages, montants saisis) ne
+ * changent pas de calcul : ils sont versés en entier avec la 2e quinzaine, jamais avec la 1re.
+ *
+ * Prime « Tous les 2 semaines » (ADR 0073, lot 3) : montant fixe versé dans **chaque** quinzaine
+ * (1re et 2e), calculé sur les seuls jours de la quinzaine — proratisable : montant × jours de droit /
+ * jours de la quinzaine ; sinon montant entier dès un jour de droit. Sur une paie mensuelle, elle
+ * bloque le mois (`periodicite_incompatible`) : le serveur refuse déjà de l'attribuer à ce rythme.
  */
 class CalculElementsPaieService
 {
+    private PeriodePaie $periode;
+
     private Carbon $debutMois;
 
     private Carbon $finMois;
 
     private int $joursMois;
+
+    /** Fin de la fenêtre lue : le 15 pour une 1re quinzaine, sinon la fin du mois. */
+    private Carbon $finFenetre;
 
     /** @var list<array<string, mixed>> */
     private array $anomalies = [];
@@ -51,15 +68,18 @@ class CalculElementsPaieService
     /**
      * @return array{lignes: list<array<string, mixed>>, anomalies: list<array<string, mixed>>, nb_salaries: int, total_verse: float, total_valorise: float, empreinte: string}
      */
-    public function calculer(string $organizationId, int $annee, int $mois): array
+    public function calculer(string $organizationId, int $annee, int $mois, int $quinzaine = PeriodePaie::MOIS_ENTIER): array
     {
-        $this->debutMois = Carbon::create($annee, $mois, 1)->startOfDay();
-        $this->finMois = $this->debutMois->copy()->endOfMonth()->startOfDay();
-        $this->joursMois = $this->debutMois->daysInMonth;
+        $this->periode = new PeriodePaie($annee, $mois, $quinzaine);
+        $this->debutMois = $this->periode->debutMois();
+        $this->finMois = $this->periode->finMois();
+        $this->joursMois = $this->periode->joursMois();
+        // Une 2e quinzaine lit tout le mois : ses éléments mensuels se calculent sur le mois entier.
+        $this->finFenetre = $this->periode->porteLesElementsMensuels() ? $this->finMois : $this->periode->au();
         $this->anomalies = [];
 
         $contrats = $this->contrats($organizationId)->groupBy('employe_id');
-        $affectations = $this->affectations($organizationId);
+        $affectations = $this->affectations($organizationId)->filter(fn (AffectationRemuneration $a) => $this->concerneLaPeriode($a));
         $parEmploye = $affectations->groupBy('employe_id');
 
         $employeIds = $contrats->keys()->merge($parEmploye->keys())->unique()->values();
@@ -126,7 +146,7 @@ class CalculElementsPaieService
     {
         // Contrat actif sur le mois, ou terminé / rompu en cours de mois (sa date de fin le borne).
         return Contrat::where('organization_id', $organizationId)
-            ->whereDate('date_debut', '<=', $this->finMois->toDateString())
+            ->whereDate('date_debut', '<=', $this->finFenetre->toDateString())
             ->where(fn ($q) => $q->where('statut_contrat', StatutContrat::ACTIF->value)
                 ->orWhere(fn ($q2) => $q2->whereIn('statut_contrat', [StatutContrat::TERMINE->value, StatutContrat::ROMPU->value])
                     ->whereNotNull('date_fin')))
@@ -147,6 +167,38 @@ class CalculElementsPaieService
     }
 
     /**
+     * Éléments mensuels : seulement dans la période qui termine le mois. Prime « Tous les 2
+     * semaines » : dans chaque quinzaine où elle est en vigueur (et toujours lue au mois entier, pour
+     * signaler l'incompatibilité).
+     */
+    private function concerneLaPeriode(AffectationRemuneration $affectation): bool
+    {
+        if (! self::parQuinzaine($affectation->type)) {
+            return $this->periode->porteLesElementsMensuels();
+        }
+        if ($this->periode->estMoisEntier()) {
+            return true;
+        }
+
+        return $affectation->date_debut->lte($this->periode->au())
+            && ($affectation->date_fin === null || $affectation->date_fin->gte($this->periode->du()));
+    }
+
+    private static function parQuinzaine(TypeRemuneration $type): bool
+    {
+        return $type->periodicite === PeriodiciteRemuneration::QUINZAINE;
+    }
+
+    /**
+     * Dernier jour de la période qui calcule un élément : la quinzaine pour une prime « Tous les 2
+     * semaines », le mois pour les autres.
+     */
+    private function finCalcul(TypeRemuneration $type): Carbon
+    {
+        return self::parQuinzaine($type) && ! $this->periode->estMoisEntier() ? $this->periode->au() : $this->finMois;
+    }
+
+    /**
      * @param  Collection<int, Contrat>  $contrats
      * @param  Collection<int, AffectationRemuneration>  $affectations
      * @return list<array<string, mixed>>
@@ -154,22 +206,27 @@ class CalculElementsPaieService
     private function lignesEmploye(Employe $employe, Collection $contrats, Collection $affectations): array
     {
         $emploiDu = $this->max($this->debutMois, $employe->date_embauche);
-        $emploiAu = $this->min($this->finMois, $employe->date_sortie);
+        $emploiAu = $this->min($this->finFenetre, $employe->date_sortie);
         if ($emploiDu->gt($emploiAu)) {
             $this->anomalie($employe, 'hors_emploi', 'avertissement',
-                'Salarié hors de sa période d\'emploi sur tout le mois (embauche ou sortie) : rien n\'est transmis.');
+                'Salarié hors de sa période d\'emploi sur '.($this->periode->estMoisEntier() ? 'tout le mois' : 'toute la quinzaine').' (embauche ou sortie) : rien n\'est transmis.');
 
             return [];
         }
 
-        if ($employe->site_id === null) {
-            $this->anomalie($employe, 'sans_agence', 'avertissement', 'Salarié sans agence : la charge ne pourra être imputée à aucune agence.');
+        if ($this->periode->estMoisEntier()) {
+            $this->signalerSansAgence($employe);
         }
 
         $segments = $this->segmentsContrat($employe, $contrats, $emploiDu, $emploiAu);
         $lignes = [];
         foreach ($segments as $segment) {
-            $lignes[] = $this->ligneSalaireBase($employe, $segment);
+            // Salaire de base : seulement la partie du contrat comprise dans la période payée.
+            $du = $this->max($segment['du'], $this->periode->du());
+            $au = $this->min($segment['au'], $this->periode->au());
+            if ($du->lte($au)) {
+                $lignes[] = $this->ligneSalaireBase($employe, ['contrat' => $segment['contrat'], 'du' => $du, 'au' => $au]);
+            }
         }
 
         foreach ($affectations as $affectation) {
@@ -179,7 +236,7 @@ class CalculElementsPaieService
 
                 continue;
             }
-            if ($affectation->date_fin_demandee !== null && $affectation->date_fin_demandee->lt($this->finMois)) {
+            if ($affectation->date_fin_demandee !== null && $affectation->date_fin_demandee->lt($this->finCalcul($affectation->type))) {
                 $this->anomalie($employe, 'fin_a_valider', 'bloquante',
                     "« {$affectation->type->libelle} » : fin d'effet au {$affectation->date_fin_demandee->format('d/m/Y')} à valider.");
 
@@ -193,11 +250,24 @@ class CalculElementsPaieService
             $this->anomalie($employe, 'contrat_absent', 'bloquante', 'Primes ou avantages sur le mois, mais aucun contrat en cours.');
         }
 
+        // Quinzaine : seulement si le salarié a quelque chose dans la période (une 2e quinzaine lit
+        // tout le mois, un salarié parti avant le 16 sans prime n'y figure pas).
+        if (! $this->periode->estMoisEntier() && $lignes !== []) {
+            $this->signalerSansAgence($employe);
+        }
+
         foreach (array_keys($lignes) as $i) {
             $lignes[$i]['ordre'] = $i;
         }
 
         return $lignes;
+    }
+
+    private function signalerSansAgence(Employe $employe): void
+    {
+        if ($employe->site_id === null) {
+            $this->anomalie($employe, 'sans_agence', 'avertissement', 'Salarié sans agence : la charge ne pourra être imputée à aucune agence.');
+        }
     }
 
     /**
@@ -235,6 +305,11 @@ class CalculElementsPaieService
         $contrat = $segment['contrat'];
         $salaire = (float) $contrat->salaire_base;
         $jours = $this->jours($segment['du'], $segment['au']);
+
+        if (! $this->periode->estMoisEntier()) {
+            return $this->ligneSalaireQuinzaine($employe, $contrat, $segment, $salaire, $jours);
+        }
+
         $montant = $this->prorata($salaire, $jours);
 
         return $this->ligne($employe, [
@@ -253,6 +328,33 @@ class CalculElementsPaieService
     }
 
     /**
+     * Quinzaine : moitié du salaire mensuel, au prorata des jours réels de la quinzaine (ADR 0073).
+     *
+     * @param  array{contrat: Contrat, du: Carbon, au: Carbon}  $segment
+     */
+    private function ligneSalaireQuinzaine(Employe $employe, Contrat $contrat, array $segment, float $salaire, int $jours): array
+    {
+        $moitie = round($salaire / 2, 2);
+        $joursQuinzaine = $this->periode->jours();
+        $partiel = $jours < $joursQuinzaine;
+
+        return $this->ligne($employe, [
+            'contrat_id' => $contrat->id,
+            'origine' => TransmissionPaieLigne::ORIGINE_CONTRAT,
+            'libelle' => 'Salaire de base (contrat '.$contrat->type_contrat->label().')',
+            'versement' => TransmissionPaieLigne::VERSEMENT_VERSE,
+            'proratisable' => true,
+            'du' => $segment['du'], 'au' => $segment['au'], 'jours' => $jours,
+            'jours_mois' => $joursQuinzaine,
+            'montant_reference' => $salaire,
+            'montant' => $partiel ? round($moitie * $jours / $joursQuinzaine, 2) : $moitie,
+            'detail_calcul' => $partiel
+                ? $this->gnf($moitie)." × {$jours}/{$joursQuinzaine} jours (moitié du salaire mensuel de ".$this->gnf($salaire).')'
+                : 'Moitié du salaire mensuel du contrat ('.$this->gnf($salaire).')',
+        ]);
+    }
+
+    /**
      * @param  Collection<int, AffectationRemuneration>  $toutes
      * @param  list<array{contrat: Contrat, du: Carbon, au: Carbon}>  $segments
      * @return list<array<string, mixed>>
@@ -260,6 +362,17 @@ class CalculElementsPaieService
     private function lignesAffectation(Employe $employe, AffectationRemuneration $affectation, Collection $toutes, array $segments, Carbon $emploiDu, Carbon $emploiAu): array
     {
         $type = $affectation->type;
+        if (self::parQuinzaine($type)) {
+            if ($this->periode->estMoisEntier()) {
+                $this->anomalie($employe, 'periodicite_incompatible', 'bloquante',
+                    "« {$type->libelle} » : prime « Tous les 2 semaines » sur une paie mensuelle. Mettez-y fin ou passez la paie à deux fois par mois.");
+
+                return [];
+            }
+            // Seulement les jours de la quinzaine payée.
+            $emploiDu = $this->max($emploiDu, $this->periode->du());
+            $emploiAu = $this->min($emploiAu, $this->periode->au());
+        }
         $du = $this->max($this->max($emploiDu, $affectation->date_debut), $type->date_debut_application);
         $au = $this->min($this->min($emploiAu, $affectation->date_fin), $type->date_fin_application);
         // Double garantie : un type désactivé ne produit plus rien à partir de sa date d'effet.
@@ -300,6 +413,10 @@ class CalculElementsPaieService
             return $this->lignesPourcentage($employe, $commun, $segments, $du, $au, (float) $affectation->taux, $proratise);
         }
 
+        if (self::parQuinzaine($type)) {
+            return [$this->ligneQuinzaine($employe, $commun, (float) $affectation->montant, $du, $au, $proratise)];
+        }
+
         $montantAttribue = (float) $affectation->montant;
         $jours = $this->jours($du, $au);
         $montant = $proratise ? $this->prorata($montantAttribue, $jours) : $montantAttribue;
@@ -313,6 +430,30 @@ class CalculElementsPaieService
                 ? $this->gnf($montantAttribue)." × {$jours}/{$this->joursMois} jours"
                 : ($type->periodicite === PeriodiciteRemuneration::PONCTUELLE ? 'Montant attribué (ponctuel)' : 'Montant attribué'),
         ])];
+    }
+
+    /**
+     * Prime « Tous les 2 semaines » : montant attribué pour la quinzaine, au prorata de ses jours
+     * réels (15 pour la 1re, 13 à 16 pour la 2e) si la prime est proratisable.
+     *
+     * @param  array<string, mixed>  $commun
+     */
+    private function ligneQuinzaine(Employe $employe, array $commun, float $montantAttribue, Carbon $du, Carbon $au, bool $proratise): array
+    {
+        $jours = $this->jours($du, $au);
+        $joursQuinzaine = $this->periode->jours();
+        $partiel = $proratise && $jours < $joursQuinzaine;
+
+        return $this->ligne($employe, [
+            ...$commun,
+            'du' => $du, 'au' => $au, 'jours' => $jours,
+            'jours_mois' => $joursQuinzaine,
+            'montant_reference' => $montantAttribue,
+            'montant' => $partiel ? round($montantAttribue * $jours / $joursQuinzaine, 2) : $montantAttribue,
+            'detail_calcul' => $partiel
+                ? $this->gnf($montantAttribue)." × {$jours}/{$joursQuinzaine} jours (tous les 2 semaines)"
+                : 'Montant attribué (tous les 2 semaines)',
+        ]);
     }
 
     /**
@@ -425,7 +566,7 @@ class CalculElementsPaieService
     {
         return $toutes->contains(fn (AffectationRemuneration $autre) => $autre->remplace_affectation_id === $affectation->id
             && $autre->statut === StatutAffectationRemuneration::VALIDEE
-            && $autre->date_debut->lte($this->finMois));
+            && $autre->date_debut->lte($this->finCalcul($affectation->type)));
     }
 
     /**
@@ -469,7 +610,8 @@ class CalculElementsPaieService
             ...$valeurs,
             'du' => $valeurs['du']->toDateString(),
             'au' => $valeurs['au']->toDateString(),
-            'jours_mois' => $this->joursMois,
+            // Jours de référence du prorata : le mois, ou la quinzaine pour un salaire de quinzaine.
+            'jours_mois' => $valeurs['jours_mois'] ?? $this->joursMois,
             'montant' => round((float) $valeurs['montant'], 2),
         ];
     }

@@ -130,3 +130,18 @@ describe('Financement des agences — remise à la trésorerie principale (ADR 0
         expect(statut.props('label')).toBe('Trésorerie principale');
     });
 });
+
+describe('Financement des agences — salaires payés deux fois par mois (ADR 0073)', () => {
+    it('montre les salaires de 1re quinzaine dans l’échéance du 15', () => {
+        const wrapper = monter([ligne({ salaires_p1: 1_500_000 })]);
+
+        expect(wrapper.text()).toContain('Salaires P1');
+    });
+
+    it('masque la colonne pour une organisation payée au mois', () => {
+        expect(monter([ligne({ salaires_p1: 0 })]).text()).not.toContain(
+            'Salaires P1',
+        );
+        expect(monter([ligne({})]).text()).not.toContain('Salaires P1');
+    });
+});

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Rh\Contrats;
 
+use App\Enums\TypeContrat;
 use App\Http\Controllers\Controller;
 use App\Models\Contrat;
 use App\Models\Employe;
 use App\Services\Rh\ContratService;
 use App\Services\Rh\DocumentContratService;
+use App\Services\Rh\ModeleContratService;
 use App\Services\Rh\PdgService;
 use App\Support\Rh\DroitsContrat;
 use App\Support\Rh\ReglesContrat;
@@ -31,6 +33,8 @@ class StoreContratController extends Controller
         // Pas de contrat sans PDG désigné, signataire de tous les contrats (ADR 0048) : le PDF
         // ne pourrait pas être produit, aucun autre salarié n'est pris à sa place.
         app(PdgService::class)->exiger($orgId);
+        // Ni modèle actif du type : le PDF ne pourrait pas être produit, la saisie est refusée.
+        app(ModeleContratService::class)->exigerActif($orgId, TypeContrat::from($data['type_contrat']), 'type_contrat');
 
         $primes = array_values($data['primes'] ?? []);
         unset($data['primes']);

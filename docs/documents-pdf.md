@@ -81,6 +81,9 @@ officiels diffèrent.
   La marge basse grandit avec le nombre de lignes **rendues** (64 px sans pied, sinon
   64 + 17 + 14,2 px par ligne rendue, estimée à 95 caractères par ligne) : le contenu ne passe
   jamais sous le pied.
+- Factures et bons reprennent le pied actuel à chaque rendu. Le contrat de travail le fige dans
+  l'instantané de chaque version ; un changement du pied rend son PDF « à mettre à jour »
+  ([rh-contrat-pdf.md](rh-contrat-pdf.md#3-modifier-un-contrat-versions-et-signature)).
 
 ## Règles du modèle
 

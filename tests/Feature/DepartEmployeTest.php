@@ -41,6 +41,7 @@ class DepartEmployeTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->org = Organization::factory()->create();
         $this->designerPdg($this->org);
+        $this->activerModelesContrat($this->org);
         $this->site = Site::create(['organization_id' => $this->org->id, 'nom' => 'Matoto', 'type' => 'depot']);
     }
 

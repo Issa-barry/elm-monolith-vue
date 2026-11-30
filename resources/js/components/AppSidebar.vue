@@ -255,14 +255,16 @@ const mainNavItems = computed((): NavItem[] => {
             group: 'Tableau de bord',
         });
 
-    // Ouvert à qui consulte une des listes RH ; chaque bloc suit la permission de sa liste
-    // (docs/tableau-de-bord-rh.md).
+    // Ouvert à qui consulte une des listes RH (Employés, Contrats, Absences, Transmission de paie,
+    // Paiement salaire) ; chaque bloc suit la permission de sa liste (docs/tableau-de-bord-rh.md).
     if (
         tableauDeBordActif('rh') &&
         moduleActive('rh') &&
         (can('rh-employes.read') ||
             can('rh-contrats.read') ||
-            can('rh-absences.read'))
+            can('rh-absences.read') ||
+            can('rh-transmissions-paie.read') ||
+            can('rh-paie.read'))
     )
         items.push({
             title: 'Stat-RH',

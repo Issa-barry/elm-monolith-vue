@@ -37,6 +37,16 @@ final class IdentiteOrganisation
     }
 
     /**
+     * Même identité avec un pied de page figé ailleurs (instantané d'un contrat généré).
+     *
+     * @param  list<string>  $piedPage
+     */
+    public function avecPiedPage(array $piedPage): self
+    {
+        return new self($this->nom, $this->logo, $piedPage);
+    }
+
+    /**
      * Pied de page officiel saisi dans Paramètres → Organisation, une ligne par ligne saisie ;
      * lignes vides ignorées.
      *

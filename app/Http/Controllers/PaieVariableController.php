@@ -12,6 +12,9 @@ use Illuminate\Validation\Rule;
 
 class PaieVariableController extends Controller
 {
+    /** Une retenue issue d'une dépense suit la dépense (PaieCalculService::importerDepenses). */
+    public const ISSUE_D_UNE_DEPENSE = "Cette retenue vient d'une dépense : corrigez ou dévalidez la dépense, la paie suit.";
+
     public function store(Request $request, PaieLigne $ligne, PaieCalculService $service): RedirectResponse
     {
         $this->authorize('update', $ligne->periode);
@@ -42,6 +45,9 @@ class PaieVariableController extends Controller
         if ($ligne->periode->statut->estVerrouille()) {
             return back()->withErrors(['statut' => 'La période est verrouillée.']);
         }
+        if ($variable->depense_id !== null) {
+            return back()->withErrors(['variable' => self::ISSUE_D_UNE_DEPENSE]);
+        }
 
         $data = $request->validate([
             // Retenues seulement : les gains viennent de la transmission RH (ADR 0041).
@@ -64,6 +70,9 @@ class PaieVariableController extends Controller
 
         if ($ligne->periode->statut->estVerrouille()) {
             return back()->withErrors(['statut' => 'La période est verrouillée.']);
+        }
+        if ($variable->depense_id !== null) {
+            return back()->withErrors(['variable' => self::ISSUE_D_UNE_DEPENSE]);
         }
 
         $variable->delete();

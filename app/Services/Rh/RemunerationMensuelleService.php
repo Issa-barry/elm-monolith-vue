@@ -23,7 +23,8 @@ use Carbon\CarbonInterface;
  * Mêmes règles d'éligibilité que la paie : affectation validée, type actif dans sa période
  * d'application, salarié dans sa période d'emploi. Ne sont jamais additionnés au total : les
  * primes ponctuelles, les montants saisis chaque mois, les propositions à valider et les avantages
- * en nature (valorisés, hors net à payer — totalisés à part).
+ * en nature (valorisés, hors net à payer — totalisés à part). Une prime « Tous les 2 semaines » compte
+ * pour deux quinzaines : montant attribué × 2 (ADR 0073).
  */
 class RemunerationMensuelleService
 {
@@ -184,6 +185,16 @@ class RemunerationMensuelleService
             return [
                 'montant' => round((float) $salaire * $taux / 100, 2),
                 'detail' => rtrim(rtrim(number_format($taux, 2, ',', ' '), '0'), ',').' % du salaire de base',
+            ];
+        }
+
+        // « Tous les 2 semaines » : versée dans chacune des deux quinzaines du mois (ADR 0073).
+        if ($type->periodicite === PeriodiciteRemuneration::QUINZAINE) {
+            $parQuinzaine = round((float) $affectation->montant, 2);
+
+            return [
+                'montant' => round($parQuinzaine * 2, 2),
+                'detail' => number_format($parQuinzaine, 0, ',', ' ').' GNF tous les 2 semaines (2 quinzaines par mois)',
             ];
         }
 

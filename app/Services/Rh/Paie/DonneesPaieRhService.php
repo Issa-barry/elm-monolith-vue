@@ -9,6 +9,7 @@ use App\Models\TransmissionPaie;
 use App\Models\TransmissionPaieLigne;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Support\Rh\Paie\PeriodePaie;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,10 +27,9 @@ class DonneesPaieRhService implements SourceDonneesPaie
         private readonly CalculElementsPaieService $calcul,
     ) {}
 
-    public function brouillonEnCours(string $organizationId, int $annee, int $mois): ?array
+    public function brouillonEnCours(string $organizationId, int $annee, int $mois, int $quinzaine = PeriodePaie::MOIS_ENTIER): ?array
     {
-        $brouillon = TransmissionPaie::where('organization_id', $organizationId)
-            ->where('annee', $annee)->where('mois', $mois)
+        $brouillon = TransmissionPaie::deLaPeriode($organizationId, new PeriodePaie($annee, $mois, $quinzaine))
             ->where('statut', StatutTransmissionPaie::BROUILLON->value)
             ->first();
         if ($brouillon === null) {
@@ -47,10 +47,9 @@ class DonneesPaieRhService implements SourceDonneesPaie
         ];
     }
 
-    public function transmissionCourante(string $organizationId, int $annee, int $mois): ?TransmissionPaie
+    public function transmissionCourante(string $organizationId, int $annee, int $mois, int $quinzaine = PeriodePaie::MOIS_ENTIER): ?TransmissionPaie
     {
-        return TransmissionPaie::where('organization_id', $organizationId)
-            ->where('annee', $annee)->where('mois', $mois)
+        return TransmissionPaie::deLaPeriode($organizationId, new PeriodePaie($annee, $mois, $quinzaine))
             ->where('statut', StatutTransmissionPaie::TRANSMISE->value)
             ->first();
     }
@@ -74,13 +73,13 @@ class DonneesPaieRhService implements SourceDonneesPaie
         return $lignes;
     }
 
-    public function estimationVersements(string $organizationId, int $annee, int $mois): Collection
+    public function estimationVersements(string $organizationId, int $annee, int $mois, int $quinzaine = PeriodePaie::MOIS_ENTIER): Collection
     {
-        $transmission = $this->transmissionCourante($organizationId, $annee, $mois);
+        $transmission = $this->transmissionCourante($organizationId, $annee, $mois, $quinzaine);
         $lignes = $transmission !== null
             ? TransmissionPaieLigne::where('transmission_paie_id', $transmission->id)->get()
                 ->map(fn (TransmissionPaieLigne $l) => $l->only(['employe_id', 'nom_salarie', 'site_id', 'versement', 'montant']))
-            : collect($this->calcul->calculer($organizationId, $annee, $mois)['lignes']);
+            : collect($this->calcul->calculer($organizationId, $annee, $mois, $quinzaine)['lignes']);
 
         return $lignes
             ->filter(fn ($l) => $l['versement'] === TransmissionPaieLigne::VERSEMENT_VERSE)
@@ -120,7 +119,7 @@ class DonneesPaieRhService implements SourceDonneesPaie
                 ['prise_en_charge_reference' => $transmission->prise_en_charge_reference], [
                     'module' => 'rh_transmissions_paie',
                     'description' => "Version {$transmission->version} reprise par la Comptabilité ({$transmission->prise_en_charge_reference})",
-                    'periode' => sprintf('%02d/%d', $transmission->mois, $transmission->annee),
+                    'periode' => sprintf('%02d/%d', $transmission->mois, $transmission->annee).((int) $transmission->quinzaine > 0 ? ' Q'.$transmission->quinzaine : ''),
                     'version' => $transmission->version,
                 ]);
 

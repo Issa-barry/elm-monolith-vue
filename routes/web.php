@@ -526,7 +526,7 @@ Route::prefix('backoffice')->group(function () {
             ->middleware(['module:'.ModuleFeature::LOGISTIQUE, 'tableau-de-bord:'.TableauDeBordFeature::ECARTS])
             ->name('dashboard.ecarts');
 
-        // Tableau de bord RH — un bloc par liste RH consultable (Employés, Contrats, Absences), même périmètre d'agences.
+        // Tableau de bord RH — un bloc par liste RH consultable (Employés, Contrats, Absences, Transmission de paie, Paiement salaire), même périmètre d'agences.
         Route::get('tableau-de-bord/rh', IndexDashboardRhController::class)
             ->middleware(['module:'.ModuleFeature::RH, 'tableau-de-bord:'.TableauDeBordFeature::RH])
             ->name('dashboard.rh');

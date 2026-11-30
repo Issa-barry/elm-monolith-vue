@@ -8,6 +8,7 @@ use App\Models\ModeleContrat;
 use App\Models\User;
 use App\Support\Rh\Contrats\TrameModeleContrat;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Modèles de contrat, un par type et par organisation (ADR 0044). Tant qu'aucun modèle n'est
@@ -28,6 +29,37 @@ class ModeleContratService
             ->where('type_contrat', $type->value)
             ->where('statut', StatutModeleContrat::ACTIF->value)
             ->first();
+    }
+
+    /** Modèle actif du type ; sinon ValidationException qui dit où l'activer (sous la clé donnée). */
+    public function exigerActif(string $organisationId, TypeContrat $type, string $cle = 'modele'): ModeleContrat
+    {
+        return $this->actif($organisationId, $type) ?? throw ValidationException::withMessages([$cle => self::messageAbsent($type)]);
+    }
+
+    public static function messageAbsent(TypeContrat $type): string
+    {
+        return 'Aucun modèle de '.$type->label().' actif : un administrateur doit le relire et l’activer dans Paramètres → RH → Modèles de contrat.';
+    }
+
+    /**
+     * Types de contrat sans modèle actif, avec le message à afficher dès l'ouverture de « Nouveau
+     * contrat » (la création de ce type est refusée).
+     *
+     * @return array<string, string>
+     */
+    public function messagesTypesSansModele(string $organisationId): array
+    {
+        $actifs = ModeleContrat::where('organization_id', $organisationId)
+            ->where('statut', StatutModeleContrat::ACTIF->value)
+            ->pluck('type_contrat')
+            ->map(fn ($type) => $type instanceof TypeContrat ? $type->value : $type)
+            ->all();
+
+        return collect(TypeContrat::cases())
+            ->reject(fn (TypeContrat $type) => in_array($type->value, $actifs, true))
+            ->mapWithKeys(fn (TypeContrat $type) => [$type->value => self::messageAbsent($type)])
+            ->all();
     }
 
     /**

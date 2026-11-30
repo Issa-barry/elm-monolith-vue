@@ -13,7 +13,10 @@ affectations : [transmission-paie.md](transmission-paie.md).
   gestion des primes d'un salarié**. Les primes en cours, à venir ou à valider sont affichées ; les
   terminées et annulées sont repliées sous « Voir les anciennes primes » ;
 - *RH → Employés* : bandeau « N primes attendent une validation » et filtre *Primes : À valider*,
-  pour retrouver les fiches concernées (AFF-015).
+  pour retrouver les fiches concernées (AFF-015) ;
+- *Tableau de bord → Stat-RH*, bloc *Primes* (29/11/2026, lecture seule) : montants du mois par
+  type, provisoires dès qu'une prime est attribuée et validée, figés à la validation de la paie par
+  les RH ([tableau-de-bord-rh.md](tableau-de-bord-rh.md#primes-et-paie-lot-r2)).
 
 La page « Primes des salariés » est supprimée depuis le 03/11/2026 (ADR 0052).
 
@@ -29,7 +32,7 @@ Le **salaire de base reste porté par le contrat** : il n'est jamais une affecta
 | Catégorie | **Plus saisie depuis le 31/10/2026 (ADR 0046)** : tout type créé est une **prime**, versée en argent. La catégorie d'un type existant (indemnité, allocation, avantage en nature) est conservée et ne change jamais ; un **avantage en nature reste valorisé** (valeur estimée, jamais versée dans le net à payer), indemnités et allocations sont versées comme une prime. Dans la transmission de paie, primes et avantages en nature sont totalisés ensemble dans « Primes et avantages » (TRANS-008, ADR 0067) |
 | Mode de calcul | Montant fixe, ou pourcentage du salaire de base |
 | Valeur par défaut | Facultative : montant (> 0) pour un montant fixe, taux (> 0, ≤ 100 %) pour un pourcentage. Proposée à l'attribution, jamais imposée |
-| Périodicité | Mensuelle ou ponctuelle (un seul mois) |
+| Périodicité | Mensuelle, ponctuelle (un seul mois) ou **Tous les 2 semaines** (une fois par quinzaine de paie, seulement à la paie deux fois par mois : PRIME-011) |
 | Nature du montant | Fixe (fixé à l'attribution) ou variable (saisi chaque mois) |
 | Proratisable | Réduit au prorata des jours de droit dans le mois |
 | Cumul autorisé | Un salarié peut recevoir plusieurs affectations simultanées du type |
@@ -76,6 +79,11 @@ repère « Avantage en nature · non versé » dans les listes. Le filtre par ca
     continuerait d'être versée chaque mois, une attribution resterait sans montant (passage de
     variable à fixe), ou un montant changerait de calcul. Terminer ou annuler ces attributions, ou
     créer un nouveau type ;
+  - **« Tous les 2 semaines » (30/11/2026, ADR 0073)** : le passage d'une autre périodicité à
+    « Tous les 2 semaines », ou le retour, suit la même règle que mensuelle → ponctuelle (refus si
+    une attribution porte sur un mois de paie encore ouvert : son montant serait versé à chaque
+    quinzaine au lieu d'une fois par mois, ou l'inverse). Le passage vers « Tous les 2 semaines »
+    respecte en plus PRIME-011 ;
   - les mois figés ne sont jamais recalculés (transmission copiée) : aucun montant transmis, aucun
     montant mensuel saisi ou validé n'est modifié ni dupliqué ;
   - libellé, description, valeurs par défaut, période d'application, prorata et cumul restent
@@ -93,6 +101,21 @@ repère « Avantage en nature · non versé » dans les listes. Le filtre par ca
 - **PRIME-010** — Journal (`AuditLogService`, module `rh_types_remuneration`) : création,
   modification (champs modifiés seulement), validation, changement de statut (avec la date de
   désactivation et le nombre d'affectations arrêtées), suppression.
+- **PRIME-011 — « Tous les 2 semaines »** (30/11/2026, [ADR 0073](adr/0073-paie-deux-fois-par-mois.md)) :
+  - le montant attribué est versé **dans chaque quinzaine de paie** : du 1er au 15, puis du 16 au
+    dernier jour du mois (500 000 GNF attribués = 500 000 GNF par quinzaine) ;
+  - **montant fixe uniquement** : ni pourcentage du salaire de base, ni montant saisi chaque mois
+    (refus serveur ; l'écran fige ces deux champs) ;
+  - **réservée à la paie deux fois par mois** : un type ne prend cette périodicité que si le rythme
+    de paie de l'organisation est, ou sera, *Deux fois par mois* (Paramètres → RH → Rythme de paie ;
+    l'option n'est pas proposée sinon). Une attribution ne peut commencer que sur un mois payé deux
+    fois par mois, sans retour au mois programmé ensuite. Le retour au rythme mensuel est refusé tant
+    qu'une telle prime (validée ou à valider) est versée ;
+  - **prorata par quinzaine** (type proratisable) : montant × jours de droit / jours de la quinzaine
+    (15, ou 13 à 16 pour la 2e) ; non proratisable : montant entier dès un jour de droit ;
+  - **gel quinzaine par quinzaine** (AFF-009) ;
+  - les primes mensuelles et ponctuelles ne changent pas : calculées au mois, versées en entier avec
+    la 2e quinzaine.
 
 ## Une affectation
 
@@ -171,7 +194,10 @@ repère « Avantage en nature · non versé » dans les listes. Le filtre par ca
   dernier jour du dernier mois figé), annulation ni montant mensuel ne peut toucher un mois figé. Un
   mois est figé dès qu'une version de sa transmission est validée, ou que la Comptabilité a validé
   sa paie (`CalendrierPaieService`). Annuler la validation (ADR 0047) le rouvre si aucune autre
-  version validée ne le fige. Le message indique la première date possible.
+  version validée ne le fige. Le message indique la première date possible. **Paie deux fois par
+  mois (ADR 0073)** : une 1re quinzaine figée ne fige pas les primes mensuelles et ponctuelles
+  (versées avec la 2e) ; elle fige en revanche, du 1er au 15, les primes « Tous les 2 semaines »
+  (PRIME-011), dont la 2e quinzaine reste modifiable.
 - **AFF-010** — **Montants mensuels** (nature « saisi chaque mois ») : un montant (ou un taux) par
   mois, sur une affectation validée en vigueur ce mois-là ; « à valider » puis validé. Un montant
   validé ne se corrige ou ne se supprime qu'avec le droit de validation. Un mois sans montant validé
@@ -207,7 +233,8 @@ repère « Avantage en nature · non versé » dans les listes. Le filtre par ca
   l'ouverture de la fiche**, recalculées par le serveur à chaque affichage
   (`RemunerationMensuelleService`, lecture seule). Retenues : affectations **validées** d'un type
   **mensuel** à **montant fixe** (montant attribué) ou en **pourcentage du salaire de base** (taux ×
-  salaire du contrat en cours), type actif dans sa période d'application (mêmes règles que la paie,
+  salaire du contrat en cours), ou **« Tous les 2 semaines »** (montant attribué × 2 quinzaines,
+  détail « 500 000 GNF tous les 2 semaines (2 quinzaines par mois) », ADR 0073), type actif dans sa période d'application (mêmes règles que la paie,
   désactivation comprise), salarié dans sa période d'emploi. **Jamais additionnées**, et listées dans
   le détail avec leur raison : primes **ponctuelles**, montants **saisis chaque mois**, propositions
   **à valider** (un changement de montant à valider laisse compter l'ancien montant), pourcentage
@@ -268,4 +295,5 @@ tout.
 - Énumérations : `StatutTypeRemuneration`, `CategorieTypeRemuneration`, `ModeCalculRemuneration`,
   `PeriodiciteRemuneration`, `NatureMontantRemuneration`, `StatutAffectationRemuneration`,
   `StatutSaisieRemuneration`.
-- Tests : `tests/Feature/TypeRemunerationTest.php`, `tests/Feature/AffectationRemunerationTest.php`.
+- Tests : `tests/Feature/TypeRemunerationTest.php`, `tests/Feature/AffectationRemunerationTest.php`,
+  `tests/Feature/PrimeQuinzaineTest.php` (PRIME-011, ADR 0073).

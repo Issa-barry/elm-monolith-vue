@@ -132,6 +132,10 @@ const sidebarNavGroups = computed((): SidebarNavGroup[] => {
             href: '/backoffice/types-remuneration',
         });
     }
+    // Rythme de paie de l'organisation (ADR 0073) : même droit que les autres paramètres.
+    if (moduleRhActif && can('parametres.update')) {
+        rhItems.push({ title: 'Rythme de paie', href: '/settings/paie' });
+    }
     if (rhItems.length > 0) {
         groups.push({ title: 'RH', items: rhItems });
     }

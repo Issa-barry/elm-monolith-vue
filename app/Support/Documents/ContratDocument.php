@@ -16,7 +16,7 @@ final class ContratDocument
      * @param  array{reference: string, version: int, type_libelle: string, intitule: string, genere_le: string,
      *     employeur: array{nom: string, representant_nom: ?string, representant_qualite: ?string},
      *     salarie: array{nom: string, lignes: list<string>, matricule: ?string},
-     *     lignes_agence: list<string>, articles: list<array{titre: string, paragraphes: list<string>}>,
+     *     lignes_agence: list<string>, pied_page?: list<string>, articles: list<array{titre: string, paragraphes: list<string>}>,
      *     modele: array{titre: string, revision: int}}  $instantane
      */
     public static function depuis(array $instantane, Organization $organisation): DocumentPdf
@@ -24,12 +24,19 @@ final class ContratDocument
         $employeur = $instantane['employeur'];
         $representant = trim(implode(', ', array_filter([$employeur['representant_nom'] ?? null, $employeur['representant_qualite'] ?? null])));
 
+        // Pied de page officiel figé à la génération ; une version antérieure à ce figement
+        // (sans la clé) est reconstruite avec celui de l'organisation.
+        $identite = IdentiteOrganisation::depuis($organisation);
+        if (array_key_exists('pied_page', $instantane)) {
+            $identite = $identite->avecPiedPage($instantane['pied_page']);
+        }
+
         return new DocumentPdf(
             type: 'contrat_travail',
             vue: 'pdf.contrat_travail',
             titre: 'CONTRAT DE TRAVAIL',
             reference: $instantane['reference'],
-            organisation: IdentiteOrganisation::depuis($organisation),
+            organisation: $identite,
             lignesAgence: $instantane['lignes_agence'],
             metadonnees: [
                 ['cle' => 'TYPE', 'valeur' => $instantane['type_libelle']],

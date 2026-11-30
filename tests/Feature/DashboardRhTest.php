@@ -174,7 +174,7 @@ class DashboardRhTest extends TestCase
         $this->employe($this->matoto);
 
         $absences = $this->page($this->utilisateur($this->matoto, ['rh-absences.read']));
-        $this->assertSame(['effectifs' => false, 'contrats' => false, 'absences' => true], $absences['blocs']);
+        $this->assertSame(['effectifs' => false, 'contrats' => false, 'absences' => true, 'primes' => false, 'paie' => false], $absences['blocs']);
         $this->assertNull($absences['effectifs']);
         $this->assertNull($absences['effectifs_agences']);
         $this->assertNull($absences['a_completer']);
@@ -183,7 +183,7 @@ class DashboardRhTest extends TestCase
         $this->assertNotNull($absences['absences']);
 
         $employes = $this->page($this->utilisateur($this->matoto, ['rh-employes.read']));
-        $this->assertSame(['effectifs' => true, 'contrats' => false, 'absences' => false], $employes['blocs']);
+        $this->assertSame(['effectifs' => true, 'contrats' => false, 'absences' => false, 'primes' => false, 'paie' => false], $employes['blocs']);
         $this->assertSame(1, $employes['effectifs']['actifs']);
         $this->assertNull($employes['absences']);
         $this->assertNull($employes['contrats']);
@@ -280,7 +280,7 @@ class DashboardRhTest extends TestCase
         // Sans accès aux fiches salariés : pas de lien vers la fiche, ni blocs Employés ou Absences.
         $contratsSeuls = $this->page($this->utilisateur($this->matoto, ['rh-contrats.read']));
         $this->assertNull($contratsSeuls['fins_cdd'][0]['employe_id']);
-        $this->assertSame(['effectifs' => false, 'contrats' => true, 'absences' => false], $contratsSeuls['blocs']);
+        $this->assertSame(['effectifs' => false, 'contrats' => true, 'absences' => false, 'primes' => false, 'paie' => false], $contratsSeuls['blocs']);
         $this->assertNull($contratsSeuls['effectifs']);
         $this->assertNull($contratsSeuls['a_completer']);
         $this->assertNull($contratsSeuls['absences']);

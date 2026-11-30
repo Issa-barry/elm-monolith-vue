@@ -11,6 +11,7 @@ use App\Models\Contrat;
 use App\Models\Employe;
 use App\Models\TypeRemuneration;
 use App\Services\Rh\AffectationRemunerationService;
+use App\Services\Rh\ModeleContratService;
 use App\Services\Rh\Paie\CalendrierPaieService;
 use App\Services\Rh\PdgService;
 use App\Services\SiteScopeService;
@@ -28,9 +29,10 @@ class CreateContratController extends Controller
 
         $orgId = auth()->user()->organization_id;
 
-        // Salariés actifs des agences de rattachement : ceux pour qui la création serait acceptée.
+        // Salariés actifs des agences de rattachement. Le contrat actif est signalé dès le choix de
+        // l'employé : la création sera refusée tant qu'il n'est pas terminé (ContratService).
         $user = auth()->user();
-        $employes = Employe::with('personne')
+        $employes = Employe::with(['personne', 'contratActif'])
             ->where('organization_id', $orgId)
             ->where('statut', StatutEmploye::ACTIF->value)
             ->when(! $user->agitSurToutesLesAgences(), fn ($q) => $q->whereIn('site_id', app(SiteScopeService::class)->assignedSiteIds($user)))
@@ -39,6 +41,11 @@ class CreateContratController extends Controller
             ->map(fn ($e) => [
                 'value' => $e->id,
                 'label' => "{$e->prenom} {$e->nom} ({$e->matricule})",
+                'contrat_actif' => $e->contratActif ? [
+                    'id' => $e->contratActif->id,
+                    'type_contrat_label' => $e->contratActif->type_contrat->label(),
+                    'date_debut' => $e->contratActif->date_debut?->format('d/m/Y'),
+                ] : null,
             ])->values();
 
         $pdg = app(PdgService::class)->actuel($orgId);
@@ -52,6 +59,8 @@ class CreateContratController extends Controller
             // Signataire repris automatiquement ; sans PDG, la création est refusée (ADR 0048).
             'pdg' => $pdg ? ['nom' => PdgService::nom($pdg), 'qualite' => PdgService::QUALITE] : null,
             'message_pdg_absent' => PdgService::MESSAGE_ABSENT,
+            // Type sans modèle actif : signalé dès l'ouverture, création refusée (StoreContratController).
+            'modeles_absents' => (object) app(ModeleContratService::class)->messagesTypesSansModele($orgId),
             'primes_contrat' => DroitsContrat::peutAjouterPrimes() ? $this->optionsPrimes($orgId, $employes->pluck('value')->all()) : null,
         ]);
     }

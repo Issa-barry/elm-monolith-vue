@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Models\PaiePeriode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\HasAdminSetup;
@@ -49,7 +50,7 @@ class SalaireValidationPeriodeTest extends TestCase
             ->where('event_code', AuditEvent::VALIDATED->value)
             ->exists());
 
-        $this->post(route('comptabilite.salaires.payer', $this->ligneDe($periode, $employe)), [
+        $this->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $this->ligneDe($periode, $employe)), [
             'montant' => 1_000_000,
             'date_paiement' => '2025-01-31',
             'mode_paiement' => 'especes',

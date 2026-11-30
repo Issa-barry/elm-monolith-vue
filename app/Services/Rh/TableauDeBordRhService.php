@@ -10,6 +10,7 @@ use App\Models\Contrat;
 use App\Models\Employe;
 use App\Models\Site;
 use App\Models\User;
+use App\Services\Rh\Paie\TableauDeBordPaieService;
 use App\Services\SiteScopeService;
 use App\Support\Periodes\Periode;
 use Carbon\CarbonImmutable;
@@ -38,6 +39,9 @@ use Illuminate\Support\Collection;
  *   exclus du numérateur comme du dénominateur et comptés à part ; sans salarié retenu, pas de taux.
  * - **Agence** : toujours l'agence actuelle du salarié, y compris pour les absences passées
  *   (l'historique des affectations est daté à la saisie, sans date d'effet).
+ * - **Primes et paie** (lot R2, TableauDeBordPaieService) : primes = `rh-transmissions-paie.read`,
+ *   paie = `rh-paie.read` ; mois de paie qui recoupent la période ; agence enregistrée dans la paie
+ *   du mois, pas l'agence actuelle.
  */
 class TableauDeBordRhService
 {
@@ -53,14 +57,18 @@ class TableauDeBordRhService
     /** Statuts d'un salarié encore présent dans l'effectif. */
     private const PRESENTS = [StatutEmploye::ACTIF, StatutEmploye::SUSPENDU];
 
+    /** Listes dont la permission ouvre la page : un bloc par liste. */
+    public const PERMISSIONS = ['rh-employes.read', 'rh-contrats.read', 'rh-absences.read', 'rh-transmissions-paie.read', 'rh-paie.read'];
+
     public function __construct(
         private readonly SiteScopeService $siteScope,
+        private readonly TableauDeBordPaieService $paie,
     ) {}
 
-    /** Au moins une des trois listes RH est consultable : condition d'accès à la page. */
+    /** Au moins une des listes RH est consultable : condition d'accès à la page. */
     public static function peutConsulter(User $user): bool
     {
-        return $user->can('rh-employes.read') || $user->can('rh-absences.read') || $user->can('rh-contrats.read');
+        return collect(self::PERMISSIONS)->contains(fn (string $permission) => $user->can($permission));
     }
 
     /**
@@ -90,6 +98,10 @@ class TableauDeBordRhService
         $voitEffectifs = $user->can('rh-employes.read');
         $voitContrats = $user->can('rh-contrats.read');
         $voitAbsences = $user->can('rh-absences.read');
+        $voitPrimes = $user->can('rh-transmissions-paie.read');
+        $voitPaie = $user->can('rh-paie.read');
+        $mois = $voitPrimes || $voitPaie ? $this->paie->moisDeLaPeriode($user->organization_id, $periode, $maintenant) : [];
+        $agenceRetenue = $this->agenceRetenue($user, $agences, $agence);
 
         // Salariés du périmètre, toutes situations (sortis compris : entrées, sorties, absentéisme).
         $salaries = $this->salaries($user, $agence)->get(['id', 'personne_id', 'matricule', 'site_id', 'fonction_rh_id', 'service_rh_id', 'statut', 'date_embauche', 'date_sortie']);
@@ -99,14 +111,36 @@ class TableauDeBordRhService
             'agences' => $agences,
             'agence' => $agence,
             'perimetre_limite' => ! $user->voitToutesLesAgences(),
-            'blocs' => ['effectifs' => $voitEffectifs, 'contrats' => $voitContrats, 'absences' => $voitAbsences],
+            'blocs' => ['effectifs' => $voitEffectifs, 'contrats' => $voitContrats, 'absences' => $voitAbsences, 'primes' => $voitPrimes, 'paie' => $voitPaie],
             'effectifs' => $voitEffectifs ? $this->effectifs($salaries, $periode) : null,
             'effectifs_agences' => $voitEffectifs ? $this->effectifsParAgence($salaries, $periode, $agences, $agence) : null,
             'a_completer' => $voitEffectifs ? $this->aCompleter($salaries) : null,
             'contrats' => $voitContrats ? $this->contrats($user, $salaries) : null,
             'fins_cdd' => $voitContrats ? $this->finsCdd($user, $salaries, $aujourdhui, $voitEffectifs) : null,
             'absences' => $voitAbsences ? $this->absences($user, $salaries, $periode, $aujourdhui, $voitEffectifs) : null,
+            'primes' => $voitPrimes ? $this->paie->primes($user->organization_id, $mois, $agenceRetenue, $maintenant) : null,
+            'paie' => $voitPaie ? $this->paie->paie($user->organization_id, $mois, $agenceRetenue) : null,
         ];
+    }
+
+    /**
+     * Agence d'une ligne de paie retenue : celle choisie, sinon une agence du périmètre ; une ligne
+     * sans agence n'est retenue qu'avec la vision de toutes les agences, sans agence choisie.
+     *
+     * @param  list<array{value: string, label: string}>  $agences
+     * @return \Closure(?string): bool
+     */
+    private function agenceRetenue(User $user, array $agences, ?string $agence): \Closure
+    {
+        if ($agence !== null) {
+            return fn (?string $site) => $site === $agence;
+        }
+        if ($user->voitToutesLesAgences()) {
+            return fn (?string $site) => true;
+        }
+        $ids = array_column($agences, 'value');
+
+        return fn (?string $site) => $site !== null && in_array($site, $ids, true);
     }
 
     /** @return Builder<Employe> */

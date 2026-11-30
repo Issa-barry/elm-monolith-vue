@@ -18,6 +18,7 @@ use App\Models\Organization;
 use App\Models\PaieLigne;
 use App\Models\PaiePaiement;
 use App\Models\PaiePeriode;
+use App\Models\PaieVariable;
 use App\Models\Site;
 use App\Models\TransmissionPaie;
 use App\Models\TypeRemuneration;
@@ -30,6 +31,7 @@ use App\Services\Tresorerie\Obligations\SalaireObligationContributor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use InvalidArgumentException;
@@ -503,16 +505,16 @@ class ReprisePaieTest extends TestCase
         $this->reprendre($periode, $transmission);
 
         $ligneB = $this->ligne($this->b);
-        $this->actingAs($this->user)->post(route('comptabilite.salaires.payer', $ligneB->id), [
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligneB->id), [
             'montant' => 1500000, 'date_paiement' => '2026-11-30', 'mode_paiement' => 'especes',
         ])->assertForbidden();
 
         $this->valider($periode)->assertSessionHasNoErrors();
         $this->equiperPayeurEspeces($this->user, $this->site->id);
-        $this->actingAs($this->user)->post(route('comptabilite.salaires.payer', $ligneB->id), [
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligneB->id), [
             'montant' => 1500000, 'date_paiement' => '2026-11-30', 'mode_paiement' => 'especes',
         ])->assertSessionHasNoErrors();
-        $this->actingAs($this->user)->post(route('comptabilite.salaires.payer', $ligneB->id), [
+        $this->actingAs($this->user)->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligneB->id), [
             'montant' => 1, 'date_paiement' => '2026-11-30', 'mode_paiement' => 'especes',
         ])->assertSessionHasErrors('montant');
 
@@ -546,6 +548,185 @@ class ReprisePaieTest extends TestCase
         // Retenue une seule fois : décembre recalculé, novembre toujours sans.
         app(PaieCalculService::class)->calculerPeriode($decembre->fresh());
         $this->assertSame(1, DB::table('paie_variables')->where('depense_id', $tardive->id)->count());
+    }
+
+    // ── Variables saisies à la main (ancien écran Paie) ───────────────────────
+
+    private function variableManuelle(Employe $e, string $type, float $montant, string $libelle, ?string $note = null): PaieVariable
+    {
+        // Création directe : l'écran refuse désormais les gains, mais d'anciennes variables de gain
+        // existent encore (docs/paie.md).
+        return PaieVariable::create([
+            'paie_ligne_id' => $this->ligne($e)->id,
+            'type' => $type,
+            'libelle' => $libelle,
+            'montant' => $montant,
+            'note' => $note,
+        ]);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function empreinteVariables(): array
+    {
+        return DB::table('paie_variables')->orderBy('id')->get()
+            ->mapWithKeys(fn ($v) => [$v->id => (array) $v])->all();
+    }
+
+    public function test_les_variables_manuelles_sont_conservees_a_chaque_nouvelle_version(): void
+    {
+        $this->scenarioDuGuide();
+        $avance = $this->avance($this->a, 200000, '2026-11-10');
+        $periode = $this->periode();
+        $this->reprendre($periode, $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $retenue = $this->variableManuelle($this->a, 'retenue', 50000, 'Casse matériel', 'Bon 12');
+        $gain = $this->variableManuelle($this->b, 'prime', 30000, 'Ancienne prime saisie à la main');
+        $retenueB = $this->variableManuelle($this->b, 'autre_deduction', 10000, 'Badge perdu');
+        $avant = DB::table('paie_variables')->whereNull('depense_id')->orderBy('id')->get()->map(fn ($v) => (array) $v)->all();
+
+        Carbon::setTestNow('2026-12-03 09:00:00');
+        $this->affectation($this->b, $this->type('RISQUE'), 200000, '2026-11-16');
+        $this->reprendre($periode, $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+        $this->affectation($this->b, $this->type('PANIER'), 60000, '2026-11-16');
+        $this->reprendre($periode, $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+
+        // Mêmes identifiants, types, libellés, montants, notes et dates, sur la ligne du même salarié.
+        $apres = DB::table('paie_variables')->whereNull('depense_id')->orderBy('id')->get()->map(fn ($v) => (array) $v)->all();
+        $this->assertSame(
+            array_map(fn ($v) => array_diff_key($v, ['paie_ligne_id' => true]), $avant),
+            array_map(fn ($v) => array_diff_key($v, ['paie_ligne_id' => true]), $apres),
+        );
+        $this->assertSame($this->ligne($this->a)->id, $retenue->fresh()->paie_ligne_id);
+        $this->assertSame($this->ligne($this->b)->id, $gain->fresh()->paie_ligne_id);
+        $this->assertSame($this->ligne($this->b)->id, $retenueB->fresh()->paie_ligne_id);
+
+        // La retenue issue de la dépense reste présente une seule fois.
+        $this->assertSame(1, DB::table('paie_variables')->where('depense_id', $avance->id)->count());
+        $this->assertSame(4, DB::table('paie_variables')->count());
+
+        // Net : retenues déduites ; l'ancienne variable de gain reste sans effet, comme avant.
+        $a = $this->ligne($this->a);
+        $this->assertSame(200000.0, (float) $a->total_avances);
+        $this->assertSame(50000.0, (float) $a->total_retenues);
+        $this->assertSame(3303333.33, (float) $a->net, '3 553 333,33 − 200 000 − 50 000');
+        $b = $this->ligne($this->b);
+        $this->assertSame(1630000.0, (float) $b->brut, '1 500 000 + 200 000 × 15/30 + 60 000 × 15/30, sans la prime manuelle');
+        $this->assertSame(1620000.0, (float) $b->net);
+
+        // Journal de chaque reprise : nombre et montant des variables conservées.
+        $journal = AuditLog::where('auditable_id', $periode->id)->orderBy('id')->get()->pluck('new_values')->all();
+        $this->assertSame(0, $journal[0]['retenues_manuelles_conservees']);
+        foreach ([1, 2] as $reprise) {
+            $this->assertSame(2, $journal[$reprise]['retenues_manuelles_conservees']);
+            $this->assertEquals(60000, $journal[$reprise]['total_retenues_manuelles']);
+            $this->assertSame(1, $journal[$reprise]['gains_manuels_conserves']);
+        }
+        $this->assertStringContainsString("2 retenue(s) manuelle(s) conservée(s) (60\u{202F}000 GNF)",
+            AuditLog::where('auditable_id', $periode->id)->latest('id')->first()->meta['description']);
+    }
+
+    public function test_une_retenue_manuelle_d_un_salarie_absent_de_la_nouvelle_version_refuse_la_reprise(): void
+    {
+        $this->scenarioDuGuide();
+        $periode = $this->periode();
+        $v1 = $this->transmettreLeMois($this->org, 11, 2026);
+        $this->reprendre($periode, $v1)->assertSessionHasNoErrors();
+        $this->variableManuelle($this->b, 'retenue', 40000, 'Casse matériel');
+        $lignes = PaieLigne::orderBy('id')->pluck('id')->all();
+        $variables = $this->empreinteVariables();
+
+        // Les RH reportent l'embauche de B : il n'est plus dans la version 2.
+        Contrat::where('employe_id', $this->b->id)->update(['date_debut' => '2026-12-01']);
+        $v2 = $this->transmettreLeMois($this->org, 11, 2026);
+        $this->assertSame(1, (int) $v2->nb_salaries);
+        $journal = AuditLog::where('auditable_id', $periode->id)->count();
+
+        $this->reprendre($periode, $v2)->assertSessionHasErrors(['reprise' => 'La retenue manuelle « Casse matériel » de Test BRAVO ne peut pas être conservée : '
+            .'ce salarié n\'est plus dans la version 2. Supprimez ou reportez cette retenue, puis reprenez la transmission.']);
+
+        $this->assertSame($lignes, PaieLigne::orderBy('id')->pluck('id')->all());
+        $this->assertSame($variables, $this->empreinteVariables());
+        $this->assertSame($v1->id, $periode->fresh()->transmission_paie_id);
+        $this->assertNull($v2->fresh()->prise_en_charge_le);
+        $this->assertSame($journal, AuditLog::where('auditable_id', $periode->id)->count());
+
+        // Une fois la retenue supprimée par le comptable, la reprise passe.
+        $this->actingAs($this->user)->delete(route('paie-variables.destroy', PaieVariable::sole()))->assertSessionHasNoErrors();
+        $this->reprendre($periode, $v2)->assertSessionHasNoErrors();
+        $this->assertSame($v2->id, $periode->fresh()->transmission_paie_id);
+    }
+
+    public function test_une_panne_pendant_la_reprise_ne_perd_aucune_variable_manuelle(): void
+    {
+        $this->scenarioDuGuide();
+        $this->avance($this->a, 200000, '2026-11-10');
+        $periode = $this->periode();
+        $this->reprendre($periode, $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+        $retenue = $this->variableManuelle($this->a, 'retenue', 50000, 'Casse matériel');
+        $lignes = PaieLigne::orderBy('id')->get()->map(fn (PaieLigne $l) => $l->getAttributes())->all();
+        $variables = $this->empreinteVariables();
+
+        $v2 = $this->transmettreLeMois($this->org, 11, 2026);
+        $this->simulerPanneDuJournal();
+        try {
+            app(ReprisePaieService::class)->reprendre($periode->fresh(), $v2->id, $this->user);
+            $this->fail('La reprise aurait dû échouer.');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertSame($lignes, PaieLigne::orderBy('id')->get()->map(fn (PaieLigne $l) => $l->getAttributes())->all());
+        $this->assertSame($variables, $this->empreinteVariables());
+        $this->assertNull($v2->fresh()->prise_en_charge_le);
+
+        $this->app->forgetInstance(AuditLogService::class);
+        $this->reprendre($periode, $v2)->assertSessionHasNoErrors();
+        $this->assertSame($this->ligne($this->a)->id, $retenue->fresh()->paie_ligne_id);
+        $this->assertSame(2, DB::table('paie_variables')->count());
+    }
+
+    public function test_une_retenue_issue_d_une_depense_ne_se_modifie_pas_a_la_main(): void
+    {
+        $this->scenarioDuGuide();
+        $this->avance($this->a, 200000, '2026-11-10');
+        $this->reprendre($this->periode(), $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+        $issue = PaieVariable::whereNotNull('depense_id')->sole();
+        $manuelle = $this->variableManuelle($this->a, 'retenue', 50000, 'Casse matériel');
+        $variables = $this->empreinteVariables();
+        $message = 'Cette retenue vient d\'une dépense : corrigez ou dévalidez la dépense, la paie suit.';
+
+        $this->actingAs($this->user)
+            ->put(route('paie-variables.update', $issue), ['type' => 'retenue', 'libelle' => 'Modifiée', 'montant' => 1])
+            ->assertSessionHasErrors(['variable' => $message]);
+        $this->actingAs($this->user)->delete(route('paie-variables.destroy', $issue))
+            ->assertSessionHasErrors(['variable' => $message]);
+        $this->assertSame($variables, $this->empreinteVariables());
+
+        // Une retenue saisie à la main reste modifiable et supprimable.
+        $this->actingAs($this->user)
+            ->put(route('paie-variables.update', $manuelle), ['type' => 'retenue', 'libelle' => 'Casse', 'montant' => 30000])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(3323333.33, (float) $this->ligne($this->a)->net);
+        $this->actingAs($this->user)->delete(route('paie-variables.destroy', $manuelle))->assertSessionHasNoErrors();
+        $this->assertSame(3353333.33, (float) $this->ligne($this->a)->net);
+        $this->assertSame([$issue->id], PaieVariable::pluck('id')->all());
+    }
+
+    public function test_l_ancien_ecran_signale_les_retenues_issues_d_une_depense(): void
+    {
+        $this->scenarioDuGuide();
+        $this->avance($this->a, 200000, '2026-11-10');
+        $periode = $this->periode();
+        $this->reprendre($periode, $this->transmettreLeMois($this->org, 11, 2026))->assertSessionHasNoErrors();
+        $this->variableManuelle($this->a, 'retenue', 50000, 'Casse matériel');
+
+        $this->actingAs($this->user)->get(route('paie.show', $periode))
+            ->assertInertia(function (Assert $page) {
+                $variables = collect(collect($page->toArray()['props']['lignes'])->firstWhere('employe_id', $this->a->id)['variables']);
+                $drapeaux = $variables->pluck('issue_d_une_depense', 'libelle')->all();
+                ksort($drapeaux);
+                $this->assertSame(['Avance sur salaire' => true, 'Casse matériel' => false], $drapeaux);
+            });
     }
 
     // ── Prévision de trésorerie ───────────────────────────────────────────────

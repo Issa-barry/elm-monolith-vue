@@ -11,11 +11,14 @@ use App\Models\Site;
 use App\Models\TransmissionPaie;
 use App\Models\TransmissionPaieLigne;
 use App\Models\User;
+use App\Services\Rh\Paie\RythmePaieService;
 use App\Services\Rh\Paie\TransmissionPaieService;
+use App\Support\Rh\Paie\PeriodePaie;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,7 +29,10 @@ use Inertia\Response;
  */
 class TransmissionPaieController extends Controller
 {
-    public function __construct(private readonly TransmissionPaieService $service) {}
+    public function __construct(
+        private readonly TransmissionPaieService $service,
+        private readonly RythmePaieService $rythme,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -40,7 +46,7 @@ class TransmissionPaieController extends Controller
         $transmissions = TransmissionPaie::where('organization_id', $user->organization_id)
             ->where('annee', $annee)
             ->with(['preparateur.personne', 'valideur.personne', 'transmetteur.personne'])
-            ->orderByDesc('mois')->orderByDesc('version')
+            ->orderByDesc('mois')->orderByDesc('quinzaine')->orderByDesc('version')
             ->get();
 
         $primesEtAvantages = $toutes
@@ -67,6 +73,11 @@ class TransmissionPaieController extends Controller
             'filters' => ['annee' => (string) $annee],
             'annees' => $annees->map(fn ($a) => ['value' => (string) $a, 'label' => (string) $a])->all(),
             'mois_propose' => ['annee' => now()->year, 'mois' => now()->month],
+            // Rythme de paie par mois (ADR 0073) : la fenêtre « Préparer » demande la quinzaine si besoin.
+            'rythmes_paie' => array_map(
+                fn (array $r) => ['applicable_du' => $r['applicable_du'], 'rythme' => $r['rythme']],
+                $this->rythme->historique($user->organization_id),
+            ),
             'peut_agir_toutes_agences' => $user->agitSurToutesLesAgences(),
         ]);
     }
@@ -87,7 +98,7 @@ class TransmissionPaieController extends Controller
         $aJour = null;
         if ($transmission->statut === StatutTransmissionPaie::BROUILLON) {
             $actualisable = $user->can(TransmissionPaieService::PERMISSION_PREPARER) && $user->agitSurToutesLesAgences()
-                && ! $this->service->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois);
+                && ! $this->service->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois, (int) $transmission->quinzaine);
             $aJour = $actualisable || $this->service->estAJour($transmission);
         }
 
@@ -108,8 +119,7 @@ class TransmissionPaieController extends Controller
             ->filter(fn (array $a) => $visible($a['site_id'] ?? null))
             ->values();
 
-        $versions = TransmissionPaie::where('organization_id', $transmission->organization_id)
-            ->where('annee', $transmission->annee)->where('mois', $transmission->mois)
+        $versions = TransmissionPaie::deLaPeriode($transmission->organization_id, $transmission->periode())
             ->with(['preparateur.personne', 'valideur.personne', 'transmetteur.personne'])
             ->orderByDesc('version')
             ->get();
@@ -168,16 +178,21 @@ class TransmissionPaieController extends Controller
         $data = $request->validate([
             'annee' => ['required', 'integer', 'min:2020', 'max:2100'],
             'mois' => ['required', 'integer', 'min:1', 'max:12'],
+            // 0 = mois entier, 1 = du 1er au 15, 2 = du 16 à la fin du mois (ADR 0073), selon le rythme du mois.
+            'quinzaine' => ['nullable', 'integer', Rule::in(PeriodePaie::QUINZAINES)],
             'motif' => ['nullable', 'string', 'max:1000'],
         ], [
             'annee.required' => 'L\'année est obligatoire.',
             'mois.required' => 'Le mois est obligatoire.',
         ]);
 
-        $transmission = $this->service->preparer($request->user(), (int) $data['annee'], (int) $data['mois'], $data['motif'] ?? null);
+        $transmission = $this->service->preparer(
+            $request->user(), (int) $data['annee'], (int) $data['mois'], $data['motif'] ?? null,
+            (int) ($data['quinzaine'] ?? PeriodePaie::MOIS_ENTIER),
+        );
 
         return redirect()->route('transmissions-paie.show', $transmission)
-            ->with('success', "Version {$transmission->version} de {$transmission->libelleMois()} préparée : vérifiez les montants et les anomalies.");
+            ->with('success', "Version {$transmission->version} de {$transmission->libellePeriode()} préparée : vérifiez les montants et les anomalies.");
     }
 
     public function recalculer(Request $request, TransmissionPaie $transmission): RedirectResponse
@@ -252,7 +267,9 @@ class TransmissionPaieController extends Controller
             'id' => $t->id,
             'annee' => $t->annee,
             'mois' => $t->mois,
-            'libelle_mois' => ucfirst($t->libelleMois()),
+            'quinzaine' => (int) $t->quinzaine,
+            // Mois seul, ou mois et quinzaine : « Décembre 2026, 1re quinzaine (1er au 15) ».
+            'libelle_mois' => ucfirst($t->libellePeriode()),
             'version' => $t->version,
             'statut' => $t->statut->value,
             'statut_label' => $t->statut->label(),

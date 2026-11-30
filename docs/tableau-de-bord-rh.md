@@ -1,29 +1,30 @@
 # Tableau de bord RH
 
-> **Statut** : en place (26/11/2026, lot R1) · Menu **Tableau de bord → Stat-RH**
-> (`/backoffice/tableau-de-bord/rh`, route `dashboard.rh`).
+> **Statut** : en place (26/11/2026, lot R1 ; 29/11/2026, lot R2) · Menu **Tableau de bord →
+> Stat-RH** (`/backoffice/tableau-de-bord/rh`, route `dashboard.rh`).
 
 Vue **strictement consultative** des ressources humaines : elle lit les salariés (`employes`),
-leurs contrats (`contrats`) et leurs absences (`absences`) sans rien modifier. Elle ne crée aucune
-règle RH : statuts, dates, contrats et absences sont ceux des écrans RH
+leurs contrats (`contrats`), leurs absences (`absences`) et leur paie (transmissions RH, périodes
+de paie) sans rien modifier. Elle ne crée aucune règle RH ni de paie : statuts, dates, contrats,
+absences et montants sont ceux des écrans RH et Comptabilité
 ([rh-employes-identite.md](rh-employes-identite.md), [rh-depart-salarie.md](rh-depart-salarie.md),
-[rh-absences.md](rh-absences.md)).
+[rh-absences.md](rh-absences.md), [transmission-paie.md](transmission-paie.md), [paie.md](paie.md)).
 
 | Élément | Fichier |
 |---|---|
 | Contrôleur | `app/Http/Controllers/Divers/IndexDashboardRhController.php` |
-| Agrégations | `app/Services/Rh/TableauDeBordRhService.php` |
+| Agrégations | `app/Services/Rh/TableauDeBordRhService.php` ; primes et paie : `app/Services/Rh/Paie/TableauDeBordPaieService.php` |
 | Page | `resources/js/pages/DashboardRh.vue` |
 | Cartes et tableaux | `resources/js/components/dashboard/rh/` |
 | Filtres (partagés avec les autres tableaux de bord) | `SelecteurPeriode.vue`, `SelecteurAgence.vue` |
-| Tests | `tests/Feature/DashboardRhTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/rh/__tests__/`, `resources/js/pages/__tests__/DashboardRh.spec.ts` |
+| Tests | `tests/Feature/DashboardRhTest.php`, `tests/Feature/DashboardRhPaieTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/rh/__tests__/`, `resources/js/pages/__tests__/DashboardRh.spec.ts` |
 
 ## Lots
 
 | Lot | Contenu | État |
 |---|---|---|
 | R1 | Effectifs, contrats, absences, alertes | **En place** |
-| R2 | Paie : validé, payé, reste à payer ; périodes **mensuelles** seulement (la quinzaine ne concerne que les commissions) | À faire, après deux ou trois mois de paie validée et payée |
+| R2 | Primes (dès la saisie, provisoires jusqu'à la validation RH) et paie validée : masse salariale, payé, reste à payer ; par mois de paie (au rythme « deux fois par mois », les deux quinzaines du mois sont additionnées : [ADR 0073](adr/0073-paie-deux-fois-par-mois.md)) | **En place** (29/11/2026, avancé à la demande de l'utilisateur : les blocs valent 0 tant que rien n'est saisi et se remplissent avec la saisie) |
 | R3 | Congés, présences, retards | Après le développement de ces modules |
 
 ## Accès et périmètre
@@ -33,7 +34,8 @@ règle RH : statuts, dates, contrats et absences sont ceux des écrans RH
   ([tableaux-de-bord-activation.md](tableaux-de-bord-activation.md), ADR 0071).
 - **Module** RH actif.
 - **Accès** : au moins une des permissions `rh-employes.read`, `rh-contrats.read`,
-  `rh-absences.read`. Aucune permission dédiée.
+  `rh-absences.read`, `rh-transmissions-paie.read`, `rh-paie.read` (les deux dernières depuis le
+  lot R2). Aucune permission dédiée.
 - **Un bloc par liste nominative** (décision du 26/11/2026) : chaque bloc reprend la permission de
   la liste qui montre les mêmes salariés nom par nom. Sans la permission, le bloc n'est **ni calculé
   ni envoyé** au navigateur.
@@ -43,6 +45,8 @@ règle RH : statuts, dates, contrats et absences sont ceux des écrans RH
   | Effectifs, effectif par agence, dossiers à compléter | `rh-employes.read` |
   | Contrats, fins de CDD | `rh-contrats.read` (lien vers la fiche salarié avec `rh-employes.read` en plus) |
   | Absences, absences par motif | `rh-absences.read` ; détail du taux (jours attendus, salariés pris en compte et exclus) avec `rh-employes.read` en plus, car il révèle l'effectif — sans elle, seul le taux est envoyé |
+  | Primes, primes par type (lot R2) | `rh-transmissions-paie.read` (*RH → Transmission de paie*, qui montre ces montants salarié par salarié) |
+  | Paie (lot R2) | `rh-paie.read` (*Comptabilité → Paiement salaire*) |
 
 - **Pas de masquage des petits effectifs** (décision du 26/11/2026) : tous les agrégats sont
   affichés, même pour une agence d'un ou deux salariés ; la permission de la liste nominative
@@ -56,7 +60,8 @@ règle RH : statuts, dates, contrats et absences sont ceux des écrans RH
   agence.
 - **Filtre période** : celui des autres tableaux de bord (`Periode::TABLEAU_DE_BORD`, dates libres
   comprises), « Ce mois » par défaut. Il s'applique aux entrées, aux sorties et aux absences ;
-  effectifs et contrats sont toujours ceux du jour.
+  effectifs et contrats sont toujours ceux du jour. Primes et paie : mois de paie qui recoupent la
+  période (voir [Primes et paie](#primes-et-paie-lot-r2)).
 
 ## Cartes
 
@@ -154,11 +159,89 @@ Un dossier sans date d'embauche n'est jamais compté en entrée.
 - **Fins de CDD** (`rh-contrats.read`) : salarié, matricule, agence, fin prévue, les plus urgentes
   d'abord ; lien vers la fiche salarié avec `rh-employes.read`.
 
+## Primes et paie (lot R2)
+
+Décisions de l'utilisateur du 29/11/2026. Lecture seule : aucune version, période ni ligne de paie
+n'est créée ou modifiée par le tableau de bord.
+
+### Mois comptés
+
+La paie est mensuelle : chaque **mois de paie qui recoupe la période** est compté en entier, jusqu'au
+mois en cours, jamais au-delà. « Ce mois » = le mois en cours ; « Cette semaine » = son ou ses
+mois ; dates libres = tous les mois touchés ; une période qui n'a pas commencé ne compte aucun mois.
+« Toutes les périodes » part du premier mois qui a une transmission RH ou une période de paie (sinon
+le mois en cours seul). Le titre de chaque ligne indique les mois comptés (« paie de novembre
+2026 », « 3 mois de paie, septembre 2026 – novembre 2026 »).
+
+### Primes
+
+Pour chaque mois compté, dans cet ordre :
+
+| Mois | Source | Affichage |
+|---|---|---|
+| Version validée par les RH (statut « Validée et figée par les RH ») | Lignes figées de la version ([transmission-paie.md](transmission-paie.md)) | « validée par les RH » |
+| Mois encore ouvert, sans version validée | Calcul du moment à partir des contrats et des primes **attribuées et validées** (`CalculElementsPaieService`, celui du brouillon de transmission), comme la prévision de trésorerie ([paie.md](paie.md)) | « provisoire, recalculée à chaque saisie » |
+| Mois figé sans version validée (paie antérieure aux transmissions) | Rien | « aucune paie validée » |
+
+- **Mois ouvert** : à partir du premier jour modifiable de la paie (mois qui suit le dernier mois
+  figé, `CalendrierPaieService`). Si aucun mois n'a encore été figé, seul le mois en cours est
+  calculé : les mois passés n'ont jamais eu de paie dans ce circuit.
+- Une prime **à valider** n'est jamais comptée : seul ce qui entrerait dans la paie compte.
+- Les blocs valent 0 tant que rien n'est saisi ; ils se remplissent dès qu'une prime est attribuée et
+  validée sur la fiche d'un salarié.
+
+| Carte | Formule |
+|---|---|
+| Primes versées | primes, indemnités et allocations (lignes d'origine *affectation*, versées) ; détail : provisoire, en partie provisoire, validées par les RH |
+| Bénéficiaires | salariés avec au moins une prime ou un avantage en nature ; détail : salariés de la paie des mois comptés |
+| Part des primes | primes versées ÷ total versé (salaires de base + primes versées), une décimale ; « — » sans rien de versé, jamais « 0,0 % » |
+| Avantages en nature | lignes *valorisées* : comptées dans la rémunération, jamais dans le net à payer |
+
+**Primes par type** : type (libellé, code), versement (versée ou avantage en nature), bénéficiaires,
+montant sur les mois comptés, part dans le total des primes et avantages ; du plus gros montant au
+plus petit. Les totaux suivent TRANS-008 : les primes versées sont dans le total versé, les
+avantages en nature n'y sont pas.
+
+### Paie
+
+Lignes des périodes de paie **validées par la Comptabilité** (Validé RH, payée, clôturée) parmi les
+mois comptés. Une période reprise mais pas encore validée (« Calculé ») n'est jamais comptée.
+
+| Carte | Formule |
+|---|---|
+| Masse salariale | total brut (salaires de base + primes versées) ; détail : salariés |
+| Dont primes | primes comprises dans la masse ; détail : part de la masse salariale |
+| Payé | paiements de salaire enregistrés (sorties de trésorerie réelles, ADR 0049) ; détail : net à payer |
+| Reste à payer | net − paiements, salarié par salarié, jamais négatif ; détail en ambre tant qu'il reste à payer (standard A8 : rien n'est bloqué) |
+
+Payé et reste sont relus à partir des paiements enregistrés, comme le paiement lui-même
+(`PaiementSalaireService`), jamais depuis la colonne `reste_a_payer`.
+
+### Agence
+
+Primes et paie restent à l'**agence enregistrée dans la paie du mois** : celle copiée dans la ligne
+de la version (ou du calcul, pour un mois provisoire), pas l'agence actuelle du salarié. Un salarié
+muté après la paie ne déplace pas ses montants passés ; c'est la différence avec les blocs Effectifs,
+Contrats et Absences (agence actuelle), et avec la liste *Paiement salaire* (agence actuelle). Une
+période de paie antérieure aux transmissions RH (sans version reprise) n'a pas d'agence enregistrée :
+l'agence actuelle du salarié est alors utilisée. Une ligne sans agence n'est comptée qu'avec la vision
+de toutes les agences, sans agence choisie. La page le rappelle sous les filtres.
+
+### Montants
+
+Chiffre des cartes abrégé comme Stat-Dépenses (« 1,7 M », « 700 k »), montant complet en infobulle
+(`formatGNF`) ; montants complets dans les détails et le tableau.
+
 ## Performances
 
 Les salariés du périmètre sont lus une fois (quelques colonnes), puis effectifs, entrées, sorties,
 dossiers et jours attendus sont calculés en mémoire ; s'y ajoutent les contrats actifs et trois
 requêtes d'absences. Au 26/11/2026, la production compte 39 salariés : le coût est négligeable.
+
+Primes : une lecture des lignes de la version validée par mois, ou un calcul du mois ouvert (le même
+que le brouillon de transmission, quelques requêtes). Le calcul ne porte que sur les mois ouverts,
+en général le mois en cours. Paie : périodes validées, lignes avec la somme de leurs paiements et
+agences des versions reprises, en trois requêtes.
 
 ## Limites connues
 

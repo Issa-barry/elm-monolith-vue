@@ -17,6 +17,7 @@ use App\Models\TypeRemuneration;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\Rh\Paie\CalendrierPaieService;
+use App\Services\Rh\Paie\RythmePaieService;
 use App\Support\Rh\PerimetreEmploye;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -34,7 +35,11 @@ use Illuminate\Validation\ValidationException;
  *   simultanées du même type ne peuvent pas toutes les deux passer le contrôle de chevauchement.
  * - L'historique n'est jamais réécrit : un changement de montant crée une affectation qui succède
  *   à la précédente, une fin d'effet se demande puis se valide, et aucun mois figé
- *   (CalendrierPaieService) ne peut être touché.
+ *   (CalendrierPaieService) ne peut être touché. Les primes mensuelles et ponctuelles sont
+ *   calculées au mois : à la paie par quinzaine, elles sont versées avec la 2e quinzaine, et une 1re
+ *   quinzaine figée ne les fige pas (contrôle au mois, ADR 0073). Une prime « Tous les 2 semaines »
+ *   est versée dans chaque quinzaine : elle est figée quinzaine par quinzaine (contrôle au jour), et
+ *   ne s'attribue que sur des mois payés deux fois par mois (RythmePaieService).
  * - Les règles sont revérifiées au moment de la validation (le type a pu être fermé, le mois figé).
  */
 class AffectationRemunerationService
@@ -50,6 +55,7 @@ class AffectationRemunerationService
     public function __construct(
         private readonly AuditLogService $audit,
         private readonly CalendrierPaieService $calendrier,
+        private readonly RythmePaieService $rythmes,
     ) {}
 
     /**
@@ -106,7 +112,7 @@ class AffectationRemunerationService
             [$debut, $fin] = $this->periode($type, $data);
             $this->assertTypeAttribuable($type, $debut, $fin, false);
             $valeurs = $this->valeurs($type, $data);
-            $this->assertPeriodeValide($employe, $debut, $fin);
+            $this->assertPeriodeValide($employe, $type, $debut, $fin);
             $this->assertSansChevauchement($employe, $type, $debut, $fin, []);
 
             $affectation = AffectationRemuneration::create([
@@ -164,7 +170,7 @@ class AffectationRemunerationService
             }
             $this->assertTypeAttribuable($type, $debut, $fin, $affectation->remplace_affectation_id !== null);
             $valeurs = $this->valeurs($type, $data);
-            $this->assertPeriodeValide($employe, $debut, $fin);
+            $this->assertPeriodeValide($employe, $type, $debut, $fin);
             $this->assertSansChevauchement($employe, $type, $debut, $fin, array_filter([$affectation->id, $affectation->remplace_affectation_id]));
 
             $avant = $this->instantane($affectation);
@@ -230,7 +236,7 @@ class AffectationRemunerationService
                     $type->mode_calcul === ModeCalculRemuneration::POURCENTAGE_SALAIRE_BASE ? 'taux' : 'montant' => 'Le nouveau montant est identique au montant actuel.',
                 ]);
             }
-            $this->assertPeriodeValide($employe, $effet, $fin);
+            $this->assertPeriodeValide($employe, $type, $effet, $fin);
             $this->assertSansChevauchement($employe, $type, $effet, $fin, [$affectation->id]);
 
             $successeur = AffectationRemuneration::create([
@@ -294,7 +300,7 @@ class AffectationRemunerationService
                     'date_fin' => 'La fin d\'effet doit précéder la fin actuelle ('.$affectation->date_fin->format('d/m/Y').').',
                 ]);
             }
-            $this->calendrier->exigerModifiable($affectation->organization_id, $fin->copy()->addDay(), 'date_fin', 'une fin d\'effet arrête les versements');
+            $this->exigerModifiablePour($affectation->type, $fin->copy()->addDay(), 'date_fin', 'une fin d\'effet arrête les versements');
 
             $affectation->update([
                 'date_fin_demandee' => $fin->toDateString(),
@@ -379,7 +385,7 @@ class AffectationRemunerationService
                 if ($affectation->estTransmise()) {
                     throw ValidationException::withMessages(['statut' => 'Cette affectation a déjà été transmise à la Comptabilité : mettez-y fin plutôt que de l\'annuler.']);
                 }
-                $this->calendrier->exigerModifiable($affectation->organization_id, $affectation->date_debut, 'statut', 'une annulation s\'applique');
+                $this->exigerModifiablePour($affectation->type, $affectation->date_debut, 'statut', 'une annulation s\'applique');
             }
 
             $avant = $this->instantane($affectation);
@@ -441,7 +447,7 @@ class AffectationRemunerationService
             if ($affectation->date_debut->gt($finMois) || ($affectation->date_fin !== null && $affectation->date_fin->lt($debutMois))) {
                 throw ValidationException::withMessages(['mois' => 'L\'affectation n\'est pas en vigueur sur ce mois.']);
             }
-            $this->calendrier->exigerModifiable($affectation->organization_id, $debutMois, 'mois', 'un montant mensuel se saisit');
+            $this->calendrier->exigerModifiableMensuel($affectation->organization_id, $debutMois, 'mois', 'un montant mensuel se saisit');
 
             $pourcentage = $type->mode_calcul === ModeCalculRemuneration::POURCENTAGE_SALAIRE_BASE;
             $valeur = $pourcentage ? ($data['taux'] ?? null) : ($data['montant'] ?? null);
@@ -502,7 +508,7 @@ class AffectationRemunerationService
             if ($saisie->statut !== StatutSaisieRemuneration::A_VALIDER) {
                 throw ValidationException::withMessages(['statut' => 'Ce montant est déjà validé.']);
             }
-            $this->calendrier->exigerModifiable($affectation->organization_id, Carbon::create($saisie->annee, $saisie->mois, 1), 'mois', 'un montant mensuel se valide');
+            $this->calendrier->exigerModifiableMensuel($affectation->organization_id, Carbon::create($saisie->annee, $saisie->mois, 1), 'mois', 'un montant mensuel se valide');
 
             return $this->appliquerValidationSaisie($saisie, $affectation, $acteur);
         });
@@ -519,7 +525,7 @@ class AffectationRemunerationService
             if ($saisie->statut === StatutSaisieRemuneration::VALIDEE) {
                 $this->exigerDroitValidation($acteur, 'Ce montant a déjà été validé : seule une personne habilitée à valider peut le supprimer.');
             }
-            $this->calendrier->exigerModifiable($affectation->organization_id, Carbon::create($saisie->annee, $saisie->mois, 1), 'mois', 'un montant mensuel se supprime');
+            $this->calendrier->exigerModifiableMensuel($affectation->organization_id, Carbon::create($saisie->annee, $saisie->mois, 1), 'mois', 'un montant mensuel se supprime');
 
             $this->journaliser($affectation, AuditEvent::DELETED, $acteur,
                 ['mois' => $saisie->periodeLabel(), 'montant' => $saisie->montant, 'taux' => $saisie->taux], null,
@@ -550,7 +556,7 @@ class AffectationRemunerationService
      */
     public function arreterPourDesactivation(TypeRemuneration $type, Carbon $effet, User $acteur): array
     {
-        $this->calendrier->exigerModifiable($type->organization_id, $effet, 'date_effet', 'une désactivation prend effet');
+        $this->exigerModifiablePour($type, $effet, 'date_effet', 'une désactivation prend effet');
         $motif = 'Désactivation du type au '.$effet->format('d/m/Y');
         $terminees = 0;
         $annulees = 0;
@@ -624,7 +630,7 @@ class AffectationRemunerationService
         $succession = $affectation->remplace_affectation_id !== null;
 
         $this->assertTypeAttribuable($type, $debut, $fin, $succession);
-        $this->assertPeriodeValide($employe, $debut, $fin);
+        $this->assertPeriodeValide($employe, $type, $debut, $fin);
         $this->assertSansChevauchement($employe, $type, $debut, $fin, array_filter([$affectation->id, $affectation->remplace_affectation_id]));
 
         if ($succession) {
@@ -653,7 +659,7 @@ class AffectationRemunerationService
     private function appliquerFin(AffectationRemuneration $affectation, User $acteur): AffectationRemuneration
     {
         $fin = $affectation->date_fin_demandee->copy();
-        $this->calendrier->exigerModifiable($affectation->organization_id, $fin->copy()->addDay(), 'date_fin', 'une fin d\'effet arrête les versements');
+        $this->exigerModifiablePour($affectation->type, $fin->copy()->addDay(), 'date_fin', 'une fin d\'effet arrête les versements');
 
         $finAvant = $affectation->date_fin?->toDateString();
         $affectation->update([
@@ -722,6 +728,10 @@ class AffectationRemunerationService
             throw ValidationException::withMessages(['type_remuneration_id' => $refus]);
         }
 
+        if ($type->periodicite === PeriodiciteRemuneration::QUINZAINE) {
+            $this->rythmes->exigerPaieParQuinzaineDepuis($type->organization_id, $debut);
+        }
+
         if ($type->date_debut_application !== null && $debut->lt($type->date_debut_application)) {
             throw ValidationException::withMessages([
                 'date_debut' => 'Ce type ne s\'applique qu\'à partir du '.$type->date_debut_application->format('d/m/Y').'.',
@@ -780,9 +790,9 @@ class AffectationRemunerationService
     }
 
     /** Dates dans la période d'emploi du salarié, et jamais dans un mois figé. */
-    private function assertPeriodeValide(Employe $employe, Carbon $debut, ?Carbon $fin): void
+    private function assertPeriodeValide(Employe $employe, TypeRemuneration $type, Carbon $debut, ?Carbon $fin): void
     {
-        $this->calendrier->exigerModifiable($employe->organization_id, $debut, 'date_debut', 'une affectation prend effet');
+        $this->exigerModifiablePour($type, $debut, 'date_debut', 'une affectation prend effet');
 
         if ($employe->statut === StatutEmploye::SORTI && $employe->date_sortie === null) {
             throw ValidationException::withMessages(['employe_id' => 'Ce salarié est sorti : aucune nouvelle affectation.']);
@@ -838,6 +848,21 @@ class AffectationRemunerationService
         }
     }
 
+    /**
+     * Période figée : au jour (quinzaine par quinzaine) pour une prime « Tous les 2 semaines », au
+     * mois pour les autres (versées avec la période qui termine le mois).
+     */
+    private function exigerModifiablePour(TypeRemuneration $type, Carbon $jour, string $champ, string $action): void
+    {
+        if ($type->periodicite === PeriodiciteRemuneration::QUINZAINE) {
+            $this->calendrier->exigerModifiable($type->organization_id, $jour, $champ, $action);
+
+            return;
+        }
+
+        $this->calendrier->exigerModifiableMensuel($type->organization_id, $jour, $champ, $action);
+    }
+
     /** Un changement de montant prend effet après le début de l'affectation, avant sa fin, hors mois figé. */
     private function assertDateEffetChangement(AffectationRemuneration $precedente, Carbon $effet): void
     {
@@ -854,7 +879,7 @@ class AffectationRemunerationService
                 'date_effet' => 'L\'affectation prend fin le '.$precedente->date_fin->format('d/m/Y').' : le changement doit prendre effet au plus tard ce jour-là.',
             ]);
         }
-        $this->calendrier->exigerModifiable($precedente->organization_id, $effet, 'date_effet', 'un changement de montant prend effet');
+        $this->exigerModifiablePour($precedente->type, $effet, 'date_effet', 'un changement de montant prend effet');
     }
 
     private function assertValideeSansDemandeEnCours(AffectationRemuneration $affectation): void
