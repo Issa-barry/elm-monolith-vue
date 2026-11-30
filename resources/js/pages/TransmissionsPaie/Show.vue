@@ -34,6 +34,8 @@ interface Resume {
     id: string;
     annee: number;
     mois: number;
+    /** 0 = mois entier, 1 ou 2 au rythme « deux fois par mois » (ADR 0073). */
+    quinzaine: number;
     libelle_mois: string;
     version: number;
     statut: string;
@@ -144,6 +146,11 @@ const toast = useToast();
 const { can } = usePermissions();
 
 const t = computed(() => props.transmission);
+
+// Une transmission porte sur un mois entier ou sur une quinzaine (ADR 0073).
+const deLaPeriode = computed(() =>
+    t.value.quinzaine > 0 ? 'de la quinzaine' : 'du mois',
+);
 const url = computed(() => `/backoffice/transmissions-paie/${t.value.id}`);
 
 const breadcrumbs = computed((): BreadcrumbItem[] => [
@@ -225,16 +232,24 @@ const LIBELLES: Record<Action, string> = {
     transmettre: 'Mettre à disposition de la Comptabilité',
 };
 
-const EXPLICATIONS: Record<Action, string> = {
+// Au rythme « deux fois par mois », la 1re quinzaine ne ferme pas les éléments du mois (ADR 0073).
+const fermeture = computed(
+    () =>
+        [
+            'le mois est fermé aux modifications RH (primes, montants mensuels, fins d’effet, départs)',
+            'la période du 1er au 15 est fermée aux modifications RH (contrats, embauches, départs, primes « Tous les 2 semaines »). Les autres primes et les montants mensuels restent modifiables jusqu’à la 2e quinzaine',
+            'le mois est fermé aux modifications RH (contrats, primes, montants mensuels, fins d’effet, départs)',
+        ][t.value.quinzaine],
+);
+
+const EXPLICATIONS = computed<Record<Action, string>>(() => ({
     recalculer:
         'Les montants sont recalculés à partir des contrats et des affectations validées d’aujourd’hui.',
     abandonner:
         'Le brouillon est abandonné. Son numéro de version reste dans l’historique.',
-    valider:
-        'Les montants de cette version ne changeront plus et le mois est fermé aux modifications RH (primes, montants mensuels, fins d’effet, départs). La version est aussitôt disponible pour la Comptabilité, qui la contrôle avant de payer : aucun paiement ni aucune écriture n’est déclenché. Vérifiez les salaires, les primes et le total. Tant que la Comptabilité ne l’a pas reprise, vous pourrez annuler la validation avec un motif.',
-    transmettre:
-        'Version validée avant la mise à disposition automatique : la Comptabilité la lira pour la paie du mois. Si une version était déjà disponible, elle est remplacée.',
-};
+    valider: `Les montants de cette version ne changeront plus et ${fermeture.value}. La version est aussitôt disponible pour la Comptabilité, qui la contrôle avant de payer : aucun paiement ni aucune écriture n’est déclenché. Vérifiez les salaires, les primes et le total. Tant que la Comptabilité ne l’a pas reprise, vous pourrez annuler la validation avec un motif.`,
+    transmettre: `Version validée avant la mise à disposition automatique : la Comptabilité la lira pour la paie ${deLaPeriode.value}. Si une version était déjà disponible, elle est remplacée.`,
+}));
 
 const confirmation = ref<Action | null>(null);
 const enCours = ref(false);
@@ -277,8 +292,9 @@ const showNouvelle = ref(false);
 const formNouvelle = useForm({ motif: '' });
 
 const erreurNouvelle = computed(() => {
+    // Toute erreur est affichée : un refus ne doit jamais passer inaperçu.
     const erreurs = formNouvelle.errors as Record<string, string>;
-    return erreurs.motif ?? erreurs.mois ?? '';
+    return erreurs.motif ?? Object.values(erreurs)[0] ?? '';
 });
 
 function nouvelleVersion() {
@@ -286,6 +302,7 @@ function nouvelleVersion() {
         .transform((data) => ({
             annee: t.value.annee,
             mois: t.value.mois,
+            quinzaine: t.value.quinzaine,
             motif: data.motif.trim(),
         }))
         .post('/backoffice/transmissions-paie', {
@@ -317,9 +334,11 @@ function annulerValidation() {
 const historiqueVisible = ref(false);
 
 function periodeLigne(l: Ligne): string {
-    return l.jours < l.jours_mois
-        ? `${l.du} → ${l.au} (${l.jours}/${l.jours_mois} j)`
-        : 'Mois entier';
+    if (l.jours < l.jours_mois)
+        return `${l.du} → ${l.au} (${l.jours}/${l.jours_mois} j)`;
+
+    // Dans une quinzaine (16 jours au plus), une prime du mois garde une base de 28 à 31 jours.
+    return l.jours_mois <= 16 ? 'Quinzaine entière' : 'Mois entier';
 }
 </script>
 
@@ -606,9 +625,10 @@ function periodeLigne(l: Ligne): string {
                             label="À propos du total Primes et avantages"
                         >
                             Toutes les primes et tous les avantages accordés aux
-                            salariés sur le mois, payés en argent ou en nature.
-                            Les primes payées sont déjà comprises dans le total
-                            à verser : les deux totaux ne s’additionnent pas.
+                            salariés sur la période, payés en argent ou en
+                            nature. Les primes payées sont déjà comprises dans
+                            le total à verser : les deux totaux ne
+                            s’additionnent pas.
                         </InfoTooltip>
                     </div>
                     <p
@@ -765,7 +785,7 @@ function periodeLigne(l: Ligne): string {
                                     Salariés
                                 </th>
                                 <th class="px-4 py-2 text-right font-medium">
-                                    Total du mois
+                                    Total {{ deLaPeriode }}
                                 </th>
                             </tr>
                         </thead>
@@ -850,7 +870,7 @@ function periodeLigne(l: Ligne): string {
                         </p>
                     </div>
                     <div>
-                        <p class="font-medium">Montant du mois</p>
+                        <p class="font-medium">Montant {{ deLaPeriode }}</p>
                         <p class="mt-1 leading-relaxed text-muted-foreground">
                             Montant calculé selon la période travaillée ou le
                             pourcentage attribué.
@@ -892,7 +912,7 @@ function periodeLigne(l: Ligne): string {
                                     Calcul
                                 </th>
                                 <th class="px-4 py-3 text-right font-medium">
-                                    Montant du mois
+                                    Montant {{ deLaPeriode }}
                                 </th>
                                 <th
                                     class="border-l px-4 py-3 text-right font-medium"
@@ -1101,7 +1121,7 @@ function periodeLigne(l: Ligne): string {
             <p class="text-sm text-muted-foreground">
                 La version {{ t.version }} est conservée telle quelle dans
                 l’historique (« Validation annulée ») et n’est plus la paie de
-                la Comptabilité. Le mois redevient modifiable côté RH, et une
+                la Comptabilité. La période redevient modifiable côté RH, et une
                 nouvelle version s’ouvre en brouillon : corrigez, vérifiez, puis
                 validez-la à nouveau.
             </p>
@@ -1159,7 +1179,11 @@ function periodeLigne(l: Ligne): string {
         :draggable="false"
         :closable="!formNouvelle.processing"
     >
-        <form class="space-y-3" @submit.prevent="nouvelleVersion">
+        <form
+            class="space-y-3"
+            data-testid="transmission-nouvelle-version"
+            @submit.prevent="nouvelleVersion"
+        >
             <p class="text-sm text-muted-foreground">
                 La version {{ t.version }} reste consultable telle quelle. La
                 nouvelle version est un brouillon recalculé à partir des données

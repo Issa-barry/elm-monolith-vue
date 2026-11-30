@@ -7,15 +7,27 @@ vi.mock('@/composables/usePermissions', () => ({
 }));
 vi.mock('@/composables/useFlashToast', () => ({ useFlashToast: vi.fn() }));
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }));
+const { envoyer } = vi.hoisted(() => ({ envoyer: vi.fn() }));
+
 vi.mock('@inertiajs/vue3', () => ({
     Head: { template: '<span />' },
     Link: { props: ['href'], template: '<a :href="href"><slot /></a>' },
     router: { post: vi.fn() },
-    useForm: (data: Record<string, unknown>) => ({
-        ...data,
-        errors: {},
-        processing: false,
-    }),
+    // Comme Inertia : la fonction de transform() prépare les données envoyées par post().
+    useForm: (data: Record<string, unknown>) => {
+        let preparer = (d: Record<string, unknown>) => d;
+        const form: Record<string, unknown> = {
+            ...data,
+            errors: {},
+            processing: false,
+        };
+        form.transform = (f: typeof preparer) => {
+            preparer = f;
+            return form;
+        };
+        form.post = (url: string) => envoyer(url, preparer(form));
+        return form;
+    },
 }));
 vi.mock('@/layouts/AppLayout.vue', () => ({
     default: { template: '<div><slot /></div>' },
@@ -57,13 +69,17 @@ const SALARIES: Salaries = [
     },
 ];
 
-const monter = (salaries: Salaries = SALARIES) =>
+const monter = (
+    salaries: Salaries = SALARIES,
+    surcharge: { quinzaine?: number; libelle_mois?: string } = {},
+) =>
     shallowMount(TransmissionsPaieShow, {
         props: {
             transmission: {
                 id: '01JTRANSMISSION',
                 annee: 2026,
                 mois: 10,
+                quinzaine: 0,
                 libelle_mois: 'Octobre 2026',
                 version: 2,
                 statut: 'transmise',
@@ -90,6 +106,7 @@ const monter = (salaries: Salaries = SALARIES) =>
                 total_primes_avantages_organisation: 0,
                 a_jour: null,
                 peut_annuler_validation: false,
+                ...surcharge,
             },
             salaries,
             recapitulatif: [
@@ -237,6 +254,55 @@ describe('Transmission de paie — détail', () => {
             // Le total à verser reste celui du serveur, inchangé.
             expect(wrapper.text()).toContain('3 950 013 GNF');
         });
+    });
+
+    it.each([0, 1, 2])(
+        'ouvre la nouvelle version sur la même période (quinzaine %d, ADR 0073)',
+        async (quinzaine) => {
+            envoyer.mockClear();
+            const wrapper = monter(SALARIES, { quinzaine });
+            await wrapper.find('#nv-motif').setValue('Salaire corrigé');
+            await wrapper
+                .find('[data-testid="transmission-nouvelle-version"]')
+                .trigger('submit');
+
+            expect(envoyer).toHaveBeenCalledWith(
+                '/backoffice/transmissions-paie',
+                { annee: 2026, mois: 10, quinzaine, motif: 'Salaire corrigé' },
+            );
+        },
+    );
+
+    it('parle de la quinzaine, pas du mois, dans une transmission par quinzaine (ADR 0073)', () => {
+        const salaire = {
+            ...ligne,
+            du: '16/10/2026',
+            jours: 16,
+            jours_mois: 16,
+        };
+        const texte = monter(
+            [
+                {
+                    ...SALARIES[0],
+                    lignes: [salaire, { ...ligne, id: 'prime-du-mois' }],
+                },
+            ],
+            { quinzaine: 2 },
+        ).text();
+
+        for (const attendu of [
+            'Quinzaine entière',
+            'Mois entier',
+            'Montant de la quinzaine',
+            'Total de la quinzaine',
+        ]) {
+            expect(texte).toContain(attendu);
+        }
+        expect(texte).not.toContain('Montant du mois');
+
+        const mensuel = monter().text();
+        expect(mensuel).toContain('Montant du mois');
+        expect(mensuel).not.toContain('quinzaine');
     });
 
     it('n’affiche pas la mention par salarié quand il n’a ni prime ni avantage', () => {

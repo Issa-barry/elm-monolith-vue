@@ -84,5 +84,8 @@ describe('Primes et avantages — périodicité « Tous les 2 semaines » (ADR 0
         expect(
             wrapper.find('[data-testid="aide-periodicite-quinzaine"]').text(),
         ).toContain('du 1er au 15, puis du 16 au dernier jour du mois');
+        expect(
+            wrapper.find('[data-testid="aide-nature-montant"]').text(),
+        ).toContain('à chaque quinzaine');
     });
 });

@@ -330,6 +330,13 @@ function exportPdf() {
     );
 }
 
+// Menu d'une ligne : PDF de la période affichée entière, quinzaine comprise (ADR 0073).
+const urlPdfPeriode = computed(
+    () =>
+        `/backoffice/comptabilite/salaires/export/pdf?mois=${props.filtre_mois}&annee=${props.filtre_annee}` +
+        (props.filtre_quinzaine ? `&quinzaine=${props.filtre_quinzaine}` : ''),
+);
+
 const paiement = usePaiementSalaire();
 
 const showAudit = ref(false);
@@ -848,7 +855,8 @@ const periodeCourante = computed(
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem as-child>
                                                 <a
-                                                    :href="`/backoffice/comptabilite/salaires/export/pdf?mois=${filtre_mois}&annee=${filtre_annee}`"
+                                                    :href="urlPdfPeriode"
+                                                    data-testid="salaire-ligne-pdf"
                                                     target="_blank"
                                                     class="flex w-full cursor-pointer items-center"
                                                 >

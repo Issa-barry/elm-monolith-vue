@@ -367,8 +367,9 @@ function ouvrir(t: Transmission) {
                     Quinzaine <span class="text-destructive">*</span>
                 </legend>
                 <p class="mb-2 text-xs text-muted-foreground">
-                    Ce mois est payé deux fois. Les primes et avantages du mois
-                    sont versés avec la 2e quinzaine.
+                    Ce mois est payé deux fois. Les primes « Tous les 2 semaines
+                    » sont versées à chaque quinzaine ; les autres primes et
+                    avantages, avec la 2e.
                 </p>
                 <div class="flex flex-col gap-2 sm:flex-row sm:gap-4">
                     <label
