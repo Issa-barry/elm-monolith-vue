@@ -44,7 +44,9 @@ Ces refus sont affichés dans le récapitulatif et **revérifiés côté serveur
 2. **Facture** annulée ; écriture `vente_facturee` contrepassée.
 3. **Stock** : réservations libérées, sorties (vente directe ou chargement) annulées par
    contre-mouvement — la marchandise n'a jamais réellement quitté le stock. (Si elle était réellement
-   partie puis revenue, c'est un **retour**, pas cette procédure.)
+   partie puis revenue, c'est un **retour**, pas cette procédure.) La quantité est rendue en entier,
+   une seule fois, sans ramener à 0 un stock négatif : −5 + 3 = −2
+   ([TRF-STOCK-005 et 006](transfert-reception-stock.md#règles)).
 4. **Commissions** non soldées annulées.
 5. **Cashback** encore en attente : transaction de gain supprimée et compteurs du client
    (`cashback_en_attente`, `total_cashback_gagne`, `cumul_achats`) remis à leur état d'avant la vente.
