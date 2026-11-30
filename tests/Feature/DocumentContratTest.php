@@ -631,6 +631,25 @@ class DocumentContratTest extends TestCase
         $this->actingAs($intrus)->get(route('contrats.pdf', [$contrat, 'preview' => 1]))->assertForbidden();
     }
 
+    public function test_voir_une_version_l_affiche_dans_le_navigateur_avec_les_memes_controles(): void
+    {
+        // Page du contrat (30/11/2026) : « Voir » seul par version, plus de bouton « Télécharger ».
+        $this->activerModele();
+        $contrat = $this->contrat($this->site);
+        $this->generer($this->utilisateur(self::GENERATION), $contrat)->assertSessionHasNoErrors();
+        $document = DocumentContrat::sole();
+        $lecteur = $this->utilisateur(['rh-contrats.read', 'rh-remunerations.read']);
+
+        $reponse = $this->actingAs($lecteur)->get(route('contrats.documents.pdf', [$contrat, $document, 'preview' => 1]));
+
+        $reponse->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline;', $reponse->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('.pdf', $reponse->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF', $reponse->getContent());
+
+        $this->actingAs($this->utilisateur(['rh-contrats.read']))->get(route('contrats.documents.pdf', [$contrat, $document, 'preview' => 1]))->assertForbidden();
+    }
+
     public function test_sans_version_le_pdf_du_contrat_est_introuvable_en_lecture_seule(): void
     {
         $this->activerModele();

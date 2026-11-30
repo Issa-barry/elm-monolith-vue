@@ -127,8 +127,15 @@ droits. Le reste du contrat ne change pas pour les autres utilisateurs.
 - **Page du contrat** (`GET /backoffice/contrats/{contrat}/document`, `contrats.document`),
   simplifiée le 29/11/2026 (affichage seulement, aucune règle ni permission modifiée) :
   - **En-tête** : nom du salarié, matricule, type, début (et fin d'un CDD), statut du contrat.
-  - **Actions** : « Voir le PDF » et « Télécharger » (dernière version ; absents sans PDF),
-    « Modifier » (accès en écriture, contrat actif).
+  - **Actions** : « Voir le PDF » (dernière version ; absent sans PDF). 30/11/2026 : plus de
+    bouton « Télécharger », ni en tête ni sur les versions. « Voir » ouvre
+    `…/pdf?preview=1` dans un **nouvel onglet** (`target="_blank"`, la page de l'application
+    reste ouverte), servi en `Content-Type: application/pdf` et `Content-Disposition: inline` :
+    le lecteur PDF du navigateur l'affiche et permet de télécharger et d'imprimer. Les routes
+    sans `?preview` (téléchargement direct) restent disponibles pour les autres écrans.
+    « Marquer comme signé » (30/11/2026 : en tête aussi, seulement quand la dernière version est
+    à signer et pour un accès en écriture ; même fenêtre et même contrôle serveur que sur la ligne
+    de la version), « Modifier » (accès en écriture, contrat actif).
   - **Bandeau d'état** affiché **seulement s'il y a quelque chose à savoir ou à faire** : orange
     « à mettre à jour » / « à produire » / « signé mais différent », rouge « à compléter » (avec
     ce qui manque et où le corriger), gris « contrat inactif ». Rien quand le PDF est à jour.
@@ -142,7 +149,7 @@ droits. Le reste du contrat ne change pas pour les autres utilisateurs.
   - **Versions du PDF** (la plus récente en premier) : numéro, statut, date de préparation et
     auteur, date de signature. Actions par version :
 
-    | Statut de la version | Voir / Télécharger | Marquer comme signé |
+    | Statut de la version | Voir (nouvel onglet) | Marquer comme signé |
     |---|---|---|
     | À signer (dernière version) | oui | oui, accès en écriture |
     | Signée | oui | non (figée) |

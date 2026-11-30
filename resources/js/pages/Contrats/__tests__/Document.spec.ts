@@ -91,16 +91,47 @@ describe('Contrat de travail — page simplifiée', () => {
         expect(w.text()).toContain('Actif');
     });
 
-    it('propose Voir le PDF, Télécharger et Modifier en tête', () => {
+    it('propose Voir le PDF et Modifier en tête, sans bouton Télécharger', () => {
         const w = monter();
 
         expect(w.find('[data-testid="voir-pdf"]').exists()).toBe(true);
         expect(
-            w.get('[data-testid="telecharger-pdf"]').attributes('href'),
-        ).toBe('/backoffice/contrats/01JCONTRAT/pdf');
-        expect(
             w.get('[data-testid="modifier-contrat"]').attributes('href'),
         ).toBe('/backoffice/contrats/01JCONTRAT/edit');
+        expect(w.text()).not.toContain('Télécharger');
+        // Aucun lien de téléchargement direct (sans ?preview) sur la page.
+        expect(w.find('a[href$="/pdf"]').exists()).toBe(false);
+    });
+
+    it('ouvre le PDF dans un nouvel onglet, affiché par le navigateur', () => {
+        const w = monter({
+            versions: [
+                version({ id: 'v2', version: 2 }),
+                version({
+                    id: 'v1',
+                    version: 1,
+                    statut: 'remplace',
+                    statut_label: 'Remplacée',
+                }),
+            ],
+        });
+        const liens = [
+            w.get('[data-testid="voir-pdf"]').element.closest('a')!,
+            ...w
+                .findAll('[data-testid="voir-version"]')
+                .map((l) => l.element as HTMLAnchorElement),
+        ];
+
+        expect(liens.map((l) => l.getAttribute('href'))).toEqual([
+            '/backoffice/contrats/01JCONTRAT/pdf?preview=1',
+            '/backoffice/contrats/01JCONTRAT/documents/v2/pdf?preview=1',
+            '/backoffice/contrats/01JCONTRAT/documents/v1/pdf?preview=1',
+        ]);
+        for (const lien of liens) {
+            expect(lien.getAttribute('target')).toBe('_blank');
+            expect(lien.getAttribute('rel')).toBe('noopener noreferrer');
+            expect(lien.hasAttribute('download')).toBe(false);
+        }
     });
 
     it('masque Modifier et Marquer comme signé en lecture seule', () => {
@@ -205,5 +236,43 @@ describe('Contrat de travail — page simplifiée', () => {
 
         expect(w.find('[data-testid="marquer-signe"]').exists()).toBe(false);
         expect(w.text()).toContain('signée le 30/11/2026');
+    });
+});
+
+describe('Contrat de travail — Marquer comme signé en tête', () => {
+    const entete = (w: ReturnType<typeof monter>) =>
+        w.find('[data-testid="marquer-signe-entete"]');
+
+    it('est proposé quand la dernière version attend sa signature', async () => {
+        const w = monter();
+
+        expect(entete(w).exists()).toBe(true);
+        // L'action reste aussi sur la ligne de la version.
+        expect(
+            w
+                .get('[data-testid="version-1"]')
+                .find('[data-testid="marquer-signe"]')
+                .exists(),
+        ).toBe(true);
+
+        await entete(w).trigger('click');
+        expect(w.findComponent({ name: 'Dialog' }).attributes('visible')).toBe(
+            'true',
+        );
+    });
+
+    it('n’est pas proposé en lecture seule', () => {
+        expect(entete(monter({ peut_generer: false })).exists()).toBe(false);
+    });
+
+    it('n’est plus proposé une fois la version signée', () => {
+        const w = monter({
+            versions: [version({ statut: 'signe', statut_label: 'Signé' })],
+        });
+        expect(entete(w).exists()).toBe(false);
+    });
+
+    it('n’est pas proposé sans PDF', () => {
+        expect(entete(monter({ versions: [] })).exists()).toBe(false);
     });
 });

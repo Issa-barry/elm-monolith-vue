@@ -11,7 +11,6 @@ import {
     AlertTriangle,
     ArrowLeft,
     CheckCircle2,
-    Download,
     Eye,
     FileSignature,
     Info,
@@ -142,6 +141,11 @@ function peutSigner(v: Version): boolean {
         v.id === derniere.value?.id
     );
 }
+
+// La dernière version attend sa signature : l'action est aussi proposée en tête de page.
+const signatureEnAttente = computed(
+    () => derniere.value !== null && peutSigner(derniere.value),
+);
 const erreurs = computed(
     () => (page.props.errors ?? {}) as Record<string, string>,
 );
@@ -264,19 +268,28 @@ function enregistrerSignature() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                             >
-                                <Button size="sm" data-testid="voir-pdf">
+                                <Button
+                                    size="sm"
+                                    :variant="
+                                        signatureEnAttente
+                                            ? 'outline'
+                                            : 'default'
+                                    "
+                                    data-testid="voir-pdf"
+                                >
                                     <Eye class="mr-1.5 h-4 w-4" /> Voir le PDF
                                 </Button>
                             </a>
-                            <a
-                                :href="`/backoffice/contrats/${contrat.id}/pdf`"
-                                data-testid="telecharger-pdf"
+                            <!-- Même action que sur la ligne de la version : une seule logique de signature -->
+                            <Button
+                                v-if="signatureEnAttente"
+                                size="sm"
+                                data-testid="marquer-signe-entete"
+                                @click="ouvrirSignature(derniere!)"
                             >
-                                <Button variant="outline" size="sm">
-                                    <Download class="mr-1.5 h-4 w-4" />
-                                    Télécharger
-                                </Button>
-                            </a>
+                                <FileSignature class="mr-1.5 h-4 w-4" />
+                                Marquer comme signé
+                            </Button>
                         </template>
                         <Link
                             v-if="peut_generer && contrat.est_actif"
@@ -418,17 +431,10 @@ function enregistrerSignature() {
                                 :href="`/backoffice/contrats/${contrat.id}/documents/${v.id}/pdf?preview=1`"
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                data-testid="voir-version"
                             >
                                 <Button variant="outline" size="sm">
                                     <Eye class="mr-1.5 h-4 w-4" /> Voir
-                                </Button>
-                            </a>
-                            <a
-                                :href="`/backoffice/contrats/${contrat.id}/documents/${v.id}/pdf`"
-                            >
-                                <Button variant="outline" size="sm">
-                                    <Download class="mr-1.5 h-4 w-4" />
-                                    Télécharger
                                 </Button>
                             </a>
                             <Button
