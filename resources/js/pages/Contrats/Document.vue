@@ -67,8 +67,16 @@ const props = defineProps<{
     etat: { code: CodeEtat; message: string };
     versions: Version[];
     peut_generer: boolean;
-    variables: { cle: string; libelle: string; valeur: string | null }[];
-    avantages: string[];
+    // Synthèse des conditions (29/11/2026) : le détail repris (employeur, PDG…) est dans le PDF.
+    conditions: {
+        fonction: string | null;
+        lieu_travail: string | null;
+        salaire_base: string | null;
+        periode_essai: string | null;
+        horaires: string | null;
+        motif_cdd: string | null;
+        nombre_avantages: number;
+    };
 }>();
 
 useFlashToast();
@@ -84,11 +92,61 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 const derniere = computed(() => props.versions[0] ?? null);
+
+const syntheseConditions = computed(() => {
+    const c = props.conditions;
+    const n = c.nombre_avantages;
+    return [
+        { cle: 'fonction', libelle: 'Fonction', valeur: c.fonction },
+        {
+            cle: 'lieu_travail',
+            libelle: 'Lieu de travail',
+            valeur: c.lieu_travail,
+        },
+        {
+            cle: 'salaire_base',
+            libelle: 'Salaire de base mensuel',
+            valeur: c.salaire_base,
+        },
+        {
+            cle: 'periode_essai',
+            libelle: 'Période d’essai',
+            valeur: c.periode_essai,
+        },
+        { cle: 'horaires', libelle: 'Temps de travail', valeur: c.horaires },
+        {
+            cle: 'avantages',
+            libelle: 'Primes et avantages',
+            valeur:
+                n === 0
+                    ? 'Aucun'
+                    : `${n} prime${n > 1 ? 's' : ''} ou avantage${n > 1 ? 's' : ''}`,
+        },
+        ...(props.contrat.type_contrat === 'cdd'
+            ? [
+                  {
+                      cle: 'motif_cdd',
+                      libelle: 'Motif du CDD',
+                      valeur: c.motif_cdd,
+                  },
+              ]
+            : []),
+    ];
+});
+
+// « Marquer comme signé » : seulement la dernière version, encore à signer, par un gestionnaire.
+function peutSigner(v: Version): boolean {
+    return (
+        props.peut_generer &&
+        v.statut === 'a_signer' &&
+        v.id === derniere.value?.id
+    );
+}
 const erreurs = computed(
     () => (page.props.errors ?? {}) as Record<string, string>,
 );
 
-// Couleur du bandeau : vert = PDF à jour, orange = action utile mais rien de bloqué, rouge = PDF
+// Bandeau masqué quand le PDF est à jour (rien à signaler). Couleur : vert = PDF à jour, orange = action utile mais rien de bloqué, rouge = PDF
 // impossible tant qu'une information manque, gris = contrat terminé.
 const bandeau = computed(() => {
     switch (props.etat.code) {
@@ -158,7 +216,7 @@ function enregistrerSignature() {
     <Head><title>Contrat de travail</title></Head>
     <AppLayout :breadcrumbs="breadcrumbs" :hide-mobile-header="true">
         <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
-            <div class="space-y-2">
+            <header class="space-y-3">
                 <Link
                     href="/backoffice/contrats"
                     class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -166,9 +224,39 @@ function enregistrerSignature() {
                     <ArrowLeft class="h-4 w-4" /> Contrats
                 </Link>
                 <div class="flex flex-wrap items-start justify-between gap-3">
-                    <h1 class="text-2xl font-semibold tracking-tight">
-                        Contrat de travail
-                    </h1>
+                    <div class="min-w-0 space-y-1">
+                        <h1
+                            class="text-2xl font-semibold tracking-tight"
+                            data-testid="contrat-employe"
+                        >
+                            {{
+                                contrat.employe_nom_complet ??
+                                'Contrat de travail'
+                            }}
+                        </h1>
+                        <p
+                            class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+                        >
+                            <template v-if="contrat.employe_matricule">
+                                <span class="font-mono">{{
+                                    contrat.employe_matricule
+                                }}</span>
+                                <span aria-hidden="true">·</span>
+                            </template>
+                            <span data-testid="contrat-periode"
+                                >{{ contrat.type_contrat_label }} du
+                                {{ contrat.date_debut
+                                }}<template v-if="contrat.date_fin">
+                                    au {{ contrat.date_fin }}</template
+                                ></span
+                            >
+                            <span aria-hidden="true">·</span>
+                            <StatusDot
+                                :status="contrat.statut_contrat"
+                                :label="contrat.statut_contrat_label"
+                            />
+                        </p>
+                    </div>
                     <div class="flex flex-wrap gap-2">
                         <template v-if="derniere">
                             <a
@@ -180,7 +268,10 @@ function enregistrerSignature() {
                                     <Eye class="mr-1.5 h-4 w-4" /> Voir le PDF
                                 </Button>
                             </a>
-                            <a :href="`/backoffice/contrats/${contrat.id}/pdf`">
+                            <a
+                                :href="`/backoffice/contrats/${contrat.id}/pdf`"
+                                data-testid="telecharger-pdf"
+                            >
                                 <Button variant="outline" size="sm">
                                     <Download class="mr-1.5 h-4 w-4" />
                                     Télécharger
@@ -190,35 +281,19 @@ function enregistrerSignature() {
                         <Link
                             v-if="peut_generer && contrat.est_actif"
                             :href="`/backoffice/contrats/${contrat.id}/edit`"
+                            data-testid="modifier-contrat"
                         >
                             <Button variant="outline" size="sm">
-                                <Pencil class="mr-1.5 h-4 w-4" /> Modifier le
-                                contrat
+                                <Pencil class="mr-1.5 h-4 w-4" /> Modifier
                             </Button>
                         </Link>
                     </div>
                 </div>
-                <p class="text-sm text-muted-foreground">
-                    {{ contrat.employe_nom_complet }}
-                    <span class="font-mono">{{
-                        contrat.employe_matricule
-                    }}</span>
-                    · {{ contrat.type_contrat_label }} du
-                    {{ contrat.date_debut }}
-                    <template v-if="contrat.date_fin">
-                        au {{ contrat.date_fin }}</template
-                    >
-                    ·
-                    <StatusDot
-                        class="inline-flex"
-                        :status="contrat.statut_contrat"
-                        :label="contrat.statut_contrat_label"
-                    />
-                </p>
-            </div>
+            </header>
 
-            <!-- État du PDF -->
+            <!-- État du PDF : seulement s'il y a quelque chose à savoir ou à faire -->
             <section
+                v-if="etat.code !== 'a_jour'"
                 class="flex flex-wrap items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm"
                 :class="bandeau.classe"
                 data-testid="etat-pdf"
@@ -262,58 +337,38 @@ function enregistrerSignature() {
                 </p>
             </template>
 
-            <!-- Informations reprises automatiquement -->
-            <section
-                v-if="variables.length"
-                class="space-y-3 rounded-xl border bg-card p-5"
-            >
-                <div>
-                    <h2 class="font-medium">
-                        Informations reprises dans le contrat
-                    </h2>
-                    <p class="text-sm text-muted-foreground">
-                        Reprises automatiquement de l’organisation, de la fiche
-                        du salarié, du contrat et du PDG. Pour corriger une
-                        information, modifiez-la à sa source : le PDF suit.
-                    </p>
-                </div>
-                <dl class="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
-                    <div
-                        v-for="v in variables"
-                        :key="v.cle"
-                        class="flex justify-between gap-3 border-b py-1"
-                    >
-                        <dt class="text-muted-foreground">{{ v.libelle }}</dt>
+            <!-- Conditions du contrat : synthèse -->
+            <section class="rounded-xl border bg-card px-5 py-4">
+                <h2 class="mb-3 text-sm font-medium">Conditions du contrat</h2>
+                <dl
+                    class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3"
+                    data-testid="conditions-contrat"
+                >
+                    <div v-for="c in syntheseConditions" :key="c.cle">
+                        <dt class="text-xs text-muted-foreground">
+                            {{ c.libelle }}
+                        </dt>
                         <dd
-                            class="text-right"
-                            :class="
-                                v.valeur ? '' : 'font-medium text-destructive'
-                            "
+                            class="font-medium break-words"
+                            :class="{
+                                'font-normal text-muted-foreground': !c.valeur,
+                            }"
+                            :data-testid="`condition-${c.cle}`"
                         >
-                            {{ v.valeur ?? 'Non renseigné' }}
+                            {{ c.valeur ?? 'Non renseigné' }}
                         </dd>
                     </div>
                 </dl>
-                <div class="text-sm">
-                    <p class="text-muted-foreground">Primes et avantages</p>
-                    <p v-if="!avantages.length">
-                        Aucune prime ni aucun avantage.
-                    </p>
-                    <ul v-else class="list-inside list-disc">
-                        <li v-for="a in avantages" :key="a">{{ a }}</li>
-                    </ul>
-                </div>
-                <p class="text-xs text-muted-foreground">
-                    Le lieu de signature est laissé en blanc dans le PDF (« Fait
-                    à …… ») : il s’écrit à la main au moment de la signature.
-                </p>
             </section>
 
             <!-- Historique -->
             <section class="rounded-xl border bg-card">
                 <div class="border-b px-5 py-3">
-                    <h2 class="font-medium">Versions du PDF</h2>
-                    <p class="text-xs text-muted-foreground">
+                    <h2 class="text-sm font-medium">Versions du PDF</h2>
+                    <p
+                        v-if="derniere && peutSigner(derniere)"
+                        class="text-xs text-muted-foreground"
+                    >
                         Préparer le PDF ne vaut pas signature : une fois le
                         papier signé par les deux parties, cliquez sur « Marquer
                         comme signé ».
@@ -347,10 +402,6 @@ function enregistrerSignature() {
                                 <template v-if="v.genere_par">
                                     par {{ v.genere_par }}</template
                                 >
-                                <template v-if="v.modele_revision">
-                                    · modèle révision
-                                    {{ v.modele_revision }}</template
-                                >
                                 <template v-if="v.signe_le">
                                     · signée le {{ v.signe_le }}
                                     <template v-if="v.signature_enregistree_par"
@@ -381,11 +432,7 @@ function enregistrerSignature() {
                                 </Button>
                             </a>
                             <Button
-                                v-if="
-                                    peut_generer &&
-                                    v.statut === 'a_signer' &&
-                                    v.id === derniere?.id
-                                "
+                                v-if="peutSigner(v)"
                                 size="sm"
                                 data-testid="marquer-signe"
                                 @click="ouvrirSignature(v)"
@@ -417,6 +464,10 @@ function enregistrerSignature() {
                     par les deux parties. Cette version sera conservée telle
                     quelle : si le contrat change ensuite, une nouvelle version
                     à faire signer sera préparée.
+                </p>
+                <p class="text-xs text-muted-foreground">
+                    Le lieu de signature est laissé en blanc dans le PDF (« Fait
+                    à …… ») : il s’écrit à la main au moment de la signature.
                 </p>
                 <div>
                     <Label for="signe-le" class="mb-1.5 block text-xs"

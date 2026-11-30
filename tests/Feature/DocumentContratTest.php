@@ -489,7 +489,7 @@ class DocumentContratTest extends TestCase
 
     // ── Page du contrat et liste ─────────────────────────────────────────────
 
-    public function test_la_page_montre_l_etat_et_les_informations_reprises(): void
+    public function test_la_page_montre_l_etat_et_la_synthese_des_conditions(): void
     {
         $this->activerModele();
         $contrat = $this->contrat($this->site);
@@ -501,10 +501,12 @@ class DocumentContratTest extends TestCase
                 // Ouvrir la page a produit le PDF manquant.
                 ->where('etat.code', 'a_jour')
                 ->has('versions', 1)
-                ->where('avantages.0', fn (string $t) => str_contains($t, '50 000 GNF par mois'))
-                ->where('variables', fn ($variables) => collect($variables)->contains(fn ($v) => $v['cle'] === 'employeur.representant_nom' && $v['valeur'] === 'Mamadou BAH')
-                    && collect($variables)->contains(fn ($v) => $v['cle'] === 'contrat.periode_essai' && $v['valeur'] === '3 mois')
-                    && collect($variables)->doesntContain(fn ($v) => $v['cle'] === 'document.lieu_signature'))
+                // Synthèse seulement (29/11/2026) : le détail repris (employeur, PDG…) est dans le PDF.
+                ->where('conditions.periode_essai', '3 mois')
+                ->where('conditions.nombre_avantages', 1)
+                ->has('conditions', 7)
+                ->missing('variables')
+                ->missing('avantages')
                 ->missing('champs')
                 ->missing('champs_utilises'));
     }

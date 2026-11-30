@@ -124,14 +124,36 @@ droits. Le reste du contrat ne change pas pour les autres utilisateurs.
 
 ## 4. Écrans
 
-- **Page du contrat** (`GET /backoffice/contrats/{contrat}/document`, `contrats.document`) :
-  « Voir le PDF », « Télécharger », « Modifier le contrat » ; bandeau d'état (vert « à jour »,
-  orange « à mettre à jour » / « signé mais différent », rouge « à compléter » avec la raison) ;
-  informations reprises (lecture seule) ; versions (voir, télécharger, marquer signé).
-  « Mettre à jour le PDF » (`POST /backoffice/contrats/{contrat}/documents`) n'apparaît que s'il
-  y a quelque chose à faire.
-- **Liste des contrats** : colonne « Contrat de travail » (V2 · À signer, « PDF à préparer » pour
-  un contrat actif sans PDF, ex. contrat importé). Menu ⋮ : **Voir** (01/11/2026 : seule action
+- **Page du contrat** (`GET /backoffice/contrats/{contrat}/document`, `contrats.document`),
+  simplifiée le 29/11/2026 (affichage seulement, aucune règle ni permission modifiée) :
+  - **En-tête** : nom du salarié, matricule, type, début (et fin d'un CDD), statut du contrat.
+  - **Actions** : « Voir le PDF » et « Télécharger » (dernière version ; absents sans PDF),
+    « Modifier » (accès en écriture, contrat actif).
+  - **Bandeau d'état** affiché **seulement s'il y a quelque chose à savoir ou à faire** : orange
+    « à mettre à jour » / « à produire » / « signé mais différent », rouge « à compléter » (avec
+    ce qui manque et où le corriger), gris « contrat inactif ». Rien quand le PDF est à jour.
+    « Mettre à jour le PDF » / « Préparer une nouvelle version »
+    (`POST /backoffice/contrats/{contrat}/documents`) n'y apparaît que s'il y a quelque chose à
+    faire et pour un accès en écriture.
+  - **Conditions du contrat** (synthèse) : fonction, lieu de travail, salaire de base mensuel,
+    période d'essai, temps de travail, nombre de primes et avantages, motif (CDD). Une valeur
+    absente s'affiche « Non renseigné ». Le détail des informations reprises (employeur, PDG,
+    état civil…) n'est plus listé : il se lit dans le PDF et se corrige à sa source.
+  - **Versions du PDF** (la plus récente en premier) : numéro, statut, date de préparation et
+    auteur, date de signature. Actions par version :
+
+    | Statut de la version | Voir / Télécharger | Marquer comme signé |
+    |---|---|---|
+    | À signer (dernière version) | oui | oui, accès en écriture |
+    | Signée | oui | non (figée) |
+    | Remplacée | oui | non |
+
+    La note « le lieu de signature est laissé en blanc » est donnée dans la fenêtre « Marquer
+    comme signé ».
+- **Liste des contrats** : en-tête au standard `ListPageActions` + `DataFilters trigger-only`
+  (29/11/2026 ; tiroir Filtres : Agence → Statut → Type). Colonne « Contrat de travail » (V2 · À
+  signer, « PDF à préparer » pour un contrat actif sans PDF, ex. contrat importé) : **un clic
+  ouvre la page du contrat** (mêmes conditions que le menu ⋮ ; texte simple sinon). Menu ⋮ : **Voir** (01/11/2026 : seule action
   de consultation, plus de « Télécharger le PDF » ; ouvre
   `GET /backoffice/contrats/{contrat}/pdf?preview=1` dans un nouvel onglet, servi en
   `Content-Disposition: inline` pour le lecteur PDF du navigateur, qui permet zoom, impression et
