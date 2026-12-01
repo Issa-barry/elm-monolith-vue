@@ -133,7 +133,7 @@ final class DepensePerimetre
     {
         $ids = $this->siteScope->accessibleSiteIds($user)->map(fn ($id) => (string) $id)->all();
 
-        if ($user->can('depenses.update')) {
+        if ($user->can('depenses.valider') || $user->can('depenses.rejeter')) {
             $droit = $this->droits->droitValidationPour($user, $user->organization_id);
             if ($droit?->isToutesAgences()) {
                 $ids = Site::where('organization_id', $user->organization_id)->pluck('id')->map(fn ($id) => (string) $id)->all();

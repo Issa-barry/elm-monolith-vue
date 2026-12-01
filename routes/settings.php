@@ -15,6 +15,8 @@ use App\Http\Controllers\Settings\Logistique\UpdateLogistiqueParametrageControll
 use App\Http\Controllers\Settings\Logistique\UpdateSiteLogistiqueParametrageController;
 use App\Http\Controllers\Settings\ModuleController;
 use App\Http\Controllers\Settings\OrganisationController;
+use App\Http\Controllers\Settings\Paie\EditRythmePaieController;
+use App\Http\Controllers\Settings\Paie\UpdateRythmePaieController;
 use App\Http\Controllers\Settings\Parametres\DownloadTemplateParametreController;
 use App\Http\Controllers\Settings\Parametres\EditParametreController;
 use App\Http\Controllers\Settings\Parametres\UpdateParametreController;
@@ -68,6 +70,10 @@ Route::middleware('auth')->group(function () {
     // Activation des tableaux de bord « Stat- » par organisation (ADR 0071) — parametres.update.
     Route::get('settings/tableaux-de-bord', EditTableauxDeBordController::class)->name('settings.tableaux-de-bord.edit');
     Route::patch('settings/tableaux-de-bord', UpdateTableauDeBordController::class)->name('settings.tableaux-de-bord.update');
+
+    // Rythme de paie de l'organisation : mensuel ou deux fois par mois (ADR 0073) — parametres.update.
+    Route::get('settings/paie', EditRythmePaieController::class)->name('settings.paie.edit');
+    Route::put('settings/paie', UpdateRythmePaieController::class)->name('settings.paie.update');
 
     Route::get('settings/theme', [ThemeController::class, 'edit'])->name('theme.edit');
     Route::put('settings/theme', [ThemeController::class, 'update'])->name('theme.update');

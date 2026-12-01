@@ -3,6 +3,7 @@ import AuditDrawer from '@/components/AuditDrawer.vue';
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import PaymentCard from '@/components/payment/PaymentCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
@@ -101,6 +102,8 @@ const props = defineProps<{
         id: string;
         mois: number;
         annee: number;
+        /** 0 = mois entier, 1 ou 2 au rythme « deux fois par mois » (ADR 0073). */
+        quinzaine?: number;
         label: string;
         statut: string | null;
         statut_label: string | null;
@@ -125,9 +128,18 @@ const props = defineProps<{
     };
     can_reprendre: boolean;
     can_valider_periode: boolean;
-    periodes_disponibles: { mois: number; annee: number; label: string }[];
+    periodes_disponibles: {
+        mois: number;
+        annee: number;
+        quinzaine?: number;
+        label: string;
+    }[];
     filtre_mois: number;
     filtre_annee: number;
+    /** Quinzaine affichée (0 = mois entier). */
+    filtre_quinzaine?: number;
+    /** Quinzaines du mois s'il est payé deux fois ; vide pour un mois payé une fois. */
+    quinzaines?: { value: string; label: string }[];
     filtre_statut: string;
     filtre_site_ids: string[];
     search: string;
@@ -165,7 +177,20 @@ const ANNEES = Array.from({ length: 5 }, (_, i) => {
     return { value: y, label: String(y) };
 });
 
+// Ordre du tiroir (standard A2) : Agence (DataFilters) → Statut → période de paie (mois, année,
+// quinzaine si le mois est payé deux fois, ADR 0073).
 const filterFields = computed((): FilterField[] => [
+    {
+        key: 'statut',
+        label: 'Statut',
+        type: 'select' as const,
+        options: [
+            { value: 'en_attente', label: 'En attente' },
+            { value: 'calcule', label: 'Calculé' },
+            { value: 'partiellement_paye', label: 'Part. payé' },
+            { value: 'paye', label: 'Payé' },
+        ],
+    },
     {
         key: 'mois',
         label: 'Mois',
@@ -184,22 +209,22 @@ const filterFields = computed((): FilterField[] => [
             label: a.label,
         })),
     },
-    {
-        key: 'statut',
-        label: 'Statut',
-        type: 'select' as const,
-        options: [
-            { value: 'en_attente', label: 'En attente' },
-            { value: 'calcule', label: 'Calculé' },
-            { value: 'partiellement_paye', label: 'Part. payé' },
-            { value: 'paye', label: 'Payé' },
-        ],
-    },
+    ...((props.quinzaines ?? []).length > 0
+        ? [
+              {
+                  key: 'quinzaine',
+                  label: 'Quinzaine',
+                  type: 'select' as const,
+                  options: props.quinzaines ?? [],
+              },
+          ]
+        : []),
 ]);
 
 const currentFilters = computed(() => ({
     mois: String(props.filtre_mois),
     annee: String(props.filtre_annee),
+    quinzaine: props.filtre_quinzaine ? String(props.filtre_quinzaine) : '',
     statut: props.filtre_statut ?? '',
     site_ids: props.filtre_site_ids ?? [],
 }));
@@ -209,6 +234,8 @@ function buildParams() {
     const p = new URLSearchParams();
     p.set('mois', String(props.filtre_mois));
     p.set('annee', String(props.filtre_annee));
+    if (props.filtre_quinzaine)
+        p.set('quinzaine', String(props.filtre_quinzaine));
     if (props.filtre_statut) p.set('statut', props.filtre_statut);
     (props.filtre_site_ids ?? []).forEach((id) => p.append('site_ids[]', id));
     return p;
@@ -353,8 +380,11 @@ const kpiDeductions = computed(() =>
     props.lignes.reduce((s, l) => s + (l.deductions ?? 0), 0),
 );
 
+// Libellé de la période affichée : le mois, ou le mois et sa quinzaine (ADR 0073).
 const periodeCourante = computed(
-    () => `${MOIS_LABELS[props.filtre_mois]} ${props.filtre_annee}`,
+    () =>
+        props.periode?.label ??
+        `${MOIS_LABELS[props.filtre_mois]} ${props.filtre_annee}`,
 );
 </script>
 
@@ -408,24 +438,38 @@ const periodeCourante = computed(
                         <CircleCheck class="mr-1.5 h-4 w-4" />
                         Valider la période
                     </Button>
-                    <button
-                        type="button"
-                        class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50 disabled:opacity-40"
-                        :disabled="!periode"
-                        @click="exportExcel"
-                    >
-                        <Download class="h-4 w-4" />
-                        Excel
-                    </button>
-                    <button
-                        type="button"
-                        class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50 disabled:opacity-40"
-                        :disabled="!periode"
-                        @click="exportPdf"
-                    >
-                        <FileText class="h-4 w-4" />
-                        PDF
-                    </button>
+                    <ListPageActions>
+                        <template #export>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50 disabled:opacity-40"
+                                :disabled="!periode"
+                                @click="exportExcel"
+                            >
+                                <Download class="h-4 w-4" />
+                                Excel
+                            </button>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50 disabled:opacity-40"
+                                :disabled="!periode"
+                                @click="exportPdf"
+                            >
+                                <FileText class="h-4 w-4" />
+                                PDF
+                            </button>
+                        </template>
+                        <template #filters>
+                            <DataFilters
+                                trigger-only
+                                url="/backoffice/comptabilite/salaires"
+                                :values="currentFilters"
+                                :fields="filterFields"
+                                :sites="sites"
+                                :result-count="lignes.length"
+                            />
+                        </template>
+                    </ListPageActions>
                 </div>
             </div>
 
@@ -434,7 +478,9 @@ const periodeCourante = computed(
                 class="flex flex-wrap items-center gap-2 text-sm"
                 data-testid="salaire-etape-paie"
             >
-                <span class="text-muted-foreground">Paie RH du mois :</span>
+                <span class="text-muted-foreground"
+                    >Paie RH de la période :</span
+                >
                 <StatusDot
                     :status="reprise.etape.code"
                     :label="reprise.etape.label"
@@ -587,15 +633,6 @@ const periodeCourante = computed(
                 </div>
             </div>
 
-            <!-- Filtres -->
-            <DataFilters
-                url="/backoffice/comptabilite/salaires"
-                :values="currentFilters"
-                :fields="filterFields"
-                :sites="sites"
-                :result-count="lignes.length"
-            />
-
             <!-- Tableau -->
             <div class="overflow-hidden rounded-xl border bg-card shadow-sm">
                 <!-- Aucun résultat -->
@@ -606,7 +643,7 @@ const periodeCourante = computed(
                     <Users class="h-12 w-12 opacity-30" />
                     <p v-if="!reprise.reprise" class="text-sm">
                         Aucune paie préparée : reprenez d'abord la transmission
-                        RH du mois.
+                        RH de la période.
                     </p>
                     <p v-else class="text-sm">
                         Aucune fiche de paie pour ce filtre.

@@ -25,7 +25,7 @@ use App\Support\Rh\PerimetreEmploye;
  * - `secondaire` : numéro secondaire d'une autre fiche (CONTACT-063) → aucune création, la fiche est
  *   désignée si le lecteur peut la voir.
  *
- * Simple aide à la saisie : le contrôle qui fait foi reste celui de EmployeController::store()
+ * Simple aide à la saisie : le contrôle qui fait foi reste celui de StoreEmployeController
  * (même clé, sous verrou), car un dossier peut être créé entre la recherche et l'enregistrement.
  */
 class RechercheEmployeParTelephone
@@ -124,7 +124,7 @@ class RechercheEmployeParTelephone
 
     /**
      * Dossiers de l'organisation de l'acteur seulement. Les dossiers supprimés (archivés) ne sont
-     * que comptés : ils n'empêchent pas une réembauche (règle de EmployeController::store()).
+     * que comptés : ils n'empêchent pas une réembauche (règle de StoreEmployeController).
      *
      * @param  array{telephone: string, pays: string, code_pays: string, indicatif: string}  $numero
      * @return array<string, mixed>
@@ -187,6 +187,7 @@ class RechercheEmployeParTelephone
                 'nom' => $personne->nom,
                 'nom_complet' => $personne->nom_complet,
                 'email' => $personne->email,
+                'site_id' => $this->siteActuel($personne->user, $acteur->organization_id),
                 'roles' => array_values(array_filter([
                     $personne->livreur ? 'livreur' : null,
                     $personne->proprietaire ? 'propriétaire de véhicule' : null,
@@ -196,5 +197,20 @@ class RechercheEmployeParTelephone
                 ])),
             ],
         ];
+    }
+
+    /**
+     * Site actuel du compte de la personne, proposé par défaut dans « Nouvel employé » : son site par
+     * défaut (`user_sites.is_default`), sinon sa première agence de rattachement — même règle que
+     * AccountValidationService::resoudreSite(). Jamais le site de l'acteur ; null sans compte ou
+     * sans agence. Simple préremplissage : le choix reste libre et revalidé à l'enregistrement.
+     */
+    private function siteActuel(?User $user, string $organizationId): ?string
+    {
+        return $user?->sites()
+            ->where('sites.organization_id', $organizationId)
+            ->orderByDesc('user_sites.is_default')
+            ->orderBy('sites.nom')
+            ->value('sites.id');
     }
 }

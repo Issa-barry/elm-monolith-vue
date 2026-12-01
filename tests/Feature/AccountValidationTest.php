@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employe;
+use App\Models\FonctionRh;
 use App\Models\Organization;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -82,6 +85,31 @@ class AccountValidationTest extends TestCase
         $target->refresh();
         $this->assertTrue($target->is_active);
         $this->assertSame(User::STATUS_ACTIVE, $target->status);
+    }
+
+    public function test_le_statut_sorti_n_est_ni_propose_ni_accepte_a_la_validation(): void
+    {
+        // Le départ ne s'enregistre que par « Enregistrer le départ » (docs/rh-depart-salarie.md).
+        $org = Organization::factory()->create();
+        $admin = $this->superAdmin($org);
+        $target = $this->pendingUser($org);
+        $fonction = FonctionRh::create(['organization_id' => $org->id, 'libelle' => 'Gérant', 'code' => 'GERANT']);
+
+        $this->actingAs($admin)
+            ->from(route('users.index'))
+            ->patch(route('users.validate', $target), [
+                'is_staff_avec_fiche_employe' => true,
+                'fonction_rh_id' => $fonction->id,
+                'type_employe' => 'interne',
+                'statut' => 'sorti',
+            ])
+            ->assertSessionHasErrors('statut');
+
+        $this->assertSame(User::STATUS_PENDING_VALIDATION, $target->fresh()->status);
+        $this->assertSame(0, Employe::where('personne_id', $target->personne_id)->count());
+
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('statut_employe_options', fn ($options) => ! collect($options)->contains('value', 'sorti')));
     }
 
     public function test_validate_redirects_back_to_originating_page(): void

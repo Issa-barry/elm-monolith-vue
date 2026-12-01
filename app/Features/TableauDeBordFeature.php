@@ -25,6 +25,8 @@ class TableauDeBordFeature
 
     public const STOCK = 'tableau_de_bord.stock';
 
+    public const ECARTS = 'tableau_de_bord.ecarts';
+
     public const RH = 'tableau_de_bord.rh';
 
     public const VEHICULES = 'tableau_de_bord.vehicules';
@@ -35,6 +37,7 @@ class TableauDeBordFeature
         self::COMMISSIONS,
         self::DEPENSES,
         self::STOCK,
+        self::ECARTS,
         self::RH,
         self::VEHICULES,
     ];
@@ -43,6 +46,7 @@ class TableauDeBordFeature
     public const ACTIFS_PAR_DEFAUT = [
         self::VENTES,
         self::STOCK,
+        self::ECARTS,
     ];
 
     private const PREFIXE = 'tableau_de_bord.';
@@ -66,6 +70,7 @@ class TableauDeBordFeature
             self::COMMISSIONS => 'Stat-Commissions',
             self::DEPENSES => 'Stat-Dépenses',
             self::STOCK => 'Stat-Stock',
+            self::ECARTS => 'Stat-Écarts',
             self::RH => 'Stat-RH',
             self::VEHICULES => 'Stat-Véhicules',
         ];
@@ -79,6 +84,7 @@ class TableauDeBordFeature
             self::COMMISSIONS => 'Vue consolidée des commissions déjà générées, par période et par agence.',
             self::DEPENSES => 'Vue consolidée des dépenses, par période et par agence.',
             self::STOCK => 'État du stock et mouvements, par produit et par agence.',
+            self::ECARTS => 'Écarts entre chargé et reçu des transferts, anomalies du journal de stock et intervenants.',
             self::RH => 'Salariés, contrats et absences.',
             self::VEHICULES => 'Disponibilité du parc, rotations et dépenses des véhicules.',
         ];

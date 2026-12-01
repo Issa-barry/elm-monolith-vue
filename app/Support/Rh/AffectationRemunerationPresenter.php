@@ -62,7 +62,7 @@ class AffectationRemunerationPresenter
     public function optionsFiche(Employe $employe): array
     {
         $orgId = $employe->organization_id;
-        $premierJour = app(CalendrierPaieService::class)->premierJourModifiable($orgId);
+        $premierJour = app(CalendrierPaieService::class)->premierJourModifiableMensuel($orgId);
         $occupations = app(AffectationRemunerationService::class)->primesOccupeesParEmploye($orgId, [$employe->id]);
 
         return [

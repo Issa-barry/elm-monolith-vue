@@ -24,4 +24,5 @@ export interface DepenseRow {
     user: { id: string; name: string };
     validateur: { id: string; name: string } | null;
     can_valider: boolean;
+    can_rejeter: boolean;
 }

@@ -4,6 +4,7 @@ import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
 import HeadingSmall from '@/components/HeadingSmall.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import MontantInput from '@/components/MontantInput.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
@@ -41,7 +42,7 @@ import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface Option {
     value: string;
@@ -92,6 +93,8 @@ const props = defineProps<{
     natures_montant: Option[];
     statuts: Option[];
     premier_jour_modifiable: string | null;
+    premier_jour_modifiable_quinzaine: string | null;
+    paie_par_quinzaine: boolean;
 }>();
 
 useFlashToast();
@@ -251,6 +254,25 @@ const form = useForm({
 const enPourcentage = computed(
     () => form.mode_calcul === 'pourcentage_salaire_base',
 );
+
+// « Tous les 2 semaines » (ADR 0073) : proposée seulement à la paie par quinzaine (le serveur
+// refuse sinon), toujours un montant fixé à l'attribution. Un type qui l'a déjà la garde.
+const PERIODICITE_QUINZAINE = 'quinzaine';
+const periodicitesProposees = computed(() =>
+    props.periodicites.filter(
+        (p) =>
+            p.value !== PERIODICITE_QUINZAINE ||
+            props.paie_par_quinzaine ||
+            editingType.value?.periodicite === PERIODICITE_QUINZAINE,
+    ),
+);
+const parQuinzaine = computed(() => form.periodicite === PERIODICITE_QUINZAINE);
+watch(parQuinzaine, (oui) => {
+    if (oui) {
+        form.mode_calcul = 'montant_fixe';
+        form.nature_montant = 'fixe';
+    }
+});
 
 // « Enregistrer et valider » : création, ou proposition encore à valider.
 const peutEnregistrerEtValider = computed(
@@ -444,34 +466,43 @@ function ouvrirHistorique(t: TypeRemuneration) {
 
         <SettingsLayout wide>
             <div class="space-y-6">
-                <div class="flex flex-wrap items-start justify-between gap-4">
+                <div
+                    class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+                >
                     <HeadingSmall
+                        class="min-w-0 sm:flex-1"
                         title="Primes et avantages"
                         description="Les primes de votre organisation : transport, logement, rendement, ancienneté, exceptionnelle… Une prime doit être validée avant de pouvoir être attribuée à un salarié."
                     />
-                    <div class="flex items-center gap-2">
-                        <DataFilters
-                            trigger-only
-                            :fields="filterFields"
-                            :values="{
-                                statut: selectedStatut,
-                                texte: selectedTexte,
-                            }"
-                            :result-count="filtered.length"
-                            :hide-agence-selector="true"
-                            @apply="handleApply"
-                            @reset="resetFilters"
-                        />
-                        <Button
+                    <ListPageActions class="sm:shrink-0">
+                        <template #filters>
+                            <DataFilters
+                                trigger-only
+                                :fields="filterFields"
+                                :values="{
+                                    statut: selectedStatut,
+                                    texte: selectedTexte,
+                                }"
+                                :result-count="filtered.length"
+                                :hide-agence-selector="true"
+                                @apply="handleApply"
+                                @reset="resetFilters"
+                            />
+                        </template>
+                        <template
                             v-if="can('rh-types-remuneration.create')"
-                            size="sm"
-                            data-testid="type-remuneration-nouveau"
-                            @click="openCreate"
+                            #primary
                         >
-                            <Plus class="mr-1.5 h-3.5 w-3.5" />
-                            Nouveau type
-                        </Button>
-                    </div>
+                            <Button
+                                size="sm"
+                                data-testid="type-remuneration-nouveau"
+                                @click="openCreate"
+                            >
+                                <Plus class="mr-1.5 h-3.5 w-3.5" />
+                                Nouveau type
+                            </Button>
+                        </template>
+                    </ListPageActions>
                 </div>
 
                 <div
@@ -777,9 +808,9 @@ function ouvrirHistorique(t: TypeRemuneration) {
                 Prime déjà attribuée : son code ne change plus. Le passage de
                 ponctuelle à mensuelle est toujours possible ; les autres
                 changements de calcul (mode, nature du montant, mensuelle vers
-                ponctuelle) ne le sont que si aucune attribution ne porte sur un
-                mois de paie encore ouvert. Les montants déjà transmis ne
-                changent jamais.
+                ponctuelle, passage à « Tous les 2 semaines » ou retour) ne le
+                sont que si aucune attribution ne porte sur un mois de paie
+                encore ouvert. Les montants déjà transmis ne changent jamais.
             </p>
 
             <div class="grid gap-4 sm:grid-cols-2">
@@ -793,6 +824,7 @@ function ouvrirHistorique(t: TypeRemuneration) {
                     <select
                         id="tr-mode"
                         v-model="form.mode_calcul"
+                        :disabled="parQuinzaine"
                         class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
                     >
                         <option
@@ -823,13 +855,21 @@ function ouvrirHistorique(t: TypeRemuneration) {
                         class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
                     >
                         <option
-                            v-for="p in periodicites"
+                            v-for="p in periodicitesProposees"
                             :key="p.value"
                             :value="p.value"
                         >
                             {{ p.label }}
                         </option>
                     </select>
+                    <p
+                        v-if="parQuinzaine"
+                        class="mt-1 text-xs text-muted-foreground"
+                        data-testid="aide-periodicite-quinzaine"
+                    >
+                        Montant fixe versé à chaque quinzaine de paie : du 1er
+                        au 15, puis du 16 au dernier jour du mois.
+                    </p>
                     <p
                         v-if="form.errors.periodicite"
                         class="mt-1 text-xs text-destructive"
@@ -846,6 +886,7 @@ function ouvrirHistorique(t: TypeRemuneration) {
                 <select
                     id="tr-nature"
                     v-model="form.nature_montant"
+                    :disabled="parQuinzaine"
                     class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm"
                 >
                     <option
@@ -1162,7 +1203,11 @@ function ouvrirHistorique(t: TypeRemuneration) {
                 id="tr-date-effet"
                 v-model="dateEffet"
                 type="date"
-                :min="premier_jour_modifiable ?? undefined"
+                :min="
+                    (confirmation.type.periodicite === PERIODICITE_QUINZAINE
+                        ? premier_jour_modifiable_quinzaine
+                        : premier_jour_modifiable) ?? undefined
+                "
             />
             <p v-if="!dateEffetRequise" class="text-xs text-muted-foreground">
                 Aucun bénéficiaire : vide, la désactivation prend effet

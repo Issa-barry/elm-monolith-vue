@@ -198,11 +198,15 @@ describe('AppSidebar — convention « Stat- » du tableau de bord', () => {
         ).toEqual(['Stat-Ventes', 'Stat-Stock']);
     });
 
-    it('ouvre Stat-RH avec l’une des listes Employés, Contrats ou Absences', () => {
+    // Lot R2 (29/11/2026) : Transmission de paie (bloc Primes) et Paiement salaire (bloc Paie)
+    // ouvrent aussi la page.
+    it('ouvre Stat-RH avec l’une des listes Employés, Contrats, Absences, Transmission de paie ou Paiement salaire', () => {
         for (const permission of [
             'rh-employes.read',
             'rh-contrats.read',
             'rh-absences.read',
+            'rh-transmissions-paie.read',
+            'rh-paie.read',
         ]) {
             expect(
                 tableauDeBord(items({ [permission]: true })).map(
@@ -212,7 +216,7 @@ describe('AppSidebar — convention « Stat- » du tableau de bord', () => {
             ).toEqual(['Stat-Ventes', 'Stat-RH']);
         }
         expect(
-            tableauDeBord(items({ 'rh-transmissions-paie.read': true })).map(
+            tableauDeBord(items({ 'rh-employes.create': true })).map(
                 (e) => e.title,
             ),
         ).toEqual(['Stat-Ventes']);

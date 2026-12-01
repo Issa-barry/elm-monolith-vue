@@ -2,15 +2,25 @@
 
 namespace Tests\Feature;
 
+use App\Enums\StatutAffectationRemuneration;
 use App\Enums\StatutContrat;
 use App\Enums\StatutEmploye;
 use App\Enums\TypeContrat;
 use App\Enums\TypeEmploye;
+use App\Models\Absence;
+use App\Models\AffectationRemuneration;
 use App\Models\Contrat;
 use App\Models\Employe;
+use App\Models\FonctionRh;
+use App\Models\MotifAbsence;
 use App\Models\Organization;
+use App\Models\PaieLigne;
+use App\Models\PaiePeriode;
 use App\Models\Personne;
 use App\Models\Site;
+use App\Models\TransmissionPaie;
+use App\Models\TransmissionPaieLigne;
+use App\Models\TypeRemuneration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
@@ -63,7 +73,7 @@ class EmployeTest extends TestCase
             'telephone' => $telephone,
             // Toujours en phase avec `telephone`, comme le fait Personne::resoudreOuCreer() en
             // usage réel — sinon les contrôles d'unicité par telephone_normalise (cf.
-            // EmployeController::assertTelephoneUniqueInOrg) ne trouveraient jamais cette fixture.
+            // UpdateEmployeController::assertTelephoneUniqueInOrg) ne trouveraient jamais cette fixture.
             'telephone_normalise' => Personne::normaliserTelephone($telephone),
         ]);
 
@@ -85,6 +95,24 @@ class EmployeTest extends TestCase
         $this->actingAs($this->user)
             ->get(route('employes.index'))
             ->assertStatus(200);
+    }
+
+    public function test_le_filtre_recherche_trouve_par_matricule_exact_nom_prenom_telephone_et_e_mail(): void
+    {
+        $diallo = $this->makeEmploye(['matricule' => '000101', 'nom' => 'DIALLO', 'prenom' => 'Mamadou', 'telephone' => '+224621234567']);
+        $diallo->personne->update(['email' => 'mamadou.diallo@exemple.test']);
+        $this->makeEmploye(['matricule' => '000102', 'nom' => 'CAMARA', 'prenom' => 'Aïssatou', 'telephone' => '+224629876543']);
+
+        $trouves = fn (string $recherche) => collect($this->actingAs($this->user)->get(route('employes.index', ['search' => $recherche]))
+            ->assertOk()->viewData('page')['props']['employes'])->pluck('matricule')->all();
+
+        $this->assertSame(['000101'], $trouves('000101'), 'matricule exact');
+        $this->assertSame([], $trouves('00010'), 'matricule partiel : pas de correspondance');
+        $this->assertSame(['000101'], $trouves('DIAL'), 'nom partiel');
+        $this->assertSame(['000102'], $trouves('Aïss'), 'prénom partiel');
+        $this->assertSame(['000102'], $trouves('29876543'), 'téléphone partiel');
+        $this->assertSame(['000101'], $trouves('mamadou.diallo@'), 'e-mail partiel');
+        $this->assertSame(['000101', '000102'], collect($trouves(''))->sort()->values()->all(), 'recherche vide : tous');
     }
 
     public function test_index_redirects_unauthenticated(): void
@@ -160,6 +188,37 @@ class EmployeTest extends TestCase
         $employes = $response->original->getData()['page']['props']['employes'];
         $this->assertCount(1, $employes);
         $this->assertSame($e1->id, $employes[0]['id']);
+    }
+
+    public function test_index_filtre_par_fonction(): void
+    {
+        $controleur = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Contrôleur', 'code' => 'CTRL', 'is_active' => true]);
+        $assistante = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Assistante', 'code' => 'ASST', 'is_active' => true]);
+        $e1 = $this->makeEmploye(['matricule' => '000050', 'fonction_rh_id' => $controleur->id]);
+        $this->makeEmploye(['matricule' => '000051', 'fonction_rh_id' => $assistante->id]);
+        $this->makeEmploye(['matricule' => '000052']);
+
+        $employes = $this->actingAs($this->user)
+            ->get(route('employes.index', ['fonction_rh_id' => $controleur->id]))
+            ->assertOk()->viewData('page')['props']['employes'];
+
+        $this->assertSame([$e1->id], collect($employes)->pluck('id')->all());
+    }
+
+    public function test_le_filtre_fonction_propose_les_fonctions_actives_et_celles_encore_portees(): void
+    {
+        FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Contrôleur', 'code' => 'CTRL', 'is_active' => true]);
+        $ancienne = FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Ancienne fonction', 'code' => 'ANC', 'is_active' => false]);
+        FonctionRh::create(['organization_id' => $this->org->id, 'libelle' => 'Inutilisée', 'code' => 'INU', 'is_active' => false]);
+        $this->makeEmploye(['matricule' => '000060', 'fonction_rh_id' => $ancienne->id]);
+
+        $autreOrg = Organization::factory()->create();
+        FonctionRh::create(['organization_id' => $autreOrg->id, 'libelle' => 'Autre organisation', 'code' => 'AUT', 'is_active' => true]);
+
+        $options = $this->actingAs($this->user)->get(route('employes.index'))
+            ->assertOk()->viewData('page')['props']['fonction_options'];
+
+        $this->assertSame(['Ancienne fonction', 'Contrôleur'], array_column($options, 'label'));
     }
 
     public function test_index_filters_are_combinable(): void
@@ -263,6 +322,44 @@ class EmployeTest extends TestCase
         ]);
     }
 
+    /** Décision A9 du 29/11/2026 : contrat, absence, prime ou avantage enregistrés avant la date. */
+    public function test_la_date_d_embauche_ne_peut_pas_suivre_le_premier_evenement_rh(): void
+    {
+        $employe = $this->makeEmploye(['date_embauche' => '2026-01-01']);
+        Contrat::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_contrat' => 'cdi', 'date_debut' => '2026-03-01', 'statut_contrat' => 'actif']);
+        $motif = MotifAbsence::where('organization_id', $this->org->id)->firstOrFail();
+        Absence::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'motif_absence_id' => $motif->id, 'date_debut' => '2026-02-10', 'date_fin' => '2026-02-12', 'statut' => 'enregistree']);
+        Absence::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'motif_absence_id' => $motif->id, 'date_debut' => '2026-01-20', 'date_fin' => '2026-01-21', 'statut' => 'annulee']);
+
+        $modifier = fn (?string $date) => $this->actingAs($this->user)->from(route('employes.edit', $employe))
+            ->put(route('employes.update', $employe), [
+                'nom' => 'DIALLO', 'prenom' => 'Mamadou', 'type_employe' => 'interne', 'statut' => 'actif', 'date_embauche' => $date,
+            ]);
+
+        // L'absence annulée du 20/01 ne compte pas : le premier événement est l'absence du 10/02.
+        $modifier('2026-02-11')->assertSessionHasErrors(['date_embauche' => 'La date d\'embauche ne peut pas suivre le premier événement RH enregistré (absence du 10/02/2026). Corrigez d\'abord cet élément.']);
+        $this->assertSame('2026-01-01', $employe->fresh()->date_embauche->toDateString());
+
+        $modifier('2026-02-10')->assertSessionHasNoErrors();
+        $this->assertSame('2026-02-10', $employe->fresh()->date_embauche->toDateString());
+
+        // Une prime ou un avantage compte aussi.
+        $type = TypeRemuneration::create([
+            'organization_id' => $this->org->id, 'code' => 'PRIM03', 'libelle' => 'Prime', 'categorie' => 'prime',
+            'mode_calcul' => 'montant_fixe', 'periodicite' => 'mensuelle', 'nature_montant' => 'fixe', 'statut' => 'actif',
+        ]);
+        AffectationRemuneration::create([
+            'organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_remuneration_id' => $type->id,
+            'date_debut' => '2026-02-01', 'montant' => 500000, 'statut' => StatutAffectationRemuneration::VALIDEE->value,
+        ]);
+        $modifier('2026-02-02')->assertSessionHasErrors(['date_embauche' => 'La date d\'embauche ne peut pas suivre le premier événement RH enregistré (prime ou avantage du 01/02/2026). Corrigez d\'abord cet élément.']);
+
+        // Une date déjà enregistrée n'est pas recontrôlée (données anciennes) ; l'effacer reste possible.
+        $modifier('2026-02-10')->assertSessionHasNoErrors();
+        $modifier(null)->assertSessionHasNoErrors();
+        $this->assertNull($employe->fresh()->date_embauche);
+    }
+
     public function test_matricule_cannot_be_changed_via_update(): void
     {
         $employe = $this->makeEmploye(['matricule' => '000099']);
@@ -302,6 +399,71 @@ class EmployeTest extends TestCase
             ->assertRedirect(route('employes.index'));
 
         $this->assertSoftDeleted('employes', ['id' => $employe->id]);
+    }
+
+    public function test_un_salarie_avec_un_contrat_actif_ne_se_supprime_pas(): void
+    {
+        $employe = $this->makeEmploye();
+        Contrat::create(['organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_contrat' => 'cdi', 'date_debut' => '2026-01-01', 'statut_contrat' => 'actif']);
+
+        $this->actingAs($this->user)->from(route('employes.index'))
+            ->delete(route('employes.destroy', $employe))
+            ->assertSessionHasErrors(['employe' => 'Ce salarié a un contrat actif : il ne peut pas être supprimé. Enregistrez son départ depuis sa fiche.']);
+
+        $this->assertNotSoftDeleted($employe);
+    }
+
+    /** Contrat terminé, prime ou avantage, ligne de transmission ou de paie : la paie le connaît. */
+    public function test_un_salarie_qui_a_des_donnees_de_paie_ne_se_supprime_pas(): void
+    {
+        $avecContratTermine = $this->makeEmploye(['matricule' => '000011']);
+        Contrat::create(['organization_id' => $this->org->id, 'employe_id' => $avecContratTermine->id, 'type_contrat' => 'cdd', 'date_debut' => '2026-01-01', 'date_fin' => '2026-06-30', 'statut_contrat' => 'termine']);
+
+        $avecPrime = $this->makeEmploye(['matricule' => '000012']);
+        $type = TypeRemuneration::create([
+            'organization_id' => $this->org->id, 'code' => 'PRIM01', 'libelle' => 'Prime', 'categorie' => 'prime',
+            'mode_calcul' => 'montant_fixe', 'periodicite' => 'mensuelle', 'nature_montant' => 'fixe', 'statut' => 'actif',
+        ]);
+        AffectationRemuneration::create([
+            'organization_id' => $this->org->id, 'employe_id' => $avecPrime->id, 'type_remuneration_id' => $type->id,
+            'date_debut' => '2026-10-01', 'montant' => 500000, 'statut' => StatutAffectationRemuneration::A_VALIDER->value,
+        ]);
+
+        $avecTransmission = $this->makeEmploye(['matricule' => '000013']);
+        $transmission = TransmissionPaie::create(['organization_id' => $this->org->id, 'annee' => 2026, 'mois' => 9, 'version' => 1, 'statut' => 'brouillon']);
+        TransmissionPaieLigne::create([
+            'transmission_paie_id' => $transmission->id, 'organization_id' => $this->org->id, 'employe_id' => $avecTransmission->id,
+            'nom_salarie' => 'X', 'origine' => 'contrat', 'libelle' => 'Salaire', 'versement' => 'verse',
+            'du' => '2026-09-01', 'au' => '2026-09-30', 'jours' => 30, 'jours_mois' => 30, 'montant' => 1, 'detail_calcul' => 'x',
+        ]);
+
+        $avecLigneDePaie = $this->makeEmploye(['matricule' => '000014']);
+        $periode = PaiePeriode::create(['organization_id' => $this->org->id, 'annee' => 2026, 'mois' => 8, 'statut' => 'brouillon']);
+        PaieLigne::create(['paie_periode_id' => $periode->id, 'employe_id' => $avecLigneDePaie->id, 'salaire_base' => 1000000]);
+
+        foreach ([$avecContratTermine, $avecPrime, $avecTransmission, $avecLigneDePaie] as $employe) {
+            $this->actingAs($this->user)->from(route('employes.index'))
+                ->delete(route('employes.destroy', $employe))
+                ->assertSessionHasErrors(['employe' => 'Ce salarié a des données de paie (contrat, prime ou avantage, paie) : il ne peut pas être supprimé. Enregistrez son départ depuis sa fiche.']);
+            $this->assertNotSoftDeleted($employe);
+        }
+    }
+
+    public function test_une_prime_annulee_n_empeche_pas_la_suppression_d_une_fiche_saisie_par_erreur(): void
+    {
+        $employe = $this->makeEmploye();
+        $type = TypeRemuneration::create([
+            'organization_id' => $this->org->id, 'code' => 'PRIM02', 'libelle' => 'Prime', 'categorie' => 'prime',
+            'mode_calcul' => 'montant_fixe', 'periodicite' => 'mensuelle', 'nature_montant' => 'fixe', 'statut' => 'actif',
+        ]);
+        AffectationRemuneration::create([
+            'organization_id' => $this->org->id, 'employe_id' => $employe->id, 'type_remuneration_id' => $type->id,
+            'date_debut' => '2026-10-01', 'montant' => 500000, 'statut' => StatutAffectationRemuneration::ANNULEE->value,
+        ]);
+
+        $this->actingAs($this->user)->delete(route('employes.destroy', $employe))
+            ->assertSessionHasNoErrors()->assertRedirect(route('employes.index'));
+        $this->assertSoftDeleted($employe);
     }
 
     // ── Téléphone (indicatif pays) — cf. PhoneCountryInfo/PhoneCountryInput.vue ────────────────

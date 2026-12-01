@@ -277,7 +277,7 @@ function submit() {
                             Affiché centré en bas de chaque page des factures et
                             bons PDF, une ligne du PDF par ligne saisie :
                             appuyez sur Entrée entre chaque information (6
-                            lignes de 150 caractères au plus). Laisser vide pour
+                            lignes de 250 caractères au plus). Laisser vide pour
                             ne pas l'afficher.
                         </p>
                     </div>

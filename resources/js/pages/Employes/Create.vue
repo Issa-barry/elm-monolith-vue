@@ -55,11 +55,13 @@ interface ResultatRecherche {
         nom: string | null;
         nom_complet: string | null;
         email: string | null;
+        // Site actuel de son compte (site par défaut, sinon première agence) : null sans compte.
+        site_id: string | null;
         roles: string[];
     } | null;
 }
 
-defineProps<{
+const props = defineProps<{
     type_employe_options: Option[];
     statut_options: Option[];
     sites: Option[];
@@ -156,6 +158,13 @@ async function rechercher() {
             form.prenom = resultat.personne.prenom ?? '';
             form.nom = resultat.personne.nom ?? '';
             form.email = resultat.personne.email ?? '';
+            // Préremplissage seulement : le site reste modifiable.
+            if (
+                resultat.personne.site_id &&
+                props.sites.some((s) => s.value === resultat.personne?.site_id)
+            ) {
+                form.site_id = resultat.personne.site_id;
+            }
         }
     } catch {
         erreurRecherche.value =

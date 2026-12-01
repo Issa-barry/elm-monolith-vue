@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
+import { formatGNF } from '@/lib/utils';
 import { router } from '@inertiajs/vue3';
 import {
     AlertTriangle,
@@ -134,14 +135,6 @@ watch(
 );
 
 onBeforeUnmount(arreterMinuteur);
-
-function formatGNF(val: number): string {
-    return (
-        Math.round(val)
-            .toString()
-            .replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' GNF'
-    );
-}
 
 function getCsrfToken(): string {
     return decodeURIComponent(

@@ -18,7 +18,7 @@ class RejeterDepenseController extends Controller
 
     public function __invoke(Request $request, Depense $depense): RedirectResponse
     {
-        $this->authorize('valider', $depense);
+        $this->authorize('rejeter', $depense);
 
         if ($depense->statut !== StatutDepense::SOUMIS) {
             return back()->withErrors(['statut' => 'Seules les dépenses soumises peuvent être rejetées.']);

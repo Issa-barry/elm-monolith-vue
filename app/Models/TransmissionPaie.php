@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\StatutTransmissionPaie;
+use App\Support\Rh\Paie\PeriodePaie;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,8 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /**
- * Version de la transmission mensuelle des éléments de rémunération (docs/transmission-paie.md,
- * ADR 0040). Écritures : App\Services\Rh\Paie\TransmissionPaieService.
+ * Version de la transmission des éléments de rémunération d'une période de paie — un mois, ou une
+ * quinzaine si l'organisation paie deux fois par mois (docs/transmission-paie.md, ADR 0040,
+ * ADR 0073). Écritures : App\Services\Rh\Paie\TransmissionPaieService.
  *
  * Une version figée (validée, transmise, remplacée) ne change plus : seuls ses changements de
  * statut et sa prise en charge par la Comptabilité sont enregistrés. Toute autre modification, ou
@@ -35,6 +38,7 @@ class TransmissionPaie extends Model
         'organization_id',
         'annee',
         'mois',
+        'quinzaine',
         'version',
         'statut',
         'motif',
@@ -63,6 +67,7 @@ class TransmissionPaie extends Model
             'statut' => StatutTransmissionPaie::class,
             'annee' => 'integer',
             'mois' => 'integer',
+            'quinzaine' => 'integer',
             'version' => 'integer',
             'anomalies' => 'array',
             'nb_salaries' => 'integer',
@@ -122,12 +127,33 @@ class TransmissionPaie extends Model
         return $this->belongsTo(User::class, 'transmise_par');
     }
 
+    /**
+     * Versions d'une même période de paie (mois entier ou quinzaine, ADR 0073).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeDeLaPeriode(Builder $query, string $organizationId, PeriodePaie $periode): Builder
+    {
+        return $query->where('organization_id', $organizationId)
+            ->where('annee', $periode->annee)->where('mois', $periode->mois)
+            ->where('quinzaine', $periode->quinzaine);
+    }
+
+    public function periode(): PeriodePaie
+    {
+        return new PeriodePaie($this->annee, $this->mois, (int) ($this->quinzaine ?? PeriodePaie::MOIS_ENTIER));
+    }
+
     public function libelleMois(): string
     {
-        $mois = ['', 'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
-            'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+        return $this->periode()->libelleMois();
+    }
 
-        return $mois[$this->mois].' '.$this->annee;
+    /** « novembre 2026 » (mois entier) ou « décembre 2026, 1re quinzaine (1er au 15) ». */
+    public function libellePeriode(): string
+    {
+        return $this->periode()->libelle();
     }
 
     /** @return list<array{code: string, niveau: string, employe_id: ?string, salarie: ?string, site_id: ?string, message: string}> */

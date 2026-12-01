@@ -19,6 +19,8 @@ interface Row {
     parrains_p1: number;
     parrains_p2: number;
     proprietaires: number;
+    /** Salaires de la 1re quinzaine, échéance du 15 (ADR 0073) ; 0 au rythme mensuel. */
+    salaires_p1?: number;
     salaires: number;
     fournisseurs: number;
     total_a_regler: number;
@@ -152,9 +154,16 @@ function changerEcheance(echeance: 'p1' | 'p2' | 'mensuel') {
 // P1 = seulement les colonnes de 1re quinzaine (livreurs, parrains) ; P2/mensuel = tout le reste (jamais les deux
 // mélangés pour P1, cf. règle "ne jamais recompter le P1 dans le P2").
 
-const colonnesVisibles = computed(() => {
+// Salaires de la 1re quinzaine (paie deux fois par mois, ADR 0073) : colonne masquée tant qu'elle est
+// vide, c'est-à-dire pour une organisation payée au mois.
+const avecSalairesP1 = computed(() =>
+    props.rows.some((r) => (r.salaires_p1 ?? 0) !== 0),
+);
+
+const colonnesVisibles = computed((): (keyof Row)[] => {
+    const p1 = avecSalairesP1.value ? (['salaires_p1'] as const) : [];
     if (props.filters.echeance === 'p1')
-        return ['livreurs_p1', 'parrains_p1'] as const;
+        return ['livreurs_p1', 'parrains_p1', ...p1];
     if (props.filters.echeance === 'p2')
         return [
             'livreurs_p2',
@@ -162,16 +171,17 @@ const colonnesVisibles = computed(() => {
             'proprietaires',
             'salaires',
             'fournisseurs',
-        ] as const;
+        ];
     return [
         'livreurs_p1',
         'livreurs_p2',
         'parrains_p1',
         'parrains_p2',
         'proprietaires',
+        ...p1,
         'salaires',
         'fournisseurs',
-    ] as const;
+    ];
 });
 
 const labelsColonnes: Record<string, string> = {
@@ -180,6 +190,7 @@ const labelsColonnes: Record<string, string> = {
     parrains_p1: 'Parrains P1',
     parrains_p2: 'Parrains P2',
     proprietaires: 'Propriétaires',
+    salaires_p1: 'Salaires P1',
     salaires: 'Salaires',
     fournisseurs: 'Fournisseurs',
 };

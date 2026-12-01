@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\Rh\DocumentContratService;
 use App\Services\Rh\ModeleContratService;
 use App\Services\Rh\PdgService;
+use App\Support\Documents\ContratDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -235,15 +236,37 @@ class DocumentContratTest extends TestCase
         $this->generer($this->utilisateur(self::GENERATION), $contrat)->assertSessionHasErrors('pdg');
     }
 
-    public function test_sans_modele_actif_le_contrat_est_cree_et_le_pdf_signale_a_corriger(): void
+    public function test_sans_modele_actif_du_type_la_creation_est_refusee_et_signalee_des_l_ouverture(): void
     {
         $employe = $this->employe($this->site);
         $user = $this->utilisateur(self::CREATION);
+        $this->activerModele(TypeContrat::CDD);
 
-        $this->creer($user, $employe)->assertSessionHasNoErrors()
-            ->assertSessionHas('error', fn (string $m) => str_contains($m, 'Aucun modèle de CDI actif'));
+        $this->actingAs($user)->get(route('contrats.create'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('modeles_absents', ['cdi' => ModeleContratService::messageAbsent(TypeContrat::CDI)]));
 
-        $contrat = Contrat::sole();
+        $this->creer($user, $employe)
+            ->assertSessionHasErrors(['type_contrat' => ModeleContratService::messageAbsent(TypeContrat::CDI)]);
+        $this->assertSame(0, Contrat::count());
+
+        // Le type dont le modèle est actif reste possible.
+        $this->creer($user, $employe, ['type_contrat' => 'cdd', 'date_fin' => '2026-12-31'])->assertSessionHasNoErrors();
+        $this->assertSame(1, Contrat::count());
+        $this->assertSame(1, DocumentContrat::count());
+
+        $this->activerModele();
+        $this->actingAs($user)->get(route('contrats.create'))
+            ->assertInertia(fn (Assert $page) => $page->where('modeles_absents', []));
+    }
+
+    public function test_un_contrat_existant_sans_modele_actif_signale_le_pdf_a_corriger(): void
+    {
+        // Contrat antérieur au refus de saisie, ou importé : son PDF attend le modèle.
+        $contrat = $this->contrat($this->site);
+        $user = $this->utilisateur(self::CREATION);
+
+        $this->generer($user, $contrat)->assertSessionHasErrors(['modele' => ModeleContratService::messageAbsent(TypeContrat::CDI)]);
         $this->assertSame(0, DocumentContrat::count());
         $this->actingAs($user)->get(route('contrats.document', $contrat))
             ->assertInertia(fn (Assert $page) => $page->where('etat.code', 'a_completer'));
@@ -434,6 +457,55 @@ class DocumentContratTest extends TestCase
         $this->assertSame('Superviseur', DocumentContrat::where('version', 2)->sole()->donnees['valeurs']['poste.fonction']);
     }
 
+    public function test_le_pied_de_page_officiel_saisi_apres_coup_met_le_pdf_a_jour_et_reste_fige(): void
+    {
+        $this->activerModele();
+        $contrat = $this->contrat($this->site);
+        $user = $this->utilisateur(self::GENERATION);
+        $this->generer($user, $contrat)->assertSessionHasNoErrors();
+        $v1 = DocumentContrat::sole();
+        $this->assertSame([], $v1->donnees['pied_page']);
+
+        // Pied saisi après la génération : le PDF est signalé à mettre à jour (lecture seule), puis
+        // remis à jour avec le pied à l'ouverture de la page par un utilisateur qui peut le produire.
+        $this->org->update(['pied_page_documents' => "ENTREPRISE GBALAN PRESTATION\nNIF : 474736378"]);
+        $lecteur = $this->utilisateur(['rh-contrats.read', 'rh-remunerations.read']);
+        $this->actingAs($lecteur)->get(route('contrats.document', $contrat))
+            ->assertInertia(fn (Assert $page) => $page->where('etat.code', 'a_mettre_a_jour'));
+        $this->assertSame(1, DocumentContrat::count());
+        $this->actingAs($user)->get(route('contrats.document', $contrat))
+            ->assertInertia(fn (Assert $page) => $page->where('etat.code', 'a_jour'));
+
+        $v2 = DocumentContrat::where('version', 2)->sole();
+        $this->assertSame(['ENTREPRISE GBALAN PRESTATION', 'NIF : 474736378'], $v2->donnees['pied_page']);
+        $this->assertSame(StatutDocumentContrat::REMPLACE, $v1->fresh()->statut);
+
+        // Le pied est figé dans la version : un changement ultérieur ne modifie pas sa reconstruction.
+        $this->org->update(['pied_page_documents' => 'AUTRE SOCIÉTÉ']);
+        $identite = ContratDocument::depuis($v2->fresh()->donnees, $this->org->fresh())->organisation;
+        $this->assertSame(['ENTREPRISE GBALAN PRESTATION', 'NIF : 474736378'], $identite->piedPage);
+    }
+
+    public function test_une_version_anterieure_sans_pied_fige_reste_a_jour_tant_qu_aucun_pied_n_est_saisi(): void
+    {
+        $this->activerModele();
+        $contrat = $this->contrat($this->site);
+        $user = $this->utilisateur(self::GENERATION);
+        $this->generer($user, $contrat)->assertSessionHasNoErrors();
+        $v1 = DocumentContrat::sole();
+        $donnees = $v1->donnees;
+        unset($donnees['pied_page']);
+        $v1->update(['donnees' => $donnees]);
+        $lecteur = $this->utilisateur(['rh-contrats.read', 'rh-remunerations.read']);
+
+        $this->actingAs($lecteur)->get(route('contrats.document', $contrat))
+            ->assertInertia(fn (Assert $page) => $page->where('etat.code', 'a_jour'));
+
+        $this->org->update(['pied_page_documents' => 'ENTREPRISE GBALAN PRESTATION']);
+        $this->actingAs($lecteur)->get(route('contrats.document', $contrat))
+            ->assertInertia(fn (Assert $page) => $page->where('etat.code', 'a_mettre_a_jour'));
+    }
+
     public function test_un_contrat_termine_n_est_plus_mis_a_jour(): void
     {
         $this->activerModele();
@@ -489,7 +561,7 @@ class DocumentContratTest extends TestCase
 
     // ── Page du contrat et liste ─────────────────────────────────────────────
 
-    public function test_la_page_montre_l_etat_et_les_informations_reprises(): void
+    public function test_la_page_montre_l_etat_et_la_synthese_des_conditions(): void
     {
         $this->activerModele();
         $contrat = $this->contrat($this->site);
@@ -501,10 +573,12 @@ class DocumentContratTest extends TestCase
                 // Ouvrir la page a produit le PDF manquant.
                 ->where('etat.code', 'a_jour')
                 ->has('versions', 1)
-                ->where('avantages.0', fn (string $t) => str_contains($t, '50 000 GNF par mois'))
-                ->where('variables', fn ($variables) => collect($variables)->contains(fn ($v) => $v['cle'] === 'employeur.representant_nom' && $v['valeur'] === 'Mamadou BAH')
-                    && collect($variables)->contains(fn ($v) => $v['cle'] === 'contrat.periode_essai' && $v['valeur'] === '3 mois')
-                    && collect($variables)->doesntContain(fn ($v) => $v['cle'] === 'document.lieu_signature'))
+                // Synthèse seulement (29/11/2026) : le détail repris (employeur, PDG…) est dans le PDF.
+                ->where('conditions.periode_essai', '3 mois')
+                ->where('conditions.nombre_avantages', 1)
+                ->has('conditions', 7)
+                ->missing('variables')
+                ->missing('avantages')
                 ->missing('champs')
                 ->missing('champs_utilises'));
     }
@@ -627,6 +701,25 @@ class DocumentContratTest extends TestCase
         $intrus = $this->utilisateur(['rh-contrats.read', 'rh-remunerations.read'], org: $autreOrg);
         $intrus->sites()->sync([Site::create(['organization_id' => $autreOrg->id, 'nom' => 'Kaloum', 'type' => 'depot'])->id => ['role' => 'employe', 'is_default' => true]]);
         $this->actingAs($intrus)->get(route('contrats.pdf', [$contrat, 'preview' => 1]))->assertForbidden();
+    }
+
+    public function test_voir_une_version_l_affiche_dans_le_navigateur_avec_les_memes_controles(): void
+    {
+        // Page du contrat (30/11/2026) : « Voir » seul par version, plus de bouton « Télécharger ».
+        $this->activerModele();
+        $contrat = $this->contrat($this->site);
+        $this->generer($this->utilisateur(self::GENERATION), $contrat)->assertSessionHasNoErrors();
+        $document = DocumentContrat::sole();
+        $lecteur = $this->utilisateur(['rh-contrats.read', 'rh-remunerations.read']);
+
+        $reponse = $this->actingAs($lecteur)->get(route('contrats.documents.pdf', [$contrat, $document, 'preview' => 1]));
+
+        $reponse->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline;', $reponse->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('.pdf', $reponse->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF', $reponse->getContent());
+
+        $this->actingAs($this->utilisateur(['rh-contrats.read']))->get(route('contrats.documents.pdf', [$contrat, $document, 'preview' => 1]))->assertForbidden();
     }
 
     public function test_sans_version_le_pdf_du_contrat_est_introuvable_en_lecture_seule(): void

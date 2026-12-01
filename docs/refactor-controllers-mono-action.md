@@ -86,6 +86,41 @@ tests (au premier plan ou en arrière-plan sans autre édition de fichier de boo
 Base de test : SQLite en mémoire (`phpunit.xml`, `DB_CONNECTION=sqlite`, `:memory:`) — aucune
 opération sur les données de dev/prod.
 
+## Inventaire du 28/11/2026 — source de vérité : `OrganisationArchitectureTest`
+
+L'inventaire n'est plus tenu à la main. `tests/Unit/Architecture/OrganisationArchitectureTest.php`
+(job PHPUnit de la CI) liste les contrôleurs encore hors convention et échoue :
+
+- si un **nouveau** contrôleur n'a pas une seule méthode publique `__invoke()` (le constructeur et
+  `middleware()` de l'interface `HasMiddleware` sont admis) ;
+- si un contrôleur appelle une fonction d'un autre contrôleur (hors commentaires) ;
+- si un nouveau service est créé à la racine de `app/Services/` ;
+- si un fichier listé a été mis au standard, déplacé ou supprimé sans être retiré de la liste.
+
+Les listes ne font que rétrécir. Mesure au 28/11/2026, sur 473 contrôleurs : **404 conformes**
+(dont `ShowTwoFactorAuthenticationController`, grâce à `middleware()` admis) et **69 hors
+convention**.
+
+| Raison dans le test | Nombre | Exemples |
+|---|---|---|
+| Multi-actions à découper | 58 | `EquipeLivraisonController`, `VehiculeController`, `TransfertLogistiqueController`, `EmployeController`, contrôleurs `Comptabilite/Commission*` |
+| Action unique à renommer en `__invoke()` | 3 | `JournalFinancierController`, `ReceptionValidationAdminController`, `VersementCommissionLogistiqueController` |
+| Fonction publique partagée à sortir vers `app/Support` ou `app/Enums` | 5 | `RemboursementPrecommandeController::regles()`, `Api/Client/VehiculesController::enTransit()` |
+| Support des tests E2E (routes déclarées seulement si `APP_ENV=e2e`) | 2 | `Testing/CommissionE2e*` |
+| Classe utilitaire rangée parmi les contrôleurs | 1 | `Vehicules/Parrain/ParrainRedirection` |
+
+S'y ajoutent **15 fichiers** qui appellent un autre contrôleur (`processusLabel()` de
+`Settings/CommissionRegleController`, `transformLog()` de `Comptabilite/HistoriqueActionsController`,
+règles de validation partagées des précommandes et des régularisations) et **66 services** à la
+racine de `app/Services/`.
+
+**Écart avec l'inventaire du 14/09/2026** (46 multi-actions restants + 6 renommages) : au moins
+10 contrôleurs multi-actions ont été créés depuis, faute de contrôle automatique, dont
+`Ventes/Precommandes/PreparationPrecommandeController` (04/10) dans le domaine Commandes & Ventes
+déclaré clos, `Rh/TransmissionPaieController` et `Rh/AffectationRemunerationController` (29/10),
+`Parrains/ParrainController` (03/11) et `Rh/MotifsAbsence/MotifAbsenceController` (23/11). Les
+chiffres des sections suivantes sont historiques.
+
 ## Inventaire global — CORRIGÉ le 12/09/2026
 
 **Correction importante** : le premier inventaire (51 conformes / 99 à traiter) contenait un bug
@@ -2267,3 +2302,207 @@ Total : 1165 lignes cumulées de code multi-actions — domaine nettement plus p
    outillage auto-commit tourne périodiquement, cf. commit `045f0ae6` par exemple, et des
    permissions/abilities ont déjà évolué sur `CommandeVentePolicy.php` pendant cette session même)
    — ne jamais supposer que l'état documenté ici est encore exactement celui du disque.
+
+## Lot RH-1a — RH & Personnel : `EmployeController`, actions de lecture (28/11/2026)
+
+Reprise du domaine RH par le sous-domaine Employés, en deux sous-lots : **RH-1a** (lecture) puis
+**RH-1b** (écriture : `store`, `update`, `destroy`, `transfererSite`, avec les deux transactions et
+les règles d'identité). Choix de l'utilisateur, pour valider les extractions avant de toucher aux
+transactions.
+
+**Périmètre** : `index`, `create`, `show`, `edit` → `app/Http/Controllers/Rh/Employes/`
+(`IndexEmployeController`, `CreateEmployeController`, `ShowEmployeController`,
+`EditEmployeController`), à côté des 5 contrôleurs du sous-domaine déjà conformes.
+`Route::resource('employes', EmployeController::class)` remplacé par 4 `Route::get` explicites,
+dans l'ordre de la ressource (`employes/create` avant `employes/{employe}`), et
+`Route::resource(...)->only(['store', 'update', 'destroy'])` jusqu'au lot RH-1b.
+
+Méthodes privées classées selon leurs appelants réels :
+
+- partagées entre plusieurs actions → `App\Support\Rh\OptionsEmploye` (`siteOptions`,
+  `fonctionOptions`, `serviceOptions`, `statutsSaisissables` ; cette dernière sert aussi
+  `regles()` de `EmployeController`, seul appel modifié dans ce fichier) et
+  `App\Support\Rh\EmployePresenter` (`toRow`, `toDetail`, `donneesSensibles`) ; méthodes
+  statiques, noms conservés ;
+- propres à une action → restent dans son contrôleur : `siteFiltreOptions` et
+  `nombrePrimesAValider` (liste), `absences`, `remuneration`, `primes`, `primesOptions`,
+  `peutVoirPrimes` et `compteInfo` (fiche).
+
+Code déplacé à l'identique : un script de comparaison (corps des 36 méthodes d'origine, préfixes
+`$this->`/`self::`/nom de classe neutralisés) les trouve toutes identiques, aucune perdue.
+Autorisations inchangées et dans le même ordre (`authorize()` puis `PerimetreEmploye`).
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour `employes.index`, `.create`, `.show`, `.edit`.
+- 16 fichiers de tests qui appellent ces routes (`EmployeTest`, `EmployeDossierTest`,
+  `EmployeCreationIdentiteExistanteTest`, `DepartEmployeTest`, `PerimetreEmployeTest`,
+  `EmployeAffectationTest`, `RechercheEmployeTelephoneTest`, `PdgOrganisationTest`,
+  `AbsencePerimetreAgenceTest`, `AbsenceTest`, `AffectationRemunerationTest`,
+  `Contacts/NumeroSecondaireApplicationTest`, `ContratTest`, `DocumentContratTest`,
+  `ImportRhTest`, `RemunerationMensuelleTest`) : 308 tests, 2 247 assertions, verts avant et après.
+  Aucun test modifié.
+- `OrganisationArchitectureTest` vert : les 4 nouveaux contrôleurs sont conformes ;
+  `EmployeController` reste dans la liste (4 actions) jusqu'au lot RH-1b.
+- Pint, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces contrôleurs (URL écrites
+  en dur). OpenAPI non concerné (routes web).
+- E2E `employe-site-transfer-flow` et `employe-telephone-flow` : 6 scénarios verts, lancés depuis
+  une copie isolée du projet (base temporaire, port dédié, `E2E_SKIP_GLOBAL_SETUP=1`). Dans le
+  dépôt, le serveur Vite de développement (`public/hot`) aurait servi les helpers Wayfinder locaux
+  au serveur E2E.
+- CRAP (`ub-mode-elm`, seuil 10, mesuré sans réécriture) : 36 méthodes, une seule au-dessus,
+  `IndexEmployeController::__invoke` (complexité 14, couverture 80 %, CRAP 15,6), valeur
+  identique à `EmployeController::index` avant le lot. La part non couverte est le filtre
+  `search` (aucun test). Non réécrite : refactoring pur.
+
+## Lot RH-1b — RH & Personnel : `EmployeController`, actions d'écriture (28/11/2026)
+
+**Périmètre** : `store`, `update`, `destroy`, `transfererSite` → `app/Http/Controllers/Rh/Employes/`
+(`StoreEmployeController`, `UpdateEmployeController`, `DestroyEmployeController`,
+`TransfererSiteEmployeController`). `EmployeController.php` est supprimé et retiré de
+`OrganisationArchitectureTest`. `Route::resource(...)->only([...])` et la route
+`[EmployeController::class, 'transfererSite']` sont remplacés par `Route::post`,
+`Route::match(['put', 'patch'])`, `Route::delete` et `Route::patch` explicites.
+
+Méthodes privées classées selon leurs appelants réels :
+
+- partagées par la création et la modification :
+  - règles de saisie → `App\Support\Rh\ReglesEmploye` (statique) : `regles`, `messages`,
+    `resolveTelephone`, `telephoneUrgence` (avec la constante `INDICATIF_PAR_DEFAUT`) et
+    `assertEmailUniqueInOrg`, sur le modèle de `ClientUniqueness::assertEmailUniqueInOrg` ;
+  - données écrites dans le dossier → `App\Services\Rh\DossierEmployeService` (injecté par le
+    constructeur des deux contrôleurs) : `identiteCivile`, `dossierEmploye`,
+    `enregistrerDonneesSensibles` ;
+- propres à une action → restent dans son contrôleur : `creerEmploye` (avec sa transaction),
+  `assertPasDejaEmploye` et `completerIdentiteManquante` (création) ;
+  `assertTelephoneUniqueInOrg` et `assertTelephonePeutEtreEfface` (modification).
+
+Code déplacé à l'identique : le script de comparaison trouve les 17 méthodes d'origine, aucune
+perdue. 15 sont identiques ; `update` et `regles` ne diffèrent que par un commentaire qui citait
+`store()` ou `enregistrerDonneesSensibles()`, mis à jour avec le nouveau nom de classe.
+
+**Transactions** : les deux transactions restent dans le contrôleur de leur action et couvrent
+exactement les mêmes opérations, dans le même ordre :
+
+- création : `creerEmploye` (résolution de la Personne, verrou `lockForUpdate`, refus d'un second
+  dossier, complément d'identité, création de l'employé, données sensibles, affectation) ; le
+  `catch` de `UniqueConstraintViolationException` reste autour de l'appel ;
+- modification : mise à jour de la Personne, de l'employé, des données sensibles et de
+  l'affectation. Les contrôles d'unicité restent avant la transaction.
+
+`destroy` et `transfererSite` n'avaient pas de transaction et n'en ont toujours pas. Les 16 appels
+d'écriture, verrous et transactions de l'original se retrouvent tous. Autorisations inchangées et
+dans le même ordre pour chaque action : `authorize()` puis `PerimetreEmploye::peutModifier` pour la
+modification, le transfert et la suppression ; `authorize('create')` puis refus sans organisation
+(`abort_if`) pour la création.
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour `employes.store`, `.update`, `.destroy`, `.transferer-site`.
+- 21 fichiers de tests qui citent les routes `employes` ou `EmployeController` (les 16 du lot
+  RH-1a, plus `Comptabilite/SalaireDecaissementTest`, `SalaireEmployeDetailTest`,
+  `SalairePaiementSecuriteTest`, `Unit/UserTest` et `OrganisationArchitectureTest`) :
+  365 tests, 3 047 assertions, verts avant et après. Seul test modifié : la ligne
+  d'`EmployeController.php` retirée de la liste d'`OrganisationArchitectureTest`.
+- Pint, `lint:standards`, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces
+  contrôleurs. OpenAPI non concerné (routes web).
+- E2E `employe-site-transfer-flow` et `employe-telephone-flow` : 6 scénarios verts, lancés depuis
+  une copie isolée du projet, comme au lot RH-1a.
+- CRAP (`ub-mode-elm`, seuil 10, mesuré sans réécriture) : les 17 méthodes déplacées et les deux
+  constructeurs sont à 100 % de couverture et sous le seuil, avec les mêmes scores qu'avant le lot
+  (le plus élevé : `UpdateEmployeController::__invoke` et `ReglesEmploye::telephoneUrgence`, 7).
+
+Le sous-domaine Employés est conforme à la convention. Le domaine RH n'est pas clos : il reste
+notamment `ContratController`, `FonctionRhController`, `PaieController` et les contrôleurs
+`Rh/` multi-actions listés dans `OrganisationArchitectureTest`.
+
+## Lots C-0 à C-4 — RH & Personnel : `ContratController` (28/11/2026)
+
+Sous-domaine Contrats en cinq lots, chacun vérifié (tests verts) avant le suivant.
+
+**C-0, tests** : deux scénarios ajoutés à `ContratTest`, verts sur le code d'origine : filtre
+Statut de la liste, et filtre Agence avec le périmètre de consultation (un utilisateur limité à
+ses agences ne voit que leurs contrats et son filtre Agence est ignoré). Chacun échoue quand on
+casse le filtre qu'il protège. `index` passe de 86,5 % à 100 % de couverture.
+
+**C-1, lecture** et **C-2, écriture** : les 6 actions → `app/Http/Controllers/Rh/Contrats/`
+(`Index`, `Create`, `Store`, `Edit`, `Update`, `DestroyContratController`), à côté des
+5 contrôleurs du contrat généré. `ContratController.php` est supprimé et retiré de
+`OrganisationArchitectureTest`. `Route::resource('contrats', ...)->except(['show'])` est remplacé
+par 6 routes explicites.
+
+Méthodes privées classées selon leurs appelants réels (méthodes statiques, noms conservés) :
+
+- `toRow` (liste, modification) → `App\Support\Rh\ContratPresenter` ;
+- `unitesPeriodeEssai` (création, modification) → `App\Support\Rh\OptionsContrat` ;
+- `peutAjouterPrimes` et `exigerPerimetre` (droits communs à plusieurs actions) →
+  `App\Support\Rh\DroitsContrat` ;
+- `rules`, `messages`, `normaliserConditions`, `sansSalaireNonAutorise` (création,
+  modification) → `App\Support\Rh\ReglesContrat` ;
+- `apresEnregistrement` (création, modification) → `App\Support\Rh\ReponseContrat`. Elle
+  recevait l'accès au contrat par le trait `Rh\Contrats\VerifieAccesContrat` ; ce résultat lui
+  est désormais passé en paramètre par les deux contrôleurs, qui utilisent le trait. C'est la
+  seule modification de code de ces deux lots ;
+- `optionsPrimes` (création) et `nombrePrimesParEmploye` (liste) restent dans leur action.
+
+Le script de comparaison trouve les 17 méthodes d'origine, aucune perdue : 14 identiques, et
+`store`, `update`, `apresEnregistrement` ne diffèrent que par ce paramètre.
+
+**C-3, règles de modification dans `ContratService`** : le bloc de `update` (CDI sans date de fin,
+statut non envoyé conservé, puis transaction : verrou de l'employé, contrat actif unique, salarié
+sorti, chevauchement, enregistrement) devient `ContratService::modifier()`, à côté de `creer()`.
+Code identique, au préfixe du service près ; le PDF reste produit par le contrôleur, après la
+transaction. Les deux gardes déplacées (contrat actif unique, salarié sorti) sont protégées :
+3 tests échouent quand on les retire. Plus aucune transaction ni aucun verrou dans les
+contrôleurs Contrats.
+
+**C-4, liste** : la requête (périmètre, filtres), les lignes (droit de mettre à jour le PDF,
+colonne Primes) et les agences du filtre → `App\Support\Rh\ContratListing`, injectée dans
+`IndexContratController`, sur le modèle d'`AbsenceListing`. Mêmes requêtes et mêmes données
+renvoyées ; seuls les noms des variables locales changent.
+
+**Vérifications** :
+
+- `route:list` complet avant/après : 753 routes ; URI, noms, méthodes, middlewares identiques ;
+  seule la classe change pour les 6 routes `contrats.*` de l'ancienne ressource.
+- 8 fichiers de tests (`ContratTest`, `ContratPrimesTest`, `ContratsSuccessifsTest`,
+  `DocumentContratTest`, `DepartEmployeTest`, `PerimetreEmployeTest`, `ImportRhTest`,
+  `OrganisationArchitectureTest`) : 128 tests, 1 018 assertions, verts avant le chantier (avec
+  C-0) et après chaque lot. Tests modifiés : les 2 ajouts de C-0 et la ligne retirée de la liste
+  d'`OrganisationArchitectureTest`.
+- Pint, `lint:standards`, `vue-tsc` verts. Wayfinder régénéré ; aucune page n'importe ces
+  contrôleurs. OpenAPI non concerné (routes web). Aucun scénario E2E ne couvre les contrats.
+- CRAP (`ub-mode-elm`, seuil 10) : 30 méthodes mesurées, aucune au-dessus. La liste passe de
+  14,5 (`ContratController::index`) à 2 (`IndexContratController::__invoke`) ; la plus élevée de
+  `ContratListing` est `lignes` (6). La modification passe de 8 à 2 dans le contrôleur et
+  `ContratService::modifier` est à 7.
+
+Les sous-domaines Employés et Contrats sont conformes. Le domaine RH n'est pas clos : il reste
+notamment `FonctionRhController`, `PaieController` et les contrôleurs `Rh/` multi-actions listés
+dans `OrganisationArchitectureTest`.
+
+## Lot RH-P4 — Fonctions RH, motifs d'absence, historique des absences (28/11/2026)
+
+Suite de l'audit de cohérence RH (lots P1 et P3 : corrections, sans déplacement).
+
+- `FonctionRhController` (4 actions) → `Rh/Fonctions/{Index,Store,Update,Toggle}FonctionRhController`,
+  sur le modèle de `Rh/Services`. `canManage` et `authorizeSameOrganization` (communs) →
+  `App\Support\Rh\DroitsFonctionRh` ; `toRow` reste dans la liste. Routes explicites, paramètre
+  `{fonction_rh}` conservé.
+- `Rh/MotifsAbsence/MotifAbsenceController` (4 actions) →
+  `Rh/MotifsAbsence/{Index,Store,Update,Toggle}MotifAbsenceController` ; `autoriser` et `libelle` →
+  `App\Support\Rh\ReglesMotifAbsence`.
+- `HistoriqueAbsenceController` n'appelle plus `Comptabilite\HistoriqueActionsController` : la mise
+  en forme d'une ligne de journal (`transformLog`) et les libellés de modules sont dans
+  `App\Support\Audit\JournalActions`. `HistoriqueActionsController::transformLog` délègue à cette
+  classe tant que les historiques de la paie et des rémunérations l'appellent (hors périmètre).
+- Les trois fichiers sont retirés des listes d'`OrganisationArchitectureTest`.
+- Complexité réduite sans changer de règle : `ImportRhParser::analyserContrat` (complexité 29)
+  découpée en lecture du type, des dates, cohérence et conditions de création (messages
+  identiques, même ordre) ; `DocumentContratService::valeursDossier` (18) découpée par rubrique
+  (employeur, salarié, poste, contrat), mêmes clés dans le même ordre.
+
+Code déplacé identique (script de comparaison). `route:list` : 753 routes, seule la classe change
+pour les 8 routes `fonctions-rh.*` et `motifs-absence.*`.

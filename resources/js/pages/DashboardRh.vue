@@ -4,6 +4,7 @@ import RhCartesWidget from '@/components/dashboard/rh/RhCartesWidget.vue';
 import RhDossiersWidget from '@/components/dashboard/rh/RhDossiersWidget.vue';
 import RhFinsCddWidget from '@/components/dashboard/rh/RhFinsCddWidget.vue';
 import RhMotifsWidget from '@/components/dashboard/rh/RhMotifsWidget.vue';
+import RhPrimesTypesWidget from '@/components/dashboard/rh/RhPrimesTypesWidget.vue';
 import SelecteurAgence from '@/components/filters/SelecteurAgence.vue';
 import InfoTooltip from '@/components/InfoTooltip.vue';
 import SelecteurPeriode from '@/components/periodes/SelecteurPeriode.vue';
@@ -20,6 +21,8 @@ import type {
     EffectifAgenceRh,
     EffectifsRh,
     FinCddRh,
+    PaieRh,
+    PrimesRh,
 } from '@/types/dashboard-rh';
 import type { PeriodeFiltre } from '@/types/periode';
 import { Head } from '@inertiajs/vue3';
@@ -29,7 +32,8 @@ import { computed } from 'vue';
 // et alertes, sur la grille et les cartes Apollo des autres tableaux de bord. Tous les chiffres
 // viennent du serveur, limités au périmètre d'agences des listes RH ; un bloc absent (null) est
 // celui d'une liste que l'utilisateur ne peut pas consulter. Deux filtres : l'agence et la période ;
-// effectifs et contrats sont toujours ceux du jour.
+// effectifs et contrats sont toujours ceux du jour. Lot R2 : primes et paie des mois de paie qui
+// recoupent la période, rattachées à l'agence enregistrée dans la paie.
 const props = defineProps<{
     periode: PeriodeFiltre;
     agences: { value: string; label: string }[];
@@ -42,7 +46,11 @@ const props = defineProps<{
     contrats: ContratsRh | null;
     fins_cdd: FinCddRh[] | null;
     absences: AbsencesRh | null;
+    primes: PrimesRh | null;
+    paie: PaieRh | null;
 }>();
+
+const voitPaie = computed(() => props.primes !== null || props.paie !== null);
 
 const libelleAgences = computed(() => {
     if (props.agence !== null) {
@@ -101,6 +109,12 @@ const breadcrumbs: BreadcrumbItem[] = [
                             période d’emploi de chaque salarié). Le taux
                             d’absentéisme ne retient que les salariés dont la
                             date d’embauche est connue.
+                            <template v-if="voitPaie">
+                                Primes et paie : chaque mois de paie qui recoupe
+                                la période, jusqu’au mois en cours ; primes de
+                                la version validée par les RH, sinon calculées à
+                                partir des primes attribuées (provisoires).
+                            </template>
                             <template v-if="perimetre_limite">
                                 Périmètre des listes RH : vos agences de
                                 rattachement.
@@ -132,6 +146,10 @@ const breadcrumbs: BreadcrumbItem[] = [
                 Statistiques rattachées à l’agence actuelle de chaque salarié :
                 un salarié muté pendant la période est compté entièrement dans
                 sa nouvelle agence, absences passées comprises.
+                <span v-if="voitPaie" data-testid="dashboard-rh-agence-paie">
+                    Primes et paie restent à l’agence enregistrée dans la paie
+                    du mois.
+                </span>
             </p>
 
             <div class="grid grid-cols-12 gap-7">
@@ -143,6 +161,8 @@ const breadcrumbs: BreadcrumbItem[] = [
                     :contrats="contrats"
                     :fins-cdd="fins_cdd"
                     :absences="absences"
+                    :primes="primes"
+                    :paie="paie"
                 />
 
                 <template v-if="effectifs_agences !== null">
@@ -167,6 +187,9 @@ const breadcrumbs: BreadcrumbItem[] = [
                     :class="{ 'xl:col-span-7': deuxColonnes }"
                 >
                     <RhFinsCddWidget :lignes="fins_cdd" />
+                </div>
+                <div v-if="primes" class="col-span-12">
+                    <RhPrimesTypesWidget :lignes="primes.par_type" />
                 </div>
             </div>
         </div>

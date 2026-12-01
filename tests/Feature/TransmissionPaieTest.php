@@ -512,6 +512,33 @@ class TransmissionPaieTest extends TestCase
                 ->has('versions', 2));
     }
 
+    /**
+     * ADR 0040, maintenu le 29/11/2026 (décision A6) : l'écran Contrats ne bloque pas un mois figé ;
+     * la version validée ne change pas, l'écart est signalé et la correction passe par une
+     * nouvelle version.
+     */
+    public function test_un_contrat_modifie_depuis_l_ecran_contrats_ne_change_pas_la_version_figee(): void
+    {
+        $super = $this->superAdmin();
+        $e = $this->salarie(3000000);
+        $v1 = $this->brouillon();
+        $this->actingAs($super)->post(route('transmissions-paie.valider', $v1))->assertSessionHasNoErrors();
+        $contrat = Contrat::where('employe_id', $e->id)->sole();
+
+        $this->actingAs($super)->from(route('contrats.edit', $contrat))->put(route('contrats.update', $contrat), [
+            'employe_id' => $e->id, 'type_contrat' => 'cdi', 'date_debut' => '2025-01-01', 'salaire_base' => 3300000,
+            'statut_contrat' => 'actif', 'periode_essai_duree' => 3, 'periode_essai_unite' => 'mois', 'heures_hebdomadaires' => 40,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('3300000.00', $contrat->fresh()->salaire_base);
+        $this->assertSame('3000000.00', $v1->fresh()->lignes()->first()->montant);
+        $changements = app(TransmissionPaieService::class)->changementsDepuis($v1->fresh());
+        $this->assertCount(1, $changements);
+        $this->assertSame(300000.0, $changements[0]['ecart']);
+        $this->preparer(null, ['motif' => 'Salaire corrigé'])->assertSessionHasNoErrors();
+        $this->assertSame('3300000.00', TransmissionPaie::where('version', 2)->sole()->lignes()->first()->montant);
+    }
+
     public function test_un_brouillon_abandonne_garde_son_numero(): void
     {
         $this->salarie();

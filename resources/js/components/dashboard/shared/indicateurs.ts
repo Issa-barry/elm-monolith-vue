@@ -1,5 +1,6 @@
 /**
  * Cartes d'indicateurs des tableaux de bord sans évolution ni mini-courbe (Stat-Stock, Stat-RH),
+ * en nombre ou en montant abrégé,
  * affichées par LignesIndicateursApollo.vue.
  */
 
@@ -15,6 +16,8 @@ export interface CarteIndicateur {
     /** Icône PrimeIcons, sans le préfixe `pi` (ex. `pi-users`). */
     icone: string;
     valeur: string;
+    /** Valeur complète en infobulle du chiffre, quand il est abrégé (montant « 1,7 M »). */
+    valeurComplete?: string;
     /** Une information courte, sur une ligne. */
     detail: string;
     ton?: TonIndicateur;

@@ -164,7 +164,7 @@ class FonctionRhTest extends TestCase
         $response->assertSessionHas('created_fonction_rh_id', $fonction->id);
     }
 
-    /** Désactivation, jamais suppression : cf. docblock de FonctionRhController — pas de route destroy. */
+    /** Désactivation, jamais suppression : cf. docblock de Rh\Fonctions\IndexFonctionRhController — pas de route destroy. */
     public function test_toggle_deactivates_then_reactivates_a_fonction(): void
     {
         $org = Organization::factory()->create();

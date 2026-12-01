@@ -124,7 +124,6 @@ use App\Http\Controllers\Contacts\Personnes\StoreFonctionPersonneController;
 use App\Http\Controllers\Contacts\Personnes\StorePersonneController;
 use App\Http\Controllers\Contacts\Personnes\UpdatePersonneController;
 use App\Http\Controllers\Contacts\RechercheTelephoneContactController;
-use App\Http\Controllers\ContratController;
 use App\Http\Controllers\Depenses\CommandesCarburantDepenseController;
 use App\Http\Controllers\Depenses\ConcerneDetailDepenseController;
 use App\Http\Controllers\Depenses\CreateDepenseController;
@@ -156,14 +155,13 @@ use App\Http\Controllers\Divers\IndexCommunicationController;
 use App\Http\Controllers\Divers\IndexDashboardCommissionsController;
 use App\Http\Controllers\Divers\IndexDashboardController;
 use App\Http\Controllers\Divers\IndexDashboardDepensesController;
+use App\Http\Controllers\Divers\IndexDashboardEcartsController;
 use App\Http\Controllers\Divers\IndexDashboardRhController;
 use App\Http\Controllers\Divers\IndexDashboardStockController;
 use App\Http\Controllers\Divers\IndexDashboardVehiculesController;
 use App\Http\Controllers\Divers\MarkReadContactController;
 use App\Http\Controllers\Divers\UnreadCountContactController;
-use App\Http\Controllers\EmployeController;
 use App\Http\Controllers\EquipeLivraisonController;
-use App\Http\Controllers\FonctionRhController;
 use App\Http\Controllers\FournisseurController;
 use App\Http\Controllers\ImportVehiculesMajController;
 use App\Http\Controllers\InstallWizard\ResolvePhoneInstallWizardController;
@@ -244,16 +242,34 @@ use App\Http\Controllers\Rh\Absences\ShowAbsenceController;
 use App\Http\Controllers\Rh\Absences\StoreAbsenceController;
 use App\Http\Controllers\Rh\Absences\UpdateAbsenceController;
 use App\Http\Controllers\Rh\AffectationRemunerationController;
+use App\Http\Controllers\Rh\Contrats\CreateContratController;
+use App\Http\Controllers\Rh\Contrats\DestroyContratController;
+use App\Http\Controllers\Rh\Contrats\EditContratController;
 use App\Http\Controllers\Rh\Contrats\EnregistrerSignatureContratController;
 use App\Http\Controllers\Rh\Contrats\GenererDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\IndexContratController;
 use App\Http\Controllers\Rh\Contrats\ShowDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\StoreContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerContratController;
 use App\Http\Controllers\Rh\Contrats\TelechargerDocumentContratController;
+use App\Http\Controllers\Rh\Contrats\UpdateContratController;
 use App\Http\Controllers\Rh\Employes\AnnulerDepartEmployeController;
+use App\Http\Controllers\Rh\Employes\CreateEmployeController;
 use App\Http\Controllers\Rh\Employes\DesignerPdgController;
+use App\Http\Controllers\Rh\Employes\DestroyEmployeController;
+use App\Http\Controllers\Rh\Employes\EditEmployeController;
 use App\Http\Controllers\Rh\Employes\EnregistrerDepartEmployeController;
+use App\Http\Controllers\Rh\Employes\IndexEmployeController;
 use App\Http\Controllers\Rh\Employes\RechercherContactUrgenceController;
 use App\Http\Controllers\Rh\Employes\RechercherTelephoneEmployeController;
+use App\Http\Controllers\Rh\Employes\ShowEmployeController;
+use App\Http\Controllers\Rh\Employes\StoreEmployeController;
+use App\Http\Controllers\Rh\Employes\TransfererSiteEmployeController;
+use App\Http\Controllers\Rh\Employes\UpdateEmployeController;
+use App\Http\Controllers\Rh\Fonctions\IndexFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\StoreFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\ToggleFonctionRhController;
+use App\Http\Controllers\Rh\Fonctions\UpdateFonctionRhController;
 use App\Http\Controllers\Rh\Imports\AbandonnerImportRhController;
 use App\Http\Controllers\Rh\Imports\ConfirmImportRhController;
 use App\Http\Controllers\Rh\Imports\CreateImportRhController;
@@ -266,7 +282,10 @@ use App\Http\Controllers\Rh\ModelesContrat\ChangerStatutModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\EditModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\IndexModeleContratController;
 use App\Http\Controllers\Rh\ModelesContrat\UpdateModeleContratController;
-use App\Http\Controllers\Rh\MotifsAbsence\MotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\IndexMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\StoreMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\ToggleMotifAbsenceController;
+use App\Http\Controllers\Rh\MotifsAbsence\UpdateMotifAbsenceController;
 use App\Http\Controllers\Rh\SaisieRemunerationController;
 use App\Http\Controllers\Rh\Services\IndexServiceRhController;
 use App\Http\Controllers\Rh\Services\StoreServiceRhController;
@@ -502,7 +521,12 @@ Route::prefix('backoffice')->group(function () {
             ->middleware(['module:'.ModuleFeature::PRODUITS, 'tableau-de-bord:'.TableauDeBordFeature::STOCK])
             ->name('dashboard.stock');
 
-        // Tableau de bord RH — un bloc par liste RH consultable (Employés, Contrats, Absences), même périmètre d'agences.
+        // Tableau de bord des écarts de stock — même droit de lecture que les transferts, agences de l'utilisateur.
+        Route::get('tableau-de-bord/ecarts', IndexDashboardEcartsController::class)
+            ->middleware(['module:'.ModuleFeature::LOGISTIQUE, 'tableau-de-bord:'.TableauDeBordFeature::ECARTS])
+            ->name('dashboard.ecarts');
+
+        // Tableau de bord RH — un bloc par liste RH consultable (Employés, Contrats, Absences, Transmission de paie, Paiement salaire), même périmètre d'agences.
         Route::get('tableau-de-bord/rh', IndexDashboardRhController::class)
             ->middleware(['module:'.ModuleFeature::RH, 'tableau-de-bord:'.TableauDeBordFeature::RH])
             ->name('dashboard.rh');
@@ -1043,8 +1067,16 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{importRh}/abandonner', AbandonnerImportRhController::class)->name('abandon');
                 Route::get('{importRh}/erreurs', ErreursImportRhController::class)->name('erreurs');
             });
-            Route::resource('employes', EmployeController::class);
-            Route::patch('employes/{employe}/transferer-site', [EmployeController::class, 'transfererSite'])
+            // Contrôleurs à action unique (lots RH-1a et RH-1b) ; noms, URI, méthodes et paramètre
+            // {employe} identiques à l'ancien Route::resource('employes', ...).
+            Route::get('employes', IndexEmployeController::class)->name('employes.index');
+            Route::get('employes/create', CreateEmployeController::class)->name('employes.create');
+            Route::post('employes', StoreEmployeController::class)->name('employes.store');
+            Route::get('employes/{employe}', ShowEmployeController::class)->name('employes.show');
+            Route::get('employes/{employe}/edit', EditEmployeController::class)->name('employes.edit');
+            Route::match(['put', 'patch'], 'employes/{employe}', UpdateEmployeController::class)->name('employes.update');
+            Route::delete('employes/{employe}', DestroyEmployeController::class)->name('employes.destroy');
+            Route::patch('employes/{employe}/transferer-site', TransfererSiteEmployeController::class)
                 ->name('employes.transferer-site');
             Route::post('employes/{employe}/depart', EnregistrerDepartEmployeController::class)->name('employes.depart.store');
             Route::delete('employes/{employe}/depart', AnnulerDepartEmployeController::class)->name('employes.depart.destroy');
@@ -1053,15 +1085,13 @@ Route::prefix('backoffice')->group(function () {
             // Pas de create()/edit() : la création/modification se fait exclusivement en popup
             // (écran Fonctions RH ou sélecteur embarqué Employé/validation de compte), mirroring
             // les routes produits/categories — jamais de navigation vers une page dédiée.
-            // ->parameters(...) : Laravel générerait {fonctions_rh} (pluriel) par défaut pour ce
-            // nom de ressource composé — ne correspond pas au paramètre {fonction_rh} (singulier)
-            // attendu par FonctionRhController (et déjà utilisé par la route toggle ci-dessous),
-            // ce qui ferait échouer silencieusement le binding implicite (modèle vide injecté,
-            // jamais une 404/500 franche) sur update().
-            Route::resource('fonctions-rh', FonctionRhController::class)
-                ->parameters(['fonctions-rh' => 'fonction_rh'])
-                ->only(['index', 'store', 'update']);
-            Route::patch('fonctions-rh/{fonction_rh}/toggle', [FonctionRhController::class, 'toggle'])
+            // Fonctions RH : contrôleurs à action unique. Paramètre {fonction_rh} (singulier), lié à
+            // $fonctionRh dans les contrôleurs : noms, URI et méthodes identiques à l'ancien
+            // Route::resource('fonctions-rh', ...)->parameters(['fonctions-rh' => 'fonction_rh']).
+            Route::get('fonctions-rh', IndexFonctionRhController::class)->name('fonctions-rh.index');
+            Route::post('fonctions-rh', StoreFonctionRhController::class)->name('fonctions-rh.store');
+            Route::match(['put', 'patch'], 'fonctions-rh/{fonction_rh}', UpdateFonctionRhController::class)->name('fonctions-rh.update');
+            Route::patch('fonctions-rh/{fonction_rh}/toggle', ToggleFonctionRhController::class)
                 ->name('fonctions-rh.toggle');
             // Services RH : référentiel par organisation (permission rh-referentiels.gerer).
             Route::get('services-rh', IndexServiceRhController::class)->name('services-rh.index');
@@ -1069,10 +1099,10 @@ Route::prefix('backoffice')->group(function () {
             Route::put('services-rh/{serviceRh}', UpdateServiceRhController::class)->name('services-rh.update');
             Route::patch('services-rh/{serviceRh}/toggle', ToggleServiceRhController::class)->name('services-rh.toggle');
             // Motifs d'absence : référentiel par organisation (permission rh-referentiels.gerer, docs/rh-absences.md).
-            Route::get('motifs-absence', [MotifAbsenceController::class, 'index'])->name('motifs-absence.index');
-            Route::post('motifs-absence', [MotifAbsenceController::class, 'store'])->name('motifs-absence.store');
-            Route::put('motifs-absence/{motifAbsence}', [MotifAbsenceController::class, 'update'])->name('motifs-absence.update');
-            Route::patch('motifs-absence/{motifAbsence}/toggle', [MotifAbsenceController::class, 'toggle'])->name('motifs-absence.toggle');
+            Route::get('motifs-absence', IndexMotifAbsenceController::class)->name('motifs-absence.index');
+            Route::post('motifs-absence', StoreMotifAbsenceController::class)->name('motifs-absence.store');
+            Route::put('motifs-absence/{motifAbsence}', UpdateMotifAbsenceController::class)->name('motifs-absence.update');
+            Route::patch('motifs-absence/{motifAbsence}/toggle', ToggleMotifAbsenceController::class)->name('motifs-absence.toggle');
             // Absences des salariés : saisie, modification, annulation logique (docs/rh-absences.md, ADR 0070).
             Route::prefix('absences')->name('absences.')->group(function () {
                 Route::get('/', IndexAbsenceController::class)->name('index');
@@ -1120,7 +1150,14 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{transmission}/transmettre', [TransmissionPaieController::class, 'transmettre'])->name('transmettre');
                 Route::post('{transmission}/annuler-validation', [TransmissionPaieController::class, 'annulerValidation'])->name('annuler-validation');
             });
-            Route::resource('contrats', ContratController::class)->except(['show']);
+            // Contrôleurs à action unique (lots C-1 et C-2) ; noms, URI, méthodes et paramètre
+            // {contrat} identiques à l'ancien Route::resource('contrats', ...)->except(['show']).
+            Route::get('contrats', IndexContratController::class)->name('contrats.index');
+            Route::get('contrats/create', CreateContratController::class)->name('contrats.create');
+            Route::post('contrats', StoreContratController::class)->name('contrats.store');
+            Route::get('contrats/{contrat}/edit', EditContratController::class)->name('contrats.edit');
+            Route::match(['put', 'patch'], 'contrats/{contrat}', UpdateContratController::class)->name('contrats.update');
+            Route::delete('contrats/{contrat}', DestroyContratController::class)->name('contrats.destroy');
             // Contrat de travail généré (docs/rh-contrat-pdf.md, ADR 0044) ; ?preview=1 = aperçu.
             Route::get('contrats/{contrat}/pdf', TelechargerContratController::class)->name('contrats.pdf');
             Route::get('contrats/{contrat}/document', ShowDocumentContratController::class)->name('contrats.document');

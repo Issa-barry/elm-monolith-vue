@@ -11,14 +11,16 @@ use App\Models\TransmissionPaie;
 use App\Models\TransmissionPaieLigne;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Support\Rh\Paie\PeriodePaie;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Seul point d'écriture des transmissions mensuelles RH → Comptabilité (docs/transmission-paie.md,
- * ADR 0040).
+ * Seul point d'écriture des transmissions RH → Comptabilité (docs/transmission-paie.md, ADR 0040) :
+ * une par mois, ou une par quinzaine si l'organisation paie deux fois par mois (ADR 0073). Chaque
+ * période a ses propres versions : valider la 1re quinzaine ne touche jamais la 2e.
  *
  * Brouillon (montants calculés, recalculés automatiquement à l'ouverture et avant la validation)
  * → validée par les RH : figée (empreinte) ET aussitôt disponible pour la Comptabilité — statut
@@ -29,7 +31,7 @@ use Illuminate\Validation\ValidationException;
  *
  * Les droits (`rh-transmissions-paie.preparer`, `.valider`, `.transmettre`) et l'organisation sont
  * contrôlés ICI. Une transmission couvre tous les salariés de l'organisation : préparer, valider et
- * transmettre exigent d'agir sur toutes les agences. Les opérations d'un même mois sont
+ * transmettre exigent d'agir sur toutes les agences. Les opérations d'une même période sont
  * sérialisées par un verrou sur l'organisation.
  */
 class TransmissionPaieService
@@ -45,25 +47,28 @@ class TransmissionPaieService
     public function __construct(
         private readonly CalculElementsPaieService $calcul,
         private readonly AuditLogService $audit,
+        private readonly RythmePaieService $rythme,
     ) {}
 
     /**
-     * Prépare un brouillon pour le mois. Une version figée existe déjà : c'est une nouvelle version
-     * (correction), motif obligatoire.
+     * Prépare un brouillon pour la période : le mois entier au rythme mensuel, la 1re ou la 2e
+     * quinzaine au rythme « deux fois par mois » (ADR 0073). Une version figée existe déjà : c'est
+     * une nouvelle version (correction), motif obligatoire.
      */
-    public function preparer(User $acteur, int $annee, int $mois, ?string $motif = null): TransmissionPaie
+    public function preparer(User $acteur, int $annee, int $mois, ?string $motif = null, int $quinzaine = PeriodePaie::MOIS_ENTIER): TransmissionPaie
     {
         $organizationId = $this->organisationDe($acteur);
         $this->exigerDroit($acteur, self::PERMISSION_PREPARER);
         $this->exigerPerimetreComplet($acteur);
+        $periode = new PeriodePaie($annee, $mois, $quinzaine);
 
         try {
-            return DB::transaction(function () use ($acteur, $organizationId, $annee, $mois, $motif) {
+            return DB::transaction(function () use ($acteur, $organizationId, $periode, $motif) {
                 $this->verrouillerOrganisation($organizationId);
-                $this->assertComptabiliteNAPasValide($organizationId, $annee, $mois);
+                $this->rythme->exigerPeriodeConforme($organizationId, $periode);
+                $this->assertComptabiliteNAPasValide($organizationId, $periode);
 
-                $versions = TransmissionPaie::where('organization_id', $organizationId)
-                    ->where('annee', $annee)->where('mois', $mois)
+                $versions = TransmissionPaie::deLaPeriode($organizationId, $periode)
                     ->orderByDesc('version')
                     ->lockForUpdate()
                     ->get();
@@ -71,7 +76,7 @@ class TransmissionPaieService
                 $brouillon = $versions->firstWhere('statut', StatutTransmissionPaie::BROUILLON);
                 if ($brouillon !== null) {
                     throw ValidationException::withMessages([
-                        'mois' => "Un brouillon existe déjà pour ce mois (version {$brouillon->version}) : recalculez-le ou abandonnez-le.",
+                        'mois' => 'Un brouillon existe déjà pour '.($periode->estMoisEntier() ? 'ce mois' : 'cette quinzaine')." (version {$brouillon->version}) : recalculez-le ou abandonnez-le.",
                     ]);
                 }
 
@@ -82,12 +87,13 @@ class TransmissionPaieService
                     ]);
                 }
 
-                $resultat = $this->calcul->calculer($organizationId, $annee, $mois);
+                $resultat = $this->calcul->calculer($organizationId, $periode->annee, $periode->mois, $periode->quinzaine);
 
                 $transmission = TransmissionPaie::create([
                     'organization_id' => $organizationId,
-                    'annee' => $annee,
-                    'mois' => $mois,
+                    'annee' => $periode->annee,
+                    'mois' => $periode->mois,
+                    'quinzaine' => $periode->quinzaine,
                     'version' => ((int) $versions->max('version')) + 1,
                     'statut' => StatutTransmissionPaie::BROUILLON->value,
                     'motif' => filled($motif) ? trim($motif) : null,
@@ -100,14 +106,20 @@ class TransmissionPaieService
 
                 $this->journaliser($transmission, AuditEvent::CREATED, $acteur, null, $this->instantane($transmission),
                     $precedente === null
-                        ? "Transmission de {$transmission->libelleMois()} préparée (version {$transmission->version})"
-                        : "Version {$transmission->version} de {$transmission->libelleMois()} ouverte : ".trim((string) $motif));
+                        ? "Transmission de {$transmission->libellePeriode()} préparée (version {$transmission->version})"
+                        : "Version {$transmission->version} de {$transmission->libellePeriode()} ouverte : ".trim((string) $motif));
 
                 return $transmission;
             });
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['mois' => 'Une version de ce mois vient d\'être préparée. Rechargez la page.']);
+            throw ValidationException::withMessages(['mois' => 'Une version de '.($periode->estMoisEntier() ? 'ce mois' : 'cette quinzaine').' vient d\'être préparée. Rechargez la page.']);
         }
+    }
+
+    /** Recalcul d'une version à partir des données RH du moment, pour sa période. */
+    private function calculerPour(TransmissionPaie $transmission): array
+    {
+        return $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois, (int) $transmission->quinzaine);
     }
 
     /** Recalcule un brouillon à partir des données RH actuelles. */
@@ -121,10 +133,10 @@ class TransmissionPaieService
             $this->verrouillerOrganisation($transmission->organization_id);
             $transmission = $this->verrouiller($transmission);
             $this->exigerStatut($transmission, StatutTransmissionPaie::BROUILLON, 'Seul un brouillon se recalcule : une version figée ne change plus.');
-            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->annee, $transmission->mois);
+            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->periode());
 
-            $resultat = $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois);
-            $this->persisterCalcul($transmission, $resultat, $acteur, "Brouillon de {$transmission->libelleMois()} recalculé");
+            $resultat = $this->calculerPour($transmission);
+            $this->persisterCalcul($transmission, $resultat, $acteur, "Brouillon de {$transmission->libellePeriode()} recalculé");
 
             return $transmission;
         });
@@ -140,7 +152,7 @@ class TransmissionPaieService
         if ($transmission->statut !== StatutTransmissionPaie::BROUILLON
             || $transmission->organization_id !== $acteur->organization_id
             || ! $acteur->can(self::PERMISSION_PREPARER) || ! $acteur->agitSurToutesLesAgences()
-            || $this->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois)) {
+            || $this->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois, (int) $transmission->quinzaine)) {
             return false;
         }
 
@@ -151,12 +163,12 @@ class TransmissionPaieService
                 return false;
             }
 
-            $resultat = $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois);
+            $resultat = $this->calculerPour($transmission);
             if ($resultat['empreinte'] === $transmission->empreinte) {
                 return false;
             }
 
-            $this->persisterCalcul($transmission, $resultat, $acteur, "Brouillon de {$transmission->libelleMois()} recalculé automatiquement (données RH modifiées)");
+            $this->persisterCalcul($transmission, $resultat, $acteur, "Brouillon de {$transmission->libellePeriode()} recalculé automatiquement (données RH modifiées)");
 
             return true;
         });
@@ -165,7 +177,7 @@ class TransmissionPaieService
     /** Le brouillon reflète-t-il les données RH du moment ? Lecture seule (Comptabilité, lecteurs). */
     public function estAJour(TransmissionPaie $transmission): bool
     {
-        return $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois)['empreinte']
+        return $this->calculerPour($transmission)['empreinte']
             === $transmission->empreinte;
     }
 
@@ -200,7 +212,7 @@ class TransmissionPaieService
                 'abandonnee_le' => now(),
             ]);
             $this->journaliser($transmission, AuditEvent::CANCELLED, $acteur, ['statut' => StatutTransmissionPaie::BROUILLON->value],
-                ['statut' => StatutTransmissionPaie::ABANDONNEE->value], "Brouillon de {$transmission->libelleMois()} abandonné");
+                ['statut' => StatutTransmissionPaie::ABANDONNEE->value], "Brouillon de {$transmission->libellePeriode()} abandonné");
 
             return $transmission;
         });
@@ -228,9 +240,9 @@ class TransmissionPaieService
             $this->verrouillerOrganisation($transmission->organization_id);
             $transmission = $this->verrouiller($transmission);
             $this->exigerStatut($transmission, StatutTransmissionPaie::BROUILLON, 'Seul un brouillon peut être validé.');
-            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->annee, $transmission->mois);
+            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->periode());
 
-            $actuel = $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois);
+            $actuel = $this->calculerPour($transmission);
             $bloquantes = array_filter($actuel['anomalies'], fn (array $a) => $a['niveau'] === 'bloquante');
             if ($bloquantes !== []) {
                 throw ValidationException::withMessages([
@@ -246,8 +258,7 @@ class TransmissionPaieService
 
             // La version disponible jusqu'ici pour la Comptabilité (et une ancienne version validée
             // jamais mise à disposition) est remplacée dès maintenant.
-            TransmissionPaie::where('organization_id', $transmission->organization_id)
-                ->where('annee', $transmission->annee)->where('mois', $transmission->mois)
+            TransmissionPaie::deLaPeriode($transmission->organization_id, $transmission->periode())
                 ->whereIn('statut', [StatutTransmissionPaie::VALIDEE->value, StatutTransmissionPaie::TRANSMISE->value])
                 ->whereKeyNot($transmission->id)
                 ->get()
@@ -262,7 +273,7 @@ class TransmissionPaieService
             ]);
             $this->journaliser($transmission, AuditEvent::VALIDATED, $acteur, ['statut' => StatutTransmissionPaie::BROUILLON->value],
                 ['statut' => StatutTransmissionPaie::TRANSMISE->value, 'empreinte' => $transmission->empreinte],
-                "Version {$transmission->version} de {$transmission->libelleMois()} validée et figée : disponible pour la Comptabilité");
+                "Version {$transmission->version} de {$transmission->libellePeriode()} validée et figée : disponible pour la Comptabilité");
 
             return $transmission;
         });
@@ -286,13 +297,12 @@ class TransmissionPaieService
                 throw ValidationException::withMessages(['transmission' => 'Cette version a déjà été transmise.']);
             }
             $this->exigerStatut($transmission, StatutTransmissionPaie::VALIDEE, 'Seule une version validée peut être transmise.');
-            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->annee, $transmission->mois);
+            $this->assertComptabiliteNAPasValide($transmission->organization_id, $transmission->periode());
             if (! $this->estIntegre($transmission)) {
                 throw ValidationException::withMessages(['transmission' => 'Le contenu de cette version ne correspond plus à son empreinte : transmission refusée.']);
             }
 
-            TransmissionPaie::where('organization_id', $transmission->organization_id)
-                ->where('annee', $transmission->annee)->where('mois', $transmission->mois)
+            TransmissionPaie::deLaPeriode($transmission->organization_id, $transmission->periode())
                 ->where('statut', StatutTransmissionPaie::TRANSMISE->value)
                 ->get()
                 ->each(fn (TransmissionPaie $ancienne) => $this->remplacer($ancienne, $transmission, $acteur));
@@ -304,7 +314,7 @@ class TransmissionPaieService
             ]);
             $this->journaliser($transmission, AuditEvent::TRANSMITTED, $acteur, ['statut' => StatutTransmissionPaie::VALIDEE->value],
                 ['statut' => StatutTransmissionPaie::TRANSMISE->value],
-                "Version {$transmission->version} de {$transmission->libelleMois()} transmise à la Comptabilité");
+                "Version {$transmission->version} de {$transmission->libellePeriode()} transmise à la Comptabilité");
 
             return $transmission;
         });
@@ -336,7 +346,7 @@ class TransmissionPaieService
             $transmission->update(['statut' => StatutTransmissionPaie::VALIDATION_ANNULEE->value]);
             $this->journaliser($transmission, AuditEvent::CANCELLED, $acteur, ['statut' => $avant],
                 ['statut' => StatutTransmissionPaie::VALIDATION_ANNULEE->value, 'motif' => $motif],
-                "Validation de la version {$transmission->version} de {$transmission->libelleMois()} annulée : {$motif}");
+                "Validation de la version {$transmission->version} de {$transmission->libellePeriode()} annulée : {$motif}");
 
             // La version que celle-ci avait remplacée redevient la version de la Comptabilité.
             $precedente = $transmission->version_precedente_id !== null
@@ -349,8 +359,7 @@ class TransmissionPaieService
                     "Version {$precedente->version} de nouveau disponible pour la Comptabilité (validation de la version {$transmission->version} annulée)");
             }
 
-            $brouillon = TransmissionPaie::where('organization_id', $transmission->organization_id)
-                ->where('annee', $transmission->annee)->where('mois', $transmission->mois)
+            $brouillon = TransmissionPaie::deLaPeriode($transmission->organization_id, $transmission->periode())
                 ->where('statut', StatutTransmissionPaie::BROUILLON->value)
                 ->first();
 
@@ -385,7 +394,7 @@ class TransmissionPaieService
                 'transmission' => 'La Comptabilité a déjà repris cette version : la correction passe par une nouvelle version ou par le mois suivant.',
             ]);
         }
-        if ($this->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois)) {
+        if ($this->comptabiliteAValide($transmission->organization_id, $transmission->annee, $transmission->mois, (int) $transmission->quinzaine)) {
             throw ValidationException::withMessages([
                 'transmission' => 'La Comptabilité a déjà validé, payé ou clôturé la paie de ce mois : la correction se fait sur le mois suivant.',
             ]);
@@ -395,18 +404,18 @@ class TransmissionPaieService
     /** Nouveau brouillon recalculé, numéroté à la suite, rattaché à la dernière version figée. */
     private function ouvrirBrouillon(TransmissionPaie $origine, User $acteur, string $motif): TransmissionPaie
     {
-        $versions = TransmissionPaie::where('organization_id', $origine->organization_id)
-            ->where('annee', $origine->annee)->where('mois', $origine->mois)
+        $versions = TransmissionPaie::deLaPeriode($origine->organization_id, $origine->periode())
             ->orderByDesc('version')
             ->lockForUpdate()
             ->get();
         $precedente = $versions->first(fn (TransmissionPaie $t) => $t->statut->estFigee());
-        $resultat = $this->calcul->calculer($origine->organization_id, $origine->annee, $origine->mois);
+        $resultat = $this->calculerPour($origine);
 
         $brouillon = TransmissionPaie::create([
             'organization_id' => $origine->organization_id,
             'annee' => $origine->annee,
             'mois' => $origine->mois,
+            'quinzaine' => (int) $origine->quinzaine,
             'version' => ((int) $versions->max('version')) + 1,
             'statut' => StatutTransmissionPaie::BROUILLON->value,
             'motif' => $motif,
@@ -417,7 +426,7 @@ class TransmissionPaieService
         ]);
         $this->enregistrerLignes($brouillon, $resultat['lignes']);
         $this->journaliser($brouillon, AuditEvent::CREATED, $acteur, null, $this->instantane($brouillon),
-            "Version {$brouillon->version} de {$brouillon->libelleMois()} ouverte : {$motif}");
+            "Version {$brouillon->version} de {$brouillon->libellePeriode()} ouverte : {$motif}");
 
         return $brouillon;
     }
@@ -475,7 +484,7 @@ class TransmissionPaieService
      */
     public function changementsDepuis(TransmissionPaie $transmission): array
     {
-        $actuel = $this->calcul->calculer($transmission->organization_id, $transmission->annee, $transmission->mois);
+        $actuel = $this->calculerPour($transmission);
 
         return $this->differences(
             TransmissionPaieLigne::where('transmission_paie_id', $transmission->id)->get(),
@@ -543,22 +552,25 @@ class TransmissionPaieService
     }
 
     /**
-     * La Comptabilité a validé la paie de ce mois : plus de nouvelle version, les changements
-     * passeront en régularisation du mois suivant (lot 5).
+     * Période de paie (mois ou quinzaine) validée, payée ou clôturée par la Comptabilité : plus de
+     * nouvelle version, les changements passeront en régularisation de la période suivante.
      */
-    /** Période de paie validée, payée ou clôturée par la Comptabilité. */
-    public function comptabiliteAValide(string $organizationId, int $annee, int $mois): bool
+    public function comptabiliteAValide(string $organizationId, int $annee, int $mois, int $quinzaine = PeriodePaie::MOIS_ENTIER): bool
     {
-        $periode = PaiePeriode::where('organization_id', $organizationId)->where('annee', $annee)->where('mois', $mois)->first();
+        $periode = PaiePeriode::where('organization_id', $organizationId)
+            ->where('annee', $annee)->where('mois', $mois)->where('quinzaine', $quinzaine)
+            ->first();
 
         return $periode !== null && $periode->statut instanceof StatutPeriodePaie && $periode->statut->estVerrouille();
     }
 
-    private function assertComptabiliteNAPasValide(string $organizationId, int $annee, int $mois): void
+    private function assertComptabiliteNAPasValide(string $organizationId, PeriodePaie $periode): void
     {
-        if ($this->comptabiliteAValide($organizationId, $annee, $mois)) {
+        if ($this->comptabiliteAValide($organizationId, $periode->annee, $periode->mois, $periode->quinzaine)) {
             throw ValidationException::withMessages([
-                'mois' => 'La Comptabilité a déjà validé la paie de ce mois : il ne peut plus recevoir de nouvelle version.',
+                'mois' => $periode->estMoisEntier()
+                    ? 'La Comptabilité a déjà validé la paie de ce mois : il ne peut plus recevoir de nouvelle version.'
+                    : 'La Comptabilité a déjà validé la paie de cette quinzaine : elle ne peut plus recevoir de nouvelle version.',
             ]);
         }
     }
@@ -633,7 +645,7 @@ class TransmissionPaieService
         $this->audit->record($transmission, $evenement, $acteur, $avant, $apres, [
             'module' => self::MODULE_AUDIT,
             'description' => $description,
-            'periode' => sprintf('%02d/%d', $transmission->mois, $transmission->annee),
+            'periode' => sprintf('%02d/%d', $transmission->mois, $transmission->annee).((int) $transmission->quinzaine > 0 ? ' Q'.$transmission->quinzaine : ''),
             'version' => $transmission->version,
         ]);
     }

@@ -24,6 +24,9 @@ class PaiePaiement extends Model
         'compte_tresorerie_id',
         'note',
         'created_by',
+        // Idempotence (ADR 0073, lot 2) : clé d'opération de l'écran et empreinte de ses paramètres.
+        'operation_id',
+        'operation_empreinte',
     ];
 
     protected $casts = [

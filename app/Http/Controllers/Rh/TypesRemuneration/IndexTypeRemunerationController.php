@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TypeRemuneration;
 use App\Services\Rh\AffectationRemunerationService;
 use App\Services\Rh\Paie\CalendrierPaieService;
+use App\Services\Rh\Paie\RythmePaieService;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -69,7 +70,10 @@ class IndexTypeRemunerationController extends Controller
             'periodicites' => PeriodiciteRemuneration::options(),
             'natures_montant' => NatureMontantRemuneration::options(),
             'statuts' => StatutTypeRemuneration::options(),
-            'premier_jour_modifiable' => app(CalendrierPaieService::class)->premierJourModifiable($orgId)?->toDateString(),
+            'premier_jour_modifiable' => app(CalendrierPaieService::class)->premierJourModifiableMensuel($orgId)?->toDateString(),
+            // Prime « Tous les 2 semaines » : figée quinzaine par quinzaine, proposée seulement à la paie par quinzaine (ADR 0073).
+            'premier_jour_modifiable_quinzaine' => app(CalendrierPaieService::class)->premierJourModifiable($orgId)?->toDateString(),
+            'paie_par_quinzaine' => app(RythmePaieService::class)->paieParQuinzaineActuelleOuPrevue($orgId),
         ]);
     }
 }

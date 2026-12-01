@@ -19,10 +19,13 @@ interface SourceDonneesPaie
      *
      * @return array{version: int, nb_salaries: int, total_verse: float, total_valorise: float, nb_anomalies_bloquantes: int, a_jour: bool, preparee_le: ?string}|null
      */
-    public function brouillonEnCours(string $organizationId, int $annee, int $mois): ?array;
+    public function brouillonEnCours(string $organizationId, int $annee, int $mois, int $quinzaine = 0): ?array;
 
-    /** Version validée par les RH en vigueur pour le mois (null si aucune). */
-    public function transmissionCourante(string $organizationId, int $annee, int $mois): ?TransmissionPaie;
+    /**
+     * Version validée par les RH en vigueur pour la période (null si aucune). Quinzaine : 0 = mois
+     * entier, 1 ou 2 au rythme « deux fois par mois » (ADR 0073).
+     */
+    public function transmissionCourante(string $organizationId, int $annee, int $mois, int $quinzaine = 0): ?TransmissionPaie;
 
     /**
      * Lignes figées d'une version transmise (ou remplacée, pour l'historique). Refus si le contenu ne
@@ -39,7 +42,7 @@ interface SourceDonneesPaie
      *
      * @return Collection<int, array{employe_id: string, nom: string, site_id: ?string, montant: float}>
      */
-    public function estimationVersements(string $organizationId, int $annee, int $mois): Collection;
+    public function estimationVersements(string $organizationId, int $annee, int $mois, int $quinzaine = 0): Collection;
 
     /**
      * Marque une version transmise comme reprise par la Comptabilité. Une même version n'est

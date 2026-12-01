@@ -37,6 +37,8 @@ class DepenseTest extends TestCase
             'depenses.create',
             'depenses.update',
             'depenses.delete',
+            'depenses.valider',
+            'depenses.rejeter',
         ]);
         $this->actingAs($this->user);
 

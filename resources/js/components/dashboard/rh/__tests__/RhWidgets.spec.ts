@@ -3,8 +3,14 @@ import RhCartesWidget from '@/components/dashboard/rh/RhCartesWidget.vue';
 import RhDossiersWidget from '@/components/dashboard/rh/RhDossiersWidget.vue';
 import RhFinsCddWidget from '@/components/dashboard/rh/RhFinsCddWidget.vue';
 import RhMotifsWidget from '@/components/dashboard/rh/RhMotifsWidget.vue';
+import RhPrimesTypesWidget from '@/components/dashboard/rh/RhPrimesTypesWidget.vue';
 import { nombreTexte, pluriel } from '@/components/dashboard/rh/nombres';
-import type { AbsencesRh, FinCddRh } from '@/types/dashboard-rh';
+import type {
+    AbsencesRh,
+    FinCddRh,
+    PaieRh,
+    PrimesRh,
+} from '@/types/dashboard-rh';
 import { mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { describe, expect, it, vi } from 'vitest';
@@ -384,5 +390,205 @@ describe('RhFinsCddWidget', () => {
         );
         expect(texte(lignes[1].text())).toContain('Binta BAH');
         expect(texte(lignes[1].text())).toContain('Se termine dans 14 jours');
+    });
+});
+
+const primes = (champs: Partial<PrimesRh> = {}): PrimesRh => ({
+    mois: [
+        {
+            annee: 2026,
+            mois: 11,
+            libelle: 'Novembre 2026',
+            statut: 'provisoire',
+        },
+    ],
+    primes: 700_000,
+    avantages: 150_000,
+    total_verse: 4_700_000,
+    beneficiaires: 2,
+    salaries: 3,
+    par_type: [],
+    ...champs,
+});
+
+const paie = (champs: Partial<PaieRh> = {}): PaieRh => ({
+    mois: ['Octobre 2026'],
+    masse_salariale: 3_200_000,
+    primes: 200_000,
+    net: 3_100_000,
+    paye: 2_500_000,
+    reste: 600_000,
+    salaries: 2,
+    salaries_a_payer: 1,
+    ...champs,
+});
+
+describe('RhCartesWidget — primes et paie (lot R2)', () => {
+    const sansR1 = {
+        effectifs: null,
+        sansDateEmbauche: null,
+        contrats: null,
+        finsCdd: null,
+        absences: null,
+    };
+
+    it('affiche les primes provisoires du mois ouvert, montant complet en infobulle', () => {
+        const wrapper = mount(RhCartesWidget, {
+            props: { ...sansR1, primes: primes(), paie: null },
+        });
+
+        expect(wrapper.findAll('[data-testid^="kpi-"]')).toHaveLength(4);
+        expect(
+            texte(wrapper.find('[data-testid="rh-ligne-primes"]').text()),
+        ).toContain('paie de novembre 2026, provisoire');
+        expect(valeur(wrapper, 'primes-versees')).toBe('700 k');
+        expect(
+            wrapper
+                .find('[data-testid="kpi-primes-versees"] [data-slot="valeur"]')
+                .attributes('title'),
+        ).toBe('700 000 GNF');
+        expect(detail(wrapper, 'primes-versees')).toBe(
+            'Provisoire, avant validation RH',
+        );
+        expect(valeur(wrapper, 'beneficiaires')).toBe('2');
+        expect(detail(wrapper, 'beneficiaires')).toBe(
+            'sur 3 salariés de la paie',
+        );
+        // 700 000 / 4 700 000 = 14,89… % : une décimale, virgule française.
+        expect(valeur(wrapper, 'part-primes')).toBe('14,9 %');
+        expect(detail(wrapper, 'avantages')).toBe('Hors net à payer');
+    });
+
+    it('distingue les mois validés par les RH, provisoires ou sans paie', () => {
+        const valides = mount(RhCartesWidget, {
+            props: {
+                ...sansR1,
+                primes: primes({
+                    mois: [
+                        {
+                            annee: 2026,
+                            mois: 10,
+                            libelle: 'Octobre 2026',
+                            statut: 'valide',
+                        },
+                        {
+                            annee: 2026,
+                            mois: 11,
+                            libelle: 'Novembre 2026',
+                            statut: 'provisoire',
+                        },
+                    ],
+                }),
+            },
+        });
+        expect(
+            texte(valides.find('[data-testid="rh-ligne-primes"]').text()),
+        ).toContain(
+            '2 mois de paie, octobre 2026 – novembre 2026, 1 validé par les RH, 1 provisoire',
+        );
+        expect(detail(valides, 'primes-versees')).toBe('En partie provisoire');
+
+        const vide = mount(RhCartesWidget, {
+            props: {
+                ...sansR1,
+                primes: primes({ mois: [], primes: 0, total_verse: 0 }),
+            },
+        });
+        expect(
+            texte(vide.find('[data-testid="rh-ligne-primes"]').text()),
+        ).toContain('aucun mois de paie écoulé sur la période');
+        // Jamais « 0,0 % » sans rien de versé.
+        expect(valeur(vide, 'part-primes')).toBe('—');
+    });
+
+    it('affiche la paie validée, le reste à payer en ambre', () => {
+        const wrapper = mount(RhCartesWidget, {
+            props: { ...sansR1, primes: null, paie: paie() },
+        });
+
+        expect(
+            texte(wrapper.find('[data-testid="rh-ligne-paie"]').text()),
+        ).toContain('paie d’octobre 2026, validée par la Comptabilité');
+        expect(valeur(wrapper, 'masse-salariale')).toBe('3,2 M');
+        expect(detail(wrapper, 'paie-primes')).toBe(
+            '6,3 % de la masse salariale',
+        );
+        expect(detail(wrapper, 'paye')).toBe('sur 3 100 000 GNF net à payer');
+        expect(detail(wrapper, 'reste')).toBe('1 salarié à payer');
+        expect(
+            wrapper
+                .find('[data-testid="kpi-reste"] [data-slot="detail"]')
+                .classes(),
+        ).toContain('text-amber-600');
+
+        const solde = mount(RhCartesWidget, {
+            props: {
+                ...sansR1,
+                paie: paie({ mois: [], reste: 0, salaries_a_payer: 0 }),
+            },
+        });
+        expect(
+            texte(solde.find('[data-testid="rh-ligne-paie"]').text()),
+        ).toContain('aucun mois validé par la Comptabilité');
+        expect(
+            solde
+                .find('[data-testid="kpi-reste"] [data-slot="detail"]')
+                .classes(),
+        ).not.toContain('text-amber-600');
+    });
+});
+
+describe('RhPrimesTypesWidget', () => {
+    it('donne le montant, les bénéficiaires et la part de chaque type', () => {
+        const wrapper = mount(RhPrimesTypesWidget, {
+            props: {
+                lignes: [
+                    {
+                        cle: 't1',
+                        libelle: 'Transport',
+                        code: 'TRANSPORT',
+                        versement: 'verse',
+                        beneficiaires: 2,
+                        montant: 400_000,
+                    },
+                    {
+                        cle: 't2',
+                        libelle: 'Voiture',
+                        code: 'VOITURE',
+                        versement: 'valorise',
+                        beneficiaires: 1,
+                        montant: 100_000,
+                    },
+                ],
+            },
+            global,
+        });
+
+        const lignes = wrapper.findAll(
+            '[data-testid="rh-primes-types"] tbody tr',
+        );
+        expect(cellules(lignes[0])).toEqual([
+            'Transport TRANSPORT',
+            'Versée',
+            '2',
+            '400 000 GNF',
+            '80,0 %',
+        ]);
+        expect(cellules(lignes[1])).toEqual([
+            'Voiture VOITURE',
+            'Avantage en nature',
+            '1',
+            '100 000 GNF',
+            '20,0 %',
+        ]);
+    });
+
+    it('signale l’absence de prime', () => {
+        const wrapper = mount(RhPrimesTypesWidget, {
+            props: { lignes: [] },
+            global,
+        });
+
+        expect(wrapper.text()).toContain('Aucune prime sur la période');
     });
 });

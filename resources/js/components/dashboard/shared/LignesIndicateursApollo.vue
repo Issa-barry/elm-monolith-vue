@@ -58,6 +58,7 @@ const COULEUR_DETAIL: Record<TonIndicateur, string> = {
                 <div
                     class="mt-3.5 text-[31.5px] leading-[35px] font-bold whitespace-nowrap text-[var(--p-surface-900)] tabular-nums dark:text-[var(--p-surface-0)]"
                     data-slot="valeur"
+                    :title="carte.valeurComplete"
                 >
                     {{ carte.valeur }}
                 </div>

@@ -350,6 +350,8 @@ final class DepenseListingService
         $vehiculeNom = null;
         $concerneReelLabel = $labelCache[$cacheKey] ?? null;
         $impactMessage = $categorie?->impactMessage() ?? '';
+        $traitable = $user !== null && $d->statut === StatutDepense::SOUMIS
+            && $this->droitCreationDepense->peutValiderSurSite($user, $droitValidation, $d->site_id);
 
         if ($d->beneficiaire_type === 'vehicule' && $d->beneficiaire_id) {
             $vehiculeNom = $labelCache[$cacheKey] ?? null;
@@ -403,9 +405,9 @@ final class DepenseListingService
             'site' => $d->site ? ['id' => $d->site->id, 'nom' => $d->site->nom] : null,
             'user' => ['id' => $d->user->id, 'name' => $d->user->name],
             'validateur' => $d->validateur ? ['id' => $d->validateur->id, 'name' => $d->validateur->name] : null,
-            'can_valider' => $user && $d->statut === StatutDepense::SOUMIS
-                && $this->droitCreationDepense->peutValiderSurSite($user, $droitValidation, $d->site_id)
+            'can_valider' => $traitable && $user->can('depenses.valider')
                 && $this->droitCreationDepense->peutValiderMontant($user, $droitValidation, (float) $d->montant),
+            'can_rejeter' => $traitable && $user->can('depenses.rejeter'),
         ];
     }
 

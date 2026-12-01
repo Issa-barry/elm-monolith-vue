@@ -7,14 +7,19 @@ const permissions = new Set<string>();
 vi.mock('@/composables/usePermissions', () => ({
     usePermissions: () => ({ can: (p: string) => permissions.has(p) }),
 }));
-vi.mock('primevue/useconfirm', () => ({
-    useConfirm: () => ({ require: vi.fn() }),
+const { confirmRequire, toastAdd, routerDelete } = vi.hoisted(() => ({
+    confirmRequire: vi.fn(),
+    toastAdd: vi.fn(),
+    routerDelete: vi.fn(),
 }));
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }));
+vi.mock('primevue/useconfirm', () => ({
+    useConfirm: () => ({ require: confirmRequire }),
+}));
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }));
 vi.mock('@inertiajs/vue3', () => ({
     Head: { template: '<span />' },
     Link: { props: ['href'], template: '<a :href="href"><slot /></a>' },
-    router: { get: vi.fn(), delete: vi.fn(), visit: vi.fn() },
+    router: { get: vi.fn(), delete: routerDelete, visit: vi.fn() },
 }));
 vi.mock('@/layouts/AppLayout.vue', () => ({
     default: { template: '<div><slot /></div>' },
@@ -138,6 +143,28 @@ describe('Contrats — menu de ligne', () => {
         ).toBe('Fiche du contrat');
     });
 
+    it('affiche le motif du refus de suppression envoyé par le serveur', async () => {
+        const wrapper = monter();
+        const supprimer = wrapper
+            .findAll('dropdown-menu-item-stub')
+            .find((item) => item.text().includes('Supprimer'));
+        await supprimer!.trigger('click');
+        confirmRequire.mock.calls.at(-1)![0].accept();
+
+        const [url, options] = routerDelete.mock.calls.at(-1)!;
+        expect(url).toBe('/backoffice/contrats/01JCONTRAT');
+        options.onError({
+            contrat: 'Un contrat actif ne peut pas être supprimé.',
+        });
+        expect(toastAdd).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                severity: 'error',
+                summary: 'Suppression refusée',
+                detail: 'Un contrat actif ne peut pas être supprimé.',
+            }),
+        );
+    });
+
     it('n’affiche pas « Voir » sans le droit de voir les salaires', () => {
         permissions.delete('rh-remunerations.read');
 
@@ -186,5 +213,39 @@ describe('Contrats — colonne Primes', () => {
                 .find('[data-testid="nombre-primes"]')
                 .exists(),
         ).toBe(false);
+    });
+});
+
+describe('Contrats — colonne Contrat de travail', () => {
+    beforeEach(() => {
+        permissions.clear();
+        permissions.add('rh-contrats.read');
+        permissions.add('rh-remunerations.read');
+    });
+
+    const cellule = (surcharge: Record<string, unknown> = {}) =>
+        monter(surcharge).get('[data-testid="cellule-contrat-travail"]');
+
+    it('ouvre la page du contrat en un clic', () => {
+        expect(cellule().attributes('href')).toBe(
+            '/backoffice/contrats/01JCONTRAT/document',
+        );
+    });
+
+    it('ouvre la page pour préparer le PDF manquant d’un contrat actif', () => {
+        const c = cellule({ document_courant: null });
+        expect(c.attributes('href')).toBe(
+            '/backoffice/contrats/01JCONTRAT/document',
+        );
+        expect(c.text()).toBe('PDF à préparer');
+    });
+
+    it('reste un simple texte sans le droit d’ouvrir la page', () => {
+        permissions.delete('rh-remunerations.read');
+        expect(cellule().element.tagName).toBe('SPAN');
+        expect(
+            cellule({ document_courant: null, peut_generer: false }).element
+                .tagName,
+        ).toBe('SPAN');
     });
 });

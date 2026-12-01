@@ -12,6 +12,7 @@ use App\Services\ImportFlotte\Normalizers\ImportDateNormalizer;
 use App\Services\ImportFlotte\Normalizers\ImportMontantNormalizer;
 use App\Services\ImportFlotte\Normalizers\ImportTextNormalizer;
 use App\Services\ImportFlotte\Normalizers\ReferenceValueResolver;
+use App\Services\Rh\DossierEmployeService;
 use App\Services\Rh\PdgService;
 use App\Services\SiteScopeService;
 use Illuminate\Support\Collection;
@@ -49,6 +50,7 @@ class ImportRhParser
     public function __construct(
         private readonly SiteScopeService $siteScope,
         private readonly PdgService $pdg,
+        private readonly DossierEmployeService $dossier,
     ) {}
 
     /**
@@ -95,7 +97,7 @@ class ImportRhParser
             'lit_salaire' => $voitSalaires && $colonneSalaire,
             'peut_creer_contrat' => $acteur->can('rh-contrats.create'),
             'pdg_designe' => $this->pdg->actuel($acteur->organization_id) !== null,
-            'sites_ecriture' => $this->siteScope->assignedSiteIds($acteur),
+            'sites_ecriture' => $this->sitesEcriture($acteur),
             'employes' => Employe::with(['personne', 'service', 'fonction', 'contratActif'])
                 ->where('organization_id', $acteur->organization_id)
                 ->get()
@@ -181,7 +183,7 @@ class ImportRhParser
         }
 
         $sites = $contexte['sites_ecriture'];
-        if ($sites->isNotEmpty() && ($employe->site_id === null || ! $sites->contains($employe->site_id))) {
+        if ($sites !== null && ($employe->site_id === null || ! $sites->contains($employe->site_id))) {
             $resultat['erreurs'][] = 'Ce salarié ne relève pas de vos agences.';
 
             return null;
@@ -198,8 +200,7 @@ class ImportRhParser
         if ($erreur) {
             $resultat['erreurs'][] = "Date d'embauche : {$erreur}";
         } elseif ($date !== null && $date !== $actuelle) {
-            $resultat['mise_a_jour']['employe']['date_embauche'] = $date;
-            $this->changement($resultat, 'date_embauche', "Date d'embauche", $this->dateFr($actuelle), $this->dateFr($date));
+            $this->changerDateEmbauche($employe, $actuelle, $date, $resultat);
         }
 
         $service = $this->resoudreReferentiel($ligne[ColonnesImportRh::SERVICE] ?? null, $contexte['services'], 'Service', $resultat);
@@ -215,6 +216,20 @@ class ImportRhParser
         }
 
         return $date ?? $actuelle;
+    }
+
+    /** Nouvelle date d'embauche : même contrôle que la fiche (premier événement RH, décision A9). */
+    private function changerDateEmbauche(Employe $employe, ?string $actuelle, string $date, array &$resultat): void
+    {
+        $incoherence = $this->dossier->incoherenceDateEmbauche($employe, $date);
+        if ($incoherence !== null) {
+            $resultat['erreurs'][] = $incoherence;
+
+            return;
+        }
+
+        $resultat['mise_a_jour']['employe']['date_embauche'] = $date;
+        $this->changement($resultat, 'date_embauche', "Date d'embauche", $this->dateFr($actuelle), $this->dateFr($date));
     }
 
     /** Service ou fonction : libellé ou code exact d'un élément ACTIF ; jamais créé. */
@@ -242,17 +257,72 @@ class ImportRhParser
         return $trouve;
     }
 
+    /**
+     * Agences dont l'acteur peut modifier les salariés : null = toutes (administrateur,
+     * superviseur) ; une liste vide = aucune.
+     */
+    private function sitesEcriture(User $acteur): ?Collection
+    {
+        return $acteur->agitSurToutesLesAgences() ? null : $this->siteScope->assignedSiteIds($acteur);
+    }
+
     /** Retourne true si un contrat sera créé. */
     private function analyserContrat(array $ligne, Employe $employe, array $contexte, ?string $dateEmbauche, array &$resultat): bool
+    {
+        $saisie = $this->lireContrat($ligne, $resultat);
+        if ($saisie === null) {
+            return false;
+        }
+        [$type, $debut, $fin] = $saisie;
+
+        if (! $this->contratCreable($employe, $contexte, $type, $debut, $fin, $resultat)) {
+            return false;
+        }
+
+        if ($dateEmbauche !== null && $debut < $dateEmbauche) {
+            $resultat['avertissements'][] = 'Le contrat commence avant la date d\'embauche.';
+        }
+
+        $resultat['mise_a_jour']['contrat'] = ['type_contrat' => $type->value, 'date_debut' => $debut, 'date_fin' => $fin, 'salaire_base' => null];
+        $this->changement(
+            $resultat,
+            'contrat',
+            'Contrat',
+            null,
+            strtoupper($type->value).' à partir du '.$this->dateFr($debut).($fin ? ' jusqu\'au '.$this->dateFr($fin) : ''),
+        );
+
+        return true;
+    }
+
+    /**
+     * Colonnes du contrat : null si elles sont toutes vides (aucun contrat demandé) ou invalides
+     * (erreurs ajoutées au résultat), sinon [type, début, fin].
+     *
+     * @return array{0: TypeContrat, 1: string, 2: ?string}|null
+     */
+    private function lireContrat(array $ligne, array &$resultat): ?array
     {
         $brutType = trim((string) ($ligne[ColonnesImportRh::CONTRAT_TYPE] ?? ''));
         $brutDebut = $ligne[ColonnesImportRh::CONTRAT_DATE_DEBUT] ?? null;
         $brutFin = $ligne[ColonnesImportRh::CONTRAT_DATE_FIN] ?? null;
 
         if ($brutType === '' && trim((string) $brutDebut) === '' && trim((string) $brutFin) === '') {
-            return false;
+            return null;
         }
 
+        $type = $this->typeContrat($brutType, $resultat);
+        $dates = $this->datesContrat($brutDebut, $brutFin, $resultat);
+
+        if ($type === null || $dates === null || ! $this->datesCoherentes($type, $dates[0], $dates[1], $resultat)) {
+            return null;
+        }
+
+        return [$type, $dates[0], $dates[1]];
+    }
+
+    private function typeContrat(string $brutType, array &$resultat): ?TypeContrat
+    {
         $type = TypeContrat::tryFrom(strtolower($brutType));
         if ($type === null) {
             $resultat['erreurs'][] = $brutType === ''
@@ -260,6 +330,12 @@ class ImportRhParser
                 : "Type de contrat « {$brutType} » inconnu (CDI ou CDD).";
         }
 
+        return $type;
+    }
+
+    /** @return array{0: string, 1: ?string}|null [début, fin] ; null si une date manque ou est invalide */
+    private function datesContrat(mixed $brutDebut, mixed $brutFin, array &$resultat): ?array
+    {
         [$debut, $erreurDebut] = ImportDateNormalizer::toDate($brutDebut);
         [$fin, $erreurFin] = ImportDateNormalizer::toDate($brutFin);
         if ($erreurDebut) {
@@ -271,10 +347,11 @@ class ImportRhParser
             $resultat['erreurs'][] = "Fin du contrat : {$erreurFin}";
         }
 
-        if ($type === null || $debut === null || $erreurDebut || $erreurFin) {
-            return false;
-        }
+        return $debut === null || $erreurDebut || $erreurFin ? null : [$debut, $fin];
+    }
 
+    private function datesCoherentes(TypeContrat $type, string $debut, ?string $fin, array &$resultat): bool
+    {
         if ($type === TypeContrat::CDD && $fin === null) {
             $resultat['erreurs'][] = 'Un CDD doit avoir une date de fin.';
 
@@ -291,6 +368,12 @@ class ImportRhParser
             return false;
         }
 
+        return true;
+    }
+
+    /** Contrat demandé valide : peut-il être créé pour ce salarié ? (erreur ou avertissement sinon) */
+    private function contratCreable(Employe $employe, array $contexte, TypeContrat $type, string $debut, ?string $fin, array &$resultat): bool
+    {
         $actif = $employe->contratActif;
         if ($actif !== null) {
             $identique = $actif->type_contrat === $type
@@ -325,19 +408,6 @@ class ImportRhParser
 
             return false;
         }
-
-        if ($dateEmbauche !== null && $debut < $dateEmbauche) {
-            $resultat['avertissements'][] = 'Le contrat commence avant la date d\'embauche.';
-        }
-
-        $resultat['mise_a_jour']['contrat'] = ['type_contrat' => $type->value, 'date_debut' => $debut, 'date_fin' => $fin, 'salaire_base' => null];
-        $this->changement(
-            $resultat,
-            'contrat',
-            'Contrat',
-            null,
-            strtoupper($type->value).' à partir du '.$this->dateFr($debut).($fin ? ' jusqu\'au '.$this->dateFr($fin) : ''),
-        );
 
         return true;
     }

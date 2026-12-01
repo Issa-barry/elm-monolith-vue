@@ -53,7 +53,9 @@ class ValidationPeriodePaieService
                 throw new InvalidArgumentException("Reprenez d'abord la transmission RH de {$periode->labelPeriode()} : la paie se prépare à partir de la version transmise par les RH.");
             }
 
-            $courante = $this->source->transmissionCourante($periode->organization_id, $periode->annee, $periode->mois);
+            // Version en vigueur de la même période, quinzaine comprise (ADR 0073) : valider une
+            // quinzaine ne touche jamais l'autre.
+            $courante = $this->source->transmissionCourante($periode->organization_id, $periode->annee, $periode->mois, (int) $periode->quinzaine);
             if ($courante?->id !== $periode->transmission_paie_id) {
                 throw new InvalidArgumentException(
                     'Les RH ont transmis une version plus récente'.($courante !== null ? " (version {$courante->version})" : '').' : reprenez-la avant de valider.'

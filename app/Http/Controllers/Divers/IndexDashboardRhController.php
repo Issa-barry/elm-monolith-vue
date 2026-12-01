@@ -12,8 +12,9 @@ use Inertia\Response;
 
 /**
  * Tableau de bord RH, Stat-RH (docs/tableau-de-bord-rh.md) : ouvert à qui consulte au moins une
- * des listes Employés, Contrats ou Absences ; chaque bloc n'est envoyé qu'avec la permission de sa
- * liste. Périmètre d'agences des listes RH. Deux filtres : la période et l'agence.
+ * des listes Employés, Contrats, Absences, Transmission de paie ou Paiement salaire ; chaque bloc
+ * n'est envoyé qu'avec la permission de sa liste. Périmètre d'agences des listes RH. Deux filtres :
+ * la période et l'agence.
  */
 class IndexDashboardRhController extends Controller
 {

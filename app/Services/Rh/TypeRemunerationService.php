@@ -5,6 +5,7 @@ namespace App\Services\Rh;
 use App\Enums\AuditEvent;
 use App\Enums\CategorieTypeRemuneration;
 use App\Enums\ModeCalculRemuneration;
+use App\Enums\NatureMontantRemuneration;
 use App\Enums\PeriodiciteRemuneration;
 use App\Enums\StatutAffectationRemuneration;
 use App\Enums\StatutTypeRemuneration;
@@ -12,6 +13,7 @@ use App\Models\TypeRemuneration;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\Rh\Paie\CalendrierPaieService;
+use App\Services\Rh\Paie\RythmePaieService;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -48,6 +50,9 @@ class TypeRemunerationService
         'periodicite' => 'devenue ponctuelle, la prime continuerait d’être versée sur plusieurs mois ou changerait de calcul (prorata)',
     ];
 
+    /** Message de PRIME-007 quand la périodicité passe à « Tous les 2 semaines » ou la quitte (ADR 0073). */
+    private const RAISON_QUINZAINE = 'leur montant serait versé à chaque quinzaine au lieu d’une fois par mois, ou l’inverse';
+
     private const CHAMPS_JOURNAL = [
         'code', 'libelle', 'description', 'categorie', 'mode_calcul', 'periodicite', 'nature_montant',
         'proratisable', 'cumul_autorise', 'montant_defaut', 'taux_defaut',
@@ -70,6 +75,7 @@ class TypeRemunerationService
 
         return $this->enregistrer(function () use ($data, $acteur, $organizationId, $valider) {
             $attributs = $this->attributsNormalises($data, $organizationId);
+            $this->assertPeriodiciteDisponible(null, $attributs, $organizationId);
 
             $type = TypeRemuneration::create([
                 ...$attributs,
@@ -113,6 +119,7 @@ class TypeRemunerationService
             if (! array_key_exists('code', $attributs) || $attributs['code'] === null) {
                 $attributs['code'] = $type->code;
             }
+            $this->assertPeriodiciteDisponible($type, $attributs, $type->organization_id);
             $this->assertCaracteristiquesNonFigees($type, $attributs);
 
             $avant = $this->instantane($type);
@@ -341,14 +348,47 @@ class TypeRemunerationService
         }
 
         $champ = reset($modifies);
+        $quinzaine = PeriodiciteRemuneration::QUINZAINE->value;
+        $raison = $champ === 'periodicite' && in_array($quinzaine, [$type->periodicite->value, $attributs['periodicite']], true)
+            ? self::RAISON_QUINZAINE
+            : self::CHAMPS_CALCUL[$champ];
         throw ValidationException::withMessages([
             $champ => sprintf(
                 'Impossible pour l’instant : %d attribution(s) de cette prime portent sur des mois de paie encore ouverts et %s. '
                 .'Terminez ou annulez ces attributions, ou créez un nouveau type. Les montants déjà transmis ne changent jamais.',
                 $nb,
-                self::CHAMPS_CALCUL[$champ],
+                $raison,
             ),
         ]);
+    }
+
+    /**
+     * « Tous les 2 semaines » (ADR 0073, lot 3) : montant fixe seulement (ni pourcentage, ni montant
+     * saisi chaque mois), et seulement pour une organisation payée deux fois par mois (ou qui l'a
+     * programmé). Un type qui l'a déjà garde sa périodicité même si le rythme a changé depuis : son
+     * attribution reste refusée par AffectationRemunerationService.
+     *
+     * @param  array<string, mixed>  $attributs
+     */
+    private function assertPeriodiciteDisponible(?TypeRemuneration $type, array $attributs, string $organizationId): void
+    {
+        if ($attributs['periodicite'] !== PeriodiciteRemuneration::QUINZAINE->value) {
+            return;
+        }
+
+        if ($attributs['mode_calcul'] !== ModeCalculRemuneration::MONTANT_FIXE->value) {
+            throw ValidationException::withMessages(['mode_calcul' => 'Une prime « Tous les 2 semaines » est toujours un montant fixe : le pourcentage du salaire de base n’est pas proposé.']);
+        }
+        if ($attributs['nature_montant'] !== NatureMontantRemuneration::FIXE->value) {
+            throw ValidationException::withMessages(['nature_montant' => 'Une prime « Tous les 2 semaines » a un montant fixé à l’attribution : elle ne peut pas être saisie chaque mois.']);
+        }
+
+        $dejaParQuinzaine = $type?->periodicite === PeriodiciteRemuneration::QUINZAINE;
+        if (! $dejaParQuinzaine && ! app(RythmePaieService::class)->paieParQuinzaineActuelleOuPrevue($organizationId)) {
+            throw ValidationException::withMessages([
+                'periodicite' => 'La périodicité « Tous les 2 semaines » n’est possible que si la paie se fait deux fois par mois (Paramètres → RH → Rythme de paie). Votre organisation est payée au mois.',
+            ]);
+        }
     }
 
     /**
@@ -358,7 +398,7 @@ class TypeRemunerationService
      */
     private function nbAttributionsSurMoisModifiables(TypeRemuneration $type): int
     {
-        $premierJour = app(CalendrierPaieService::class)->premierJourModifiable($type->organization_id);
+        $premierJour = app(CalendrierPaieService::class)->premierJourModifiableMensuel($type->organization_id);
 
         return $type->affectations()
             ->where('statut', '!=', StatutAffectationRemuneration::ANNULEE->value)

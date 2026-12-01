@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Rh\Absences;
 
-use App\Http\Controllers\Comptabilite\HistoriqueActionsController;
 use App\Http\Controllers\Controller;
 use App\Models\Absence;
 use App\Models\AuditLog;
 use App\Services\Rh\AbsenceService;
+use App\Support\Audit\JournalActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -24,7 +24,7 @@ class HistoriqueAbsenceController extends Controller
             ->orderByDesc('created_at')
             ->limit(100)
             ->get()
-            ->map(fn (AuditLog $log) => HistoriqueActionsController::transformLog($log));
+            ->map(fn (AuditLog $log) => JournalActions::transformLog($log));
 
         return response()->json($logs);
     }

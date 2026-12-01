@@ -24,14 +24,24 @@ interface Option {
     label: string;
 }
 
+interface OptionEmploye extends Option {
+    contrat_actif: {
+        id: string;
+        type_contrat_label: string;
+        date_debut: string | null;
+    } | null;
+}
+
 const props = defineProps<{
-    employes: Option[];
+    employes: OptionEmploye[];
     type_contrat_options: Option[];
     statut_contrat_options: Option[];
     unites_periode_essai: Option[];
     employe_id_prefill: string | null;
     pdg: { nom: string; qualite: string } | null;
     message_pdg_absent: string;
+    // Types sans modèle actif → message ; création de ces types refusée par le serveur.
+    modeles_absents: Record<string, string>;
     // null sans le droit d'attribuer ET de valider une prime : section masquée, refus serveur.
     primes_contrat: {
         types: TypePrime[];
@@ -63,6 +73,18 @@ const isCdd = computed(() => form.type_contrat === 'cdd');
 // Refus serveur : aucun PDG désigné (clé `pdg`, hors des champs du formulaire).
 const erreurPdg = computed(
     () => (form.errors as Record<string, string | undefined>).pdg,
+);
+
+// Un seul contrat actif par employé (refus serveur) : signalé dès le choix, sans saisie inutile.
+const contratActifChoisi = computed(
+    () =>
+        props.employes.find((e) => e.value === form.employe_id)
+            ?.contrat_actif ?? null,
+);
+
+// Aucun modèle actif pour le type choisi (refus serveur) : signalé dès l'ouverture, saisie bloquée.
+const modeleAbsent = computed(
+    () => props.modeles_absents[form.type_contrat] ?? null,
 );
 
 const primesEmploye = computed(
@@ -147,166 +169,248 @@ function submit() {
                             filter
                             placeholder="Sélectionner un employé"
                             class="w-full"
-                        />
+                        >
+                            <template #option="{ option }">
+                                <span class="flex w-full items-center gap-2">
+                                    <span class="truncate">{{
+                                        option.label
+                                    }}</span>
+                                    <span
+                                        v-if="option.contrat_actif"
+                                        class="ml-auto shrink-0 text-xs text-muted-foreground"
+                                        >Contrat actif</span
+                                    >
+                                </span>
+                            </template>
+                        </Select>
+                        <div
+                            v-if="contratActifChoisi"
+                            class="mt-2 flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                            data-testid="contrat-actif-existant"
+                        >
+                            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                            <span>
+                                Cet employé a déjà un contrat actif ({{
+                                    contratActifChoisi.type_contrat_label
+                                }}<template
+                                    v-if="contratActifChoisi.date_debut"
+                                >
+                                    depuis le
+                                    {{
+                                        contratActifChoisi.date_debut
+                                    }}</template
+                                >). Terminez-le avant d'en créer un autre.
+                                <Link
+                                    v-if="can('rh-contrats.update')"
+                                    :href="`/backoffice/contrats/${contratActifChoisi.id}/edit`"
+                                    class="font-medium underline underline-offset-2"
+                                    >Ouvrir ce contrat</Link
+                                >
+                            </span>
+                        </div>
                         <p
-                            v-if="form.errors.employe_id"
+                            v-else-if="form.errors.employe_id"
                             class="mt-1 text-xs text-destructive"
                         >
                             {{ form.errors.employe_id }}
                         </p>
                     </div>
 
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <div>
-                            <label class="mb-1.5 block text-sm font-medium"
-                                >Type de contrat
-                                <span class="text-destructive">*</span></label
-                            >
-                            <Select
-                                v-model="form.type_contrat"
-                                :options="type_contrat_options"
-                                option-label="label"
-                                option-value="value"
-                                class="w-full"
-                            />
-                            <p
-                                v-if="form.errors.type_contrat"
-                                class="mt-1 text-xs text-destructive"
-                            >
-                                {{ form.errors.type_contrat }}
-                            </p>
-                        </div>
-                        <div class="hidden sm:block" />
-                        <div>
-                            <div class="mb-1.5 flex items-center gap-1.5">
-                                <label class="text-sm font-medium"
-                                    >Date de début
+                    <template v-if="!contratActifChoisi">
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <div>
+                                <label class="mb-1.5 block text-sm font-medium"
+                                    >Type de contrat
                                     <span class="text-destructive"
                                         >*</span
                                     ></label
                                 >
-                                <InfoTooltip
-                                    label="Aide : date de début du contrat"
+                                <Select
+                                    v-model="form.type_contrat"
+                                    :options="type_contrat_options"
+                                    option-label="label"
+                                    option-value="value"
+                                    class="w-full"
+                                />
+                                <p
+                                    v-if="
+                                        form.errors.type_contrat &&
+                                        !modeleAbsent
+                                    "
+                                    class="mt-1 text-xs text-destructive"
                                 >
-                                    Premier jour prévu d'exécution du contrat de
-                                    travail. Le premier contrat d'un salarié
-                                    renseigne aussi sa date d'embauche si elle
-                                    est encore vide. Deux contrats d'un même
-                                    salarié ne peuvent pas couvrir les mêmes
-                                    jours.
-                                </InfoTooltip>
+                                    {{ form.errors.type_contrat }}
+                                </p>
                             </div>
-                            <input
-                                v-model="form.date_debut"
-                                type="date"
-                                class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                :class="{
-                                    'border-destructive':
-                                        form.errors.date_debut,
-                                }"
-                            />
-                            <p
-                                v-if="form.errors.date_debut"
-                                class="mt-1 text-xs text-destructive"
+                            <div class="hidden sm:block" />
+                            <div
+                                v-if="modeleAbsent"
+                                class="flex gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:col-span-2"
+                                data-testid="modele-absent"
                             >
-                                {{ form.errors.date_debut }}
-                            </p>
-                        </div>
-                        <div>
-                            <div class="mb-1.5 flex items-center gap-1.5">
-                                <label class="text-sm font-medium">
-                                    Date de fin
-                                    <span v-if="isCdd" class="text-destructive"
-                                        >*</span
+                                <AlertTriangle
+                                    class="mt-0.5 h-4 w-4 shrink-0"
+                                />
+                                <span>
+                                    {{ modeleAbsent }}
+                                    <Link
+                                        v-if="can('rh-referentiels.gerer')"
+                                        href="/backoffice/modeles-contrat"
+                                        class="font-medium underline underline-offset-2"
+                                        >Ouvrir les modèles de contrat</Link
                                     >
-                                    <span
-                                        v-else
-                                        class="text-xs text-muted-foreground"
-                                        >(CDI = indéterminé)</span
+                                </span>
+                            </div>
+                        </div>
+
+                        <template v-if="!modeleAbsent">
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <div
+                                        class="mb-1.5 flex items-center gap-1.5"
                                     >
-                                </label>
-                                <InfoTooltip
-                                    label="Aide : date de fin du contrat"
+                                        <label class="text-sm font-medium"
+                                            >Date de début
+                                            <span class="text-destructive"
+                                                >*</span
+                                            ></label
+                                        >
+                                        <InfoTooltip
+                                            label="Aide : date de début du contrat"
+                                        >
+                                            Premier jour prévu d'exécution du
+                                            contrat de travail. Le premier
+                                            contrat d'un salarié renseigne aussi
+                                            sa date d'embauche si elle est
+                                            encore vide. Deux contrats d'un même
+                                            salarié ne peuvent pas couvrir les
+                                            mêmes jours.
+                                        </InfoTooltip>
+                                    </div>
+                                    <input
+                                        v-model="form.date_debut"
+                                        type="date"
+                                        class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="{
+                                            'border-destructive':
+                                                form.errors.date_debut,
+                                        }"
+                                    />
+                                    <p
+                                        v-if="form.errors.date_debut"
+                                        class="mt-1 text-xs text-destructive"
+                                    >
+                                        {{ form.errors.date_debut }}
+                                    </p>
+                                </div>
+                                <div>
+                                    <div
+                                        class="mb-1.5 flex items-center gap-1.5"
+                                    >
+                                        <label class="text-sm font-medium">
+                                            Date de fin
+                                            <span
+                                                v-if="isCdd"
+                                                class="text-destructive"
+                                                >*</span
+                                            >
+                                            <span
+                                                v-else
+                                                class="text-xs text-muted-foreground"
+                                                >(CDI = indéterminé)</span
+                                            >
+                                        </label>
+                                        <InfoTooltip
+                                            label="Aide : date de fin du contrat"
+                                        >
+                                            Date de fin prévue du contrat,
+                                            obligatoire pour un CDD. Elle est
+                                            distincte de la date de sortie
+                                            effective, qui s'enregistre avec «
+                                            Enregistrer le départ » sur la fiche
+                                            du salarié.
+                                        </InfoTooltip>
+                                    </div>
+                                    <input
+                                        v-model="form.date_fin"
+                                        type="date"
+                                        :disabled="!isCdd"
+                                        class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                                        :class="{
+                                            'border-destructive':
+                                                form.errors.date_fin,
+                                        }"
+                                    />
+                                    <p
+                                        v-if="form.errors.date_fin"
+                                        class="mt-1 text-xs text-destructive"
+                                    >
+                                        {{ form.errors.date_fin }}
+                                    </p>
+                                </div>
+                                <div
+                                    v-if="can('rh-remunerations.read')"
+                                    class="sm:col-span-2"
                                 >
-                                    Date de fin prévue du contrat, obligatoire
-                                    pour un CDD. Elle est distincte de la date
-                                    de sortie effective, qui s'enregistre avec «
-                                    Enregistrer le départ » sur la fiche du
-                                    salarié.
-                                </InfoTooltip>
+                                    <div
+                                        class="mb-1.5 flex items-center gap-1.5"
+                                    >
+                                        <label
+                                            for="contrat-salaire"
+                                            class="text-sm font-medium"
+                                            >Salaire de base</label
+                                        >
+                                        <InfoTooltip
+                                            label="Aide : salaire de base"
+                                        >
+                                            Salaire de base mensuel prévu au
+                                            contrat, distinct des primes et
+                                            autres éléments de rémunération
+                                            (fiche du salarié).
+                                        </InfoTooltip>
+                                    </div>
+                                    <MontantInput
+                                        id="contrat-salaire"
+                                        v-model="form.salaire_base"
+                                        unite="GNF"
+                                        placeholder="Ex : 750 000"
+                                        :invalid="!!form.errors.salaire_base"
+                                    />
+                                    <p
+                                        v-if="form.errors.salaire_base"
+                                        class="mt-1 text-xs text-destructive"
+                                    >
+                                        {{ form.errors.salaire_base }}
+                                    </p>
+                                </div>
                             </div>
-                            <input
-                                v-model="form.date_fin"
-                                type="date"
-                                :disabled="!isCdd"
-                                class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-                                :class="{
-                                    'border-destructive': form.errors.date_fin,
-                                }"
-                            />
-                            <p
-                                v-if="form.errors.date_fin"
-                                class="mt-1 text-xs text-destructive"
-                            >
-                                {{ form.errors.date_fin }}
-                            </p>
-                        </div>
-                        <div
-                            v-if="can('rh-remunerations.read')"
-                            class="sm:col-span-2"
-                        >
-                            <div class="mb-1.5 flex items-center gap-1.5">
-                                <label
-                                    for="contrat-salaire"
-                                    class="text-sm font-medium"
-                                    >Salaire de base</label
-                                >
-                                <InfoTooltip label="Aide : salaire de base">
-                                    Salaire de base mensuel prévu au contrat,
-                                    distinct des primes et autres éléments de
-                                    rémunération (fiche du salarié).
-                                </InfoTooltip>
-                            </div>
-                            <MontantInput
-                                id="contrat-salaire"
-                                v-model="form.salaire_base"
-                                unite="GNF"
-                                placeholder="Ex : 750 000"
-                                :invalid="!!form.errors.salaire_base"
-                            />
-                            <p
-                                v-if="form.errors.salaire_base"
-                                class="mt-1 text-xs text-destructive"
-                            >
-                                {{ form.errors.salaire_base }}
-                            </p>
-                        </div>
-                    </div>
 
-                    <PrimesContrat
-                        v-if="primes_contrat"
-                        v-model="form.primes"
-                        :types="primes_contrat.types"
-                        :premier-jour-modifiable="
-                            primes_contrat.premier_jour_modifiable
-                        "
-                        :primes-employe="primesEmploye"
-                        :employe-choisi="!!form.employe_id"
-                        :date-debut-contrat="form.date_debut"
-                        :errors="erreursFormulaire"
-                        @effacer-erreurs="form.clearErrors()"
-                    />
+                            <PrimesContrat
+                                v-if="primes_contrat"
+                                v-model="form.primes"
+                                :types="primes_contrat.types"
+                                :premier-jour-modifiable="
+                                    primes_contrat.premier_jour_modifiable
+                                "
+                                :primes-employe="primesEmploye"
+                                :employe-choisi="!!form.employe_id"
+                                :date-debut-contrat="form.date_debut"
+                                :errors="erreursFormulaire"
+                                @effacer-erreurs="form.clearErrors()"
+                            />
 
-                    <ConditionsContrat
-                        v-model:duree="form.periode_essai_duree"
-                        v-model:unite="form.periode_essai_unite"
-                        v-model:heures="form.heures_hebdomadaires"
-                        v-model:motif="form.motif_cdd"
-                        :unites="unites_periode_essai"
-                        :est-cdd="isCdd"
-                        :requis="true"
-                        :errors="form.errors"
-                    />
+                            <ConditionsContrat
+                                v-model:duree="form.periode_essai_duree"
+                                v-model:unite="form.periode_essai_unite"
+                                v-model:heures="form.heures_hebdomadaires"
+                                v-model:motif="form.motif_cdd"
+                                :unites="unites_periode_essai"
+                                :est-cdd="isCdd"
+                                :requis="true"
+                                :errors="form.errors"
+                            />
+                        </template>
+                    </template>
 
                     <p
                         v-if="erreurPdg"
@@ -324,7 +428,12 @@ function submit() {
                     </Link>
                     <Button
                         type="submit"
-                        :disabled="form.processing || !pdg"
+                        :disabled="
+                            form.processing ||
+                            !pdg ||
+                            !!contratActifChoisi ||
+                            !!modeleAbsent
+                        "
                         data-testid="creer-contrat"
                     >
                         <Save class="mr-2 h-4 w-4" />

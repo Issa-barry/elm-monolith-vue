@@ -16,7 +16,7 @@ final class IdentiteOrganisation
     /** Bornes du pied de page officiel : la marge basse du modèle est calculée pour elles. */
     public const PIED_MAX_LIGNES = 6;
 
-    public const PIED_MAX_CARACTERES_LIGNE = 150;
+    public const PIED_MAX_CARACTERES_LIGNE = 250;
 
     /**
      * Caractères tenant sur une ligne rendue du pied (10,5 px sur la largeur de la page), estimation
@@ -34,6 +34,16 @@ final class IdentiteOrganisation
     public static function depuis(Organization $organisation): self
     {
         return new self((string) $organisation->name, self::logo($organisation), self::lignesPied($organisation->pied_page_documents));
+    }
+
+    /**
+     * Même identité avec un pied de page figé ailleurs (instantané d'un contrat généré).
+     *
+     * @param  list<string>  $piedPage
+     */
+    public function avecPiedPage(array $piedPage): self
+    {
+        return new self($this->nom, $this->logo, $piedPage);
     }
 
     /**

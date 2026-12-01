@@ -23,7 +23,9 @@ les RH, reprise sans recalcul.
 
 L'ancien écran *Paie* rangé sous RH (`/backoffice/paie`) est conservé (consultation et paiement,
 par le même service que la Comptabilité) ; ses variables de paie sont limitées aux retenues depuis
-le lot 5. Son retrait (ADR 0037) reste à décider.
+le lot 5. Une retenue issue d'une dépense n'y est ni modifiable ni supprimable (29/11/2026, refus
+serveur, mention « Dépense » à l'écran) : elle se corrige depuis la dépense, que la paie suit. Son
+retrait (ADR 0037) reste à décider.
 
 ## Flux du mois
 
@@ -46,6 +48,17 @@ le lot 5. Son retrait (ADR 0037) reste à décider.
 
 - Une période par organisation et par mois (`paie_periodes`), créée **vide** (« Brouillon ») à la
   première consultation du mois dans *Paiement salaire*. Aucune ligne n'est déduite des contrats.
+- **PAIE-006 — Paie deux fois par mois** ([ADR 0073](adr/0073-paie-deux-fois-par-mois.md)) : au
+  rythme « Deux fois par mois », une période par **quinzaine** (`paie_periodes.quinzaine` : 1 = du
+  1er au 15, 2 = du 16 à la fin du mois ; 0 = mois entier au rythme mensuel). Chaque quinzaine a sa
+  propre reprise (seulement la version transmise de la **même** quinzaine), sa validation, sa
+  clôture et ses paiements : valider ou payer la 1re ne bloque ni ne modifie jamais la 2e. L'écran
+  *Paiement salaire* propose le filtre **Quinzaine** pour un mois payé deux fois ; sans choix, il
+  ouvre la période précédente tant qu'il y reste un salarié à payer, sinon la période en cours. Les
+  exports CSV/PDF suivent la quinzaine affichée. Les mois passés restent mensuels. Une prime
+  « Tous les 2 semaines » est reprise dans les primes de **chaque** quinzaine ; les primes
+  mensuelles et ponctuelles seulement dans la 2e ([primes-avantages.md](primes-avantages.md),
+  PRIME-011).
 - **PAIE-001 — Reprise** (bouton *Reprendre la transmission RH*, permission `rh-paie.update`,
   réservée à qui agit sur toutes les agences : la version couvre toute l'organisation). Une ligne
   par salarié de la version :
@@ -71,6 +84,18 @@ le lot 5. Son retrait (ADR 0037) reste à décider.
 - **PAIE-004 — Nouvelle version avant validation** : la paie reste sur la version reprise, le
   bandeau demande de reprendre la nouvelle (validation refusée d'ici là). La reprise remplace les
   lignes ; la reprise de la version précédente reste tracée.
+  - **Variables saisies à la main** (29/11/2026, sur l'ancien écran Paie) : conservées. Elles sont
+    rattachées à la nouvelle ligne du même salarié, à l'identique (identifiant, type, libellé,
+    montant, note, dates), avant le calcul du net. Les anciennes variables de gain restent sans
+    effet sur le net, comme avant. Les retenues issues des dépenses sont recréées depuis les
+    dépenses, une seule fois.
+  - **Refus** si une variable saisie à la main concerne un salarié absent de la nouvelle version :
+    rien n'est modifié (lignes, version reprise, prise en charge). Le comptable supprime ou reporte
+    la retenue, puis reprend la transmission.
+  - **Journal** de chaque reprise : nombre et total des retenues manuelles conservées, nombre
+    d'anciennes variables de gain conservées.
+  - **Limite connue** : l'ancien écran ne verrouille pas la période. Une retenue saisie pendant
+    qu'une reprise est en cours peut encore être perdue (lot PAIE-1c).
 - **Valider la période** (bouton de l'écran, permission `rh-paie.validate`) : statut « Validé RH ».
   Les montants affichés deviennent définitifs (plus de variable de paie modifiable) et les salaires
   deviennent payables. Aucun recalcul n'est fait à la validation. Refus : période sans reprise ou
@@ -95,8 +120,21 @@ le lot 5. Son retrait (ADR 0037) reste à décider.
   verrouillée, reste à payer relu sous verrou à partir des paiements enregistrés. Deux paiements
   simultanés ne peuvent pas dépasser le net. Si l'écriture comptable échoue, rien n'est enregistré
   (y compris pour un paiement global réparti sur plusieurs mois).
-- Paiement global d'un salarié : répartition du plus ancien mois au plus récent (FIFO), refusée si
-  le montant touche un mois non validé.
+- Paiement global d'un salarié : répartition de la période la plus ancienne à la plus récente (FIFO :
+  mois, puis 1re et 2e quinzaine), refusée si le montant touche une période non validée.
+- **PAIE-007 — Idempotence** (30/11/2026, ADR 0073 ; même mécanisme que l'[ADR 0069](adr/0069-idempotence-des-paiements-de-fiche.md)) :
+  - chaque paiement porte la **clé d'opération** envoyée par l'écran (en-tête `Idempotency-Key`,
+    obligatoire sur les trois chemins) et l'empreinte de ses paramètres (ligne ou salarié, montant,
+    mode, compte, référence, date, note) ;
+  - **double clic, requêtes simultanées, nouvelle tentative après une coupure** : la même clé rend le
+    paiement d'origine, sans nouvelle sortie d'argent ni nouvelle écriture ni nouvel historique.
+    Contrôle sous le verrou de la ligne (ou de toutes les lignes du salarié pour le paiement global),
+    puis contrainte unique `(paie_ligne_id, operation_id)` en dernier filet ;
+  - la même clé avec d'autres paramètres, ou sans clé valide : **refus**, rien n'est enregistré ;
+  - un paiement supprimé est d'abord copié dans `paie_paiements_annules` (même identifiant, même clé,
+    auteur et date d'annulation) : sa clé ne recrée **jamais** de paiement ;
+  - deux opérations différentes restent deux paiements partiels, départagés par les verrous (reste à
+    payer et solde relus sous verrou). Preuve sous MySQL réel : `PaiementSalaireConcurrenceTest`.
 - **Décaissement réel** (01/11/2026, [ADR 0049](adr/0049-paiement-salaire-decaissement-reel.md)) :
   payer un salaire sort l'argent d'un support de trésorerie, comme une commission (ADR 0009), sur les
   trois chemins.
@@ -118,13 +156,18 @@ le lot 5. Son retrait (ADR 0037) reste à décider.
 
 Seule une dépense **validée**, dont le bénéficiaire est un salarié et dont le type porte une
 **retenue**, entre dans la paie du mois de la dépense (`PaieCalculService::importerDepenses`, appelé
-à la reprise et à chaque (dé)validation d'une dépense). Ce sont les seules retenues de la
-Comptabilité ; elles s'appliquent au net repris de la transmission RH.
+à la reprise et à chaque (dé)validation d'une dépense). Elles s'appliquent au net repris de la
+transmission RH, avec les retenues saisies à la main sur l'ancien écran Paie (PAIE-004).
 
 - **PAIE-005 — Non-rétroactivité** : une période validée (« Validé RH », payée, clôturée) n'est
   plus jamais modifiée par une dépense. Une dépense validée **après** la validation de son mois est
   reprise en **régularisation** dans le premier mois suivant encore ouvert, à la reprise de ce mois
   (libellé « … (régularisation MM/AAAA) »), une seule fois.
+- **Paie deux fois par mois** (ADR 0073) : la dépense est retenue dans la **quinzaine de sa date**
+  (du 1er au 15, ou du 16 à la fin du mois). Validée après la validation de cette quinzaine, elle
+  est régularisée dans la période suivante encore ouverte (libellé « … (régularisation JJ/MM/AAAA) »),
+  une seule fois. Les périodes se suivent quel que soit leur rythme : la 2e quinzaine suit la 1re, et
+  le mois ou la 1re quinzaine suit la fin du mois précédent.
 - Une dépense **dévalidée** après la validation de sa paie reste retenue dans le mois validé : pas
   de régularisation automatique (point ouvert, ADR 0041).
 
@@ -152,10 +195,20 @@ Besoin « salaires » d'un mois : reste à payer des lignes de paie reprises ; t
 repris, **estimation des RH** (version transmise, sinon calcul du moment), montants versés avant
 retenues. La prévision n'écrit rien (elle ne crée plus de période ni de ligne).
 
+Paie deux fois par mois (ADR 0073) : **deux échéances**. La colonne `salaires_p1` (échéance du 15)
+porte la 1re quinzaine, la colonne `salaires` (fin de mois) le mois entier ou la 2e quinzaine.
+Chaque période est lue ou estimée séparément. Au rythme mensuel, `salaires_p1` reste à zéro et
+n'est pas affichée. Vue depuis la fin du mois, une 1re quinzaine impayée compte dans les impayés
+échus de l'agence, comme les commissions de 1re quinzaine.
+
 ## Contrats (source du salaire de base, via la transmission RH)
 
 - Un seul contrat actif par employé, contrôlé à la création **et** à la modification (activation
   d'un ancien contrat, rattachement à un autre employé). Contrôle sous verrou de l'employé.
+  Écran « Nouveau contrat » (29/11/2026) : la liste des employés mentionne « Contrat actif », et
+  le choix d'un tel employé affiche aussitôt le contrat en cours (type, date de début, lien
+  « Ouvrir ce contrat » avec `rh-contrats.update`), masque le reste du formulaire et désactive
+  « Créer le contrat ». Simple confort : le refus serveur reste la protection.
 - L'employé d'un contrat appartient toujours à l'organisation du contrat (refus 404 sinon).
 - Une modification sans statut conserve le statut actuel.
 

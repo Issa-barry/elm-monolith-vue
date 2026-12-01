@@ -38,7 +38,8 @@ recopiée document par document, et la facture de vente n'avait pas de PDF.
    texte saisi dans Paramètres → Organisation, affiché centré sous un trait fin sur chaque page de
    tous les documents. Il n'est pas écrit dans le modèle : l'application est multi-organisation et
    ces mentions légales n'appartiennent qu'à une entreprise. Borné à 6 lignes de 150 caractères
-   pour que la marge basse calculée suffise.
+   pour que la marge basse calculée suffise (250 caractères depuis le 29/11/2026 : la marge
+   suit le nombre de lignes rendues).
 8. **Charte** : design d'origine de la facture d'achat conservé ; seul le nom de l'organisation
    prend les deux tons du logo « EAU LA MAMAN » (début bleu foncé, dernier mot bleu clair),
    centralisés dans `CharteDocument`. Une première version colorant titres et traits a été

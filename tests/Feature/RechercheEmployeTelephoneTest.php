@@ -169,6 +169,58 @@ class RechercheEmployeTelephoneTest extends TestCase
         $this->assertSame('DIALLO', $personne->fresh()->nom);
     }
 
+    private function compte(Personne $personne, array $sites): User
+    {
+        $compte = User::factory()->create(['organization_id' => $this->org->id, 'personne_id' => $personne->id]);
+        foreach ($sites as [$site, $parDefaut]) {
+            $compte->sites()->attach($site->id, ['role' => 'employe', 'is_default' => $parDefaut]);
+        }
+
+        return $compte;
+    }
+
+    public function test_le_site_propose_est_le_site_par_defaut_du_compte_et_non_celui_de_l_acteur(): void
+    {
+        $personne = $this->personne();
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $dixinn = Site::create(['organization_id' => $this->org->id, 'nom' => 'Dixinn', 'type' => 'depot']);
+        $this->compte($personne, [[$dixinn, false], [$kaloum, true]]);
+
+        $this->rechercher(self::NUMERO)->assertOk()
+            ->assertJsonPath('statut', 'personne')
+            ->assertJsonPath('personne.site_id', $kaloum->id);
+    }
+
+    public function test_sans_site_par_defaut_la_premiere_agence_du_compte_est_proposee(): void
+    {
+        $personne = $this->personne();
+        $kaloum = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $dixinn = Site::create(['organization_id' => $this->org->id, 'nom' => 'Dixinn', 'type' => 'depot']);
+        $this->compte($personne, [[$kaloum, false], [$dixinn, false]]);
+
+        $this->rechercher(self::NUMERO)->assertOk()->assertJsonPath('personne.site_id', $dixinn->id);
+    }
+
+    public function test_aucun_site_n_est_propose_sans_compte_ou_sans_agence(): void
+    {
+        $personne = $this->personne();
+        Livreur::create(['organization_id' => $this->org->id, 'personne_id' => $personne->id]);
+
+        $this->rechercher(self::NUMERO)->assertOk()->assertJsonPath('personne.site_id', null);
+
+        $this->compte($personne, []);
+        $this->rechercher(self::NUMERO)->assertOk()->assertJsonPath('personne.site_id', null);
+    }
+
+    public function test_un_site_d_une_autre_organisation_n_est_jamais_propose(): void
+    {
+        $personne = $this->personne();
+        $etranger = Site::create(['organization_id' => Organization::factory()->create()->id, 'nom' => 'Ailleurs', 'type' => 'depot']);
+        $this->compte($personne, [[$etranger, true]]);
+
+        $this->rechercher(self::NUMERO)->assertOk()->assertJsonPath('personne.site_id', null);
+    }
+
     public function test_un_dossier_archive_n_empeche_pas_une_reembauche(): void
     {
         $this->employe()->delete();

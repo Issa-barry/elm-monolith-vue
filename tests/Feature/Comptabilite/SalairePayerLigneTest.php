@@ -11,6 +11,7 @@ use App\Models\Personne;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\Feature\Concerns\HasCaissesDediees;
@@ -100,7 +101,7 @@ class SalairePayerLigneTest extends TestCase
         $this->equiperPayeurEspeces($user, $this->site->id);
 
         $this->actingAs($user)
-            ->post(route('comptabilite.salaires.payer', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => now()->toDateString(),
                 'mode_paiement' => 'especes',
@@ -117,7 +118,7 @@ class SalairePayerLigneTest extends TestCase
         $user = $this->makeUser(['rh-paie.pay']); // pas de comptabilite.payer
 
         $this->actingAs($user)
-            ->post(route('comptabilite.salaires.payer', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => now()->toDateString(),
                 'mode_paiement' => 'especes',
@@ -133,7 +134,7 @@ class SalairePayerLigneTest extends TestCase
         $user = $this->makeUser(['comptabilite.payer', 'rh-paie.pay']);
 
         $this->actingAs($user)
-            ->post(route('comptabilite.salaires.payer', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => now()->toDateString(),
                 'mode_paiement' => 'especes',
@@ -149,7 +150,7 @@ class SalairePayerLigneTest extends TestCase
         $user = $this->makeUser(['comptabilite.payer', 'rh-paie.pay']);
 
         $this->actingAs($user)
-            ->post(route('comptabilite.salaires.payer', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => now()->toDateString(),
                 'mode_paiement' => 'especes',
@@ -166,7 +167,7 @@ class SalairePayerLigneTest extends TestCase
         $this->equiperPayeurEspeces($user, $this->site->id);
 
         $this->actingAs($user)
-            ->post(route('comptabilite.salaires.payer', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => now()->toDateString(),
                 'mode_paiement' => 'especes',

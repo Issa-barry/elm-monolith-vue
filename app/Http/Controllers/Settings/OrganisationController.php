@@ -54,7 +54,7 @@ class OrganisationController extends Controller
             'siret' => ['nullable', 'string', 'max:14'],
             'logo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
             'remove_logo' => ['nullable', 'boolean'],
-            'pied_page_documents' => ['nullable', 'string', 'max:1000', function (string $attribut, mixed $valeur, Closure $echec) {
+            'pied_page_documents' => ['nullable', 'string', 'max:2000', function (string $attribut, mixed $valeur, Closure $echec) {
                 $lignes = IdentiteOrganisation::lignesPied($valeur);
                 if (count($lignes) > IdentiteOrganisation::PIED_MAX_LIGNES) {
                     $echec('Le pied de page ne peut pas dépasser '.IdentiteOrganisation::PIED_MAX_LIGNES.' lignes.');

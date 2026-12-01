@@ -61,15 +61,35 @@ class DocumentContratService
     public function valeursDossier(Contrat $contrat, Organization $organisation): array
     {
         $employe = $this->employe($contrat);
-        $personne = $employe?->personne;
-        $nomComplet = trim(implode(' ', array_filter([$personne?->prenom, $personne?->nom])));
+
+        return [
+            ...$this->valeursEmployeur($contrat, $organisation),
+            ...$this->valeursSalarie($employe),
+            ...$this->valeursPoste($employe),
+            ...$this->valeursContrat($contrat),
+            'document.lieu_signature' => self::LIEU_SIGNATURE_BLANC,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursEmployeur(Contrat $contrat, Organization $organisation): array
+    {
         $pdg = $this->pdg->actuel($contrat->organization_id);
-        $site = $employe?->site;
 
         return [
             'employeur.nom' => $organisation->name ?: null,
             'employeur.representant_nom' => $pdg ? (PdgService::nom($pdg) ?: null) : null,
             'employeur.representant_qualite' => $pdg ? PdgService::QUALITE : null,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursSalarie(?Employe $employe): array
+    {
+        $personne = $employe?->personne;
+        $nomComplet = trim(implode(' ', array_filter([$personne?->prenom, $personne?->nom])));
+
+        return [
             'salarie.civilite' => $personne?->civilite?->label(),
             'salarie.nom_complet' => $nomComplet !== '' ? $nomComplet : null,
             'salarie.prenom' => $personne?->prenom ?: null,
@@ -80,10 +100,26 @@ class DocumentContratService
             'salarie.nationalite' => $personne?->nationalite ?: null,
             'salarie.adresse' => collect([$personne?->adresse, $personne?->ville])->filter()->implode(', ') ?: null,
             'salarie.date_embauche' => $employe?->date_embauche?->format('d/m/Y'),
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursPoste(?Employe $employe): array
+    {
+        $site = $employe?->site;
+
+        return [
             'poste.fonction' => $employe?->fonction?->libelle,
             'poste.service' => $employe?->service?->libelle,
             'poste.agence' => $site?->nom,
             'poste.lieu_travail' => $site ? (collect([$site->nom, $site->ville])->filter()->unique()->implode(', ') ?: null) : null,
+        ];
+    }
+
+    /** @return array<string, string|null> */
+    private function valeursContrat(Contrat $contrat): array
+    {
+        return [
             'contrat.type' => match ($contrat->type_contrat) {
                 TypeContrat::CDI => 'contrat à durée indéterminée',
                 TypeContrat::CDD => 'contrat à durée déterminée',
@@ -94,7 +130,6 @@ class DocumentContratService
             'contrat.periode_essai' => self::textePeriodeEssai($contrat->periode_essai_duree, $contrat->periode_essai_unite),
             'contrat.horaires' => self::texteHeures($contrat->heures_hebdomadaires),
             'contrat.salaire_base' => $contrat->salaire_base === null ? null : DocumentPdf::montant($contrat->salaire_base),
-            'document.lieu_signature' => self::LIEU_SIGNATURE_BLANC,
         ];
     }
 
@@ -142,11 +177,19 @@ class DocumentContratService
             ->get();
     }
 
-    /** « Prime de transport (50 000 GNF par mois) » : texte repris dans le contrat. */
+    /**
+     * « Prime de transport (50 000 GNF par mois) » : texte repris dans le contrat. Une prime « Tous les
+     * 2 semaines » précise ses deux périodes de versement (ADR 0073) ; les textes mensuels et
+     * ponctuels ne changent pas (même empreinte, aucune nouvelle version).
+     */
     public function texteAvantage(AffectationRemuneration $affectation): string
     {
         $type = $affectation->type;
-        $periodicite = $type->periodicite === PeriodiciteRemuneration::PONCTUELLE ? ', versement ponctuel' : ' par mois';
+        $periodicite = match ($type->periodicite) {
+            PeriodiciteRemuneration::PONCTUELLE => ', versement ponctuel',
+            PeriodiciteRemuneration::QUINZAINE => ' tous les 2 semaines, du 1er au 15 et du 16 au dernier jour du mois',
+            default => ' par mois',
+        };
 
         $detail = match (true) {
             $type->mode_calcul === ModeCalculRemuneration::POURCENTAGE_SALAIRE_BASE => rtrim(rtrim(number_format((float) ($affectation->taux ?? $type->taux_defaut), 2, ',', ' '), '0'), ',').' % du salaire de base'.$periodicite,
@@ -280,8 +323,10 @@ class DocumentContratService
     }
 
     /**
-     * Empreinte du contenu d'une version : valeurs, parties et primes reprises, sans le numéro de
-     * version ni la date de génération. Deux versions de même empreinte disent la même chose.
+     * Empreinte du contenu d'une version : valeurs, parties, primes reprises et pied de page
+     * officiel, sans le numéro de version ni la date de génération. Deux versions de même empreinte
+     * disent la même chose. Un pied absent ou vide ne compte pas : les versions produites avant
+     * qu'il ne soit figé gardent leur empreinte tant que l'organisation n'en a saisi aucun.
      *
      * @param  array<string, mixed>  $instantane
      */
@@ -291,7 +336,7 @@ class DocumentContratService
         unset($valeurs['document.date']);
         ksort($valeurs);
 
-        return hash('sha256', (string) json_encode([
+        $contenu = [
             $instantane['type_contrat'] ?? null,
             $instantane['modele']['id'] ?? null,
             $instantane['modele']['revision'] ?? null,
@@ -300,7 +345,12 @@ class DocumentContratService
             $instantane['salarie'] ?? null,
             $instantane['lignes_agence'] ?? null,
             array_column($instantane['avantages'] ?? [], 'texte'),
-        ]));
+        ];
+        if (! empty($instantane['pied_page'])) {
+            $contenu[] = $instantane['pied_page'];
+        }
+
+        return hash('sha256', (string) json_encode($contenu));
     }
 
     /**
@@ -355,8 +405,7 @@ class DocumentContratService
         // Pas de contrat sans signataire : jamais un autre salarié à la place du PDG (ADR 0048).
         $this->pdg->exiger($contrat->organization_id);
 
-        $modele = $this->modeles->actif($contrat->organization_id, $contrat->type_contrat)
-            ?? throw ValidationException::withMessages(['modele' => 'Aucun modèle de '.$contrat->type_contrat->label().' actif : un administrateur doit le relire et l’activer dans Paramètres → RH → Modèles de contrat.']);
+        $modele = $this->modeles->exigerActif($contrat->organization_id, $contrat->type_contrat);
 
         $organisation = Organization::findOrFail($contrat->organization_id);
 
@@ -428,6 +477,7 @@ class DocumentContratService
                 ])),
             ],
             'lignes_agence' => IdentiteOrganisation::lignesAgence($employe?->site),
+            'pied_page' => IdentiteOrganisation::lignesPied($organisation->pied_page_documents),
             'valeurs' => $valeurs,
             'avantages' => $avantages->map(fn (AffectationRemuneration $a) => ['affectation_id' => $a->id, 'texte' => $this->texteAvantage($a)])->values()->all(),
             'articles' => $articles,

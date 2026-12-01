@@ -176,6 +176,7 @@ export type TableauDeBordKey =
     | 'commissions'
     | 'depenses'
     | 'stock'
+    | 'ecarts'
     | 'rh'
     | 'vehicules';
 

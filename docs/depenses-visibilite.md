@@ -16,7 +16,7 @@ Décision : [ADR 0065](adr/0065-visibilite-des-depenses-par-agence.md). Code : `
 - **DEPVIS-002** — **Sinon**, l'utilisateur voit les dépenses :
   - de ses **agences de rattachement** (`user_sites`) ;
   - des agences où son rôle peut **valider** (Paramètres → Dépenses : `peut_valider` + permission
-    `depenses.update`, périmètre « toutes les agences » ou « agences sélectionnées ») — il voit
+    `depenses.valider` ou `depenses.rejeter`, périmètre « toutes les agences » ou « agences sélectionnées ») — il voit
     toujours ce qu'il doit valider ;
   - qu'il a **lui-même saisies**, quelle que soit leur agence (il peut toujours reprendre son brouillon).
 - **DEPVIS-003** — La permission de visibilité est **indépendante** de « Lire » : sans

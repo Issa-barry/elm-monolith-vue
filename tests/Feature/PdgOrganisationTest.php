@@ -145,4 +145,25 @@ class PdgOrganisationTest extends TestCase
         $this->actingAs($user)->delete(route('employes.destroy', $successeur))->assertRedirect();
         $this->assertNull($this->org->fresh()->pdg_employe_id);
     }
+
+    public function test_si_la_suppression_du_pdg_echoue_sa_designation_est_conservee(): void
+    {
+        $user = $this->utilisateur([PdgService::PERMISSION, 'rh-employes.delete', 'rh-employes.read']);
+        $pdg = $this->employe();
+        $this->designer($user, $pdg);
+
+        // Retrait de la désignation et suppression en une seule opération : l'un sans l'autre
+        // laisserait l'organisation sans PDG alors que le salarié existe toujours.
+        Employe::deleting(fn () => throw new \RuntimeException('Suppression impossible'));
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($user)->delete(route('employes.destroy', $pdg));
+            $this->fail('La suppression aurait dû échouer.');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame($pdg->id, $this->org->fresh()->pdg_employe_id);
+        $this->assertNotNull(Employe::find($pdg->id));
+    }
 }

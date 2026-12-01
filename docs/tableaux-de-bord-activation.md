@@ -24,6 +24,7 @@ lien direct. Ce réglage ne change aucun calcul, aucun indicateur et aucune perm
 | Stat-Commissions | `/backoffice/tableau-de-bord/commissions` | Désactivé |
 | Stat-Dépenses | `/backoffice/tableau-de-bord/depenses` | Désactivé |
 | Stat-Stock | `/backoffice/tableau-de-bord/stock` | Activé |
+| Stat-Écarts | `/backoffice/tableau-de-bord/ecarts` | Activé |
 | Stat-RH | `/backoffice/tableau-de-bord/rh` | Désactivé |
 | Stat-Véhicules | `/backoffice/tableau-de-bord/vehicules` | Désactivé |
 
@@ -31,6 +32,10 @@ Ces valeurs valent pour une nouvelle installation, une nouvelle organisation (Sa
 organisations existantes au moment du déploiement du 27/11/2026 (décision de l'utilisateur) :
 Stat-Commissions, Stat-Dépenses, Stat-RH et Stat-Véhicules disparaissent alors du menu jusqu'à ce
 qu'un administrateur les active.
+
+Stat-Écarts (ajouté le 29/11/2026) est activé par défaut : sa clé n'ayant jamais été lue, il apparaît
+dès le déploiement pour toutes les organisations, aux utilisateurs qui ont `logistique.read` et le
+module Logistique. Un administrateur peut le désactiver dans Paramètres → Tableaux de bord.
 
 ## Persistance et déploiements
 

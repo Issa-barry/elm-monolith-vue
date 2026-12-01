@@ -9,6 +9,7 @@ use App\Models\PaiePaiement;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\HasAdminSetup;
@@ -41,7 +42,7 @@ class SalairePaiementSecuriteTest extends TestCase
 
     private function payerLigne(string $ligneId, float $montant)
     {
-        return $this->post(route('comptabilite.salaires.payer', $ligneId), [
+        return $this->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('comptabilite.salaires.payer', $ligneId), [
             'montant' => $montant,
             'date_paiement' => '2025-01-31',
             'mode_paiement' => 'especes',
@@ -89,7 +90,7 @@ class SalairePaiementSecuriteTest extends TestCase
         CompteMapping::where('organization_id', $this->org->id)->where('evenement', 'paiement_salaire')->delete();
 
         $this->actingAs($this->user)
-            ->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
                 'montant' => 1_500_000,
                 'mode_paiement' => 'especes',
             ])
@@ -108,7 +109,7 @@ class SalairePaiementSecuriteTest extends TestCase
         $this->creerPeriodeCalculee(2, 2025, StatutPeriodePaie::BROUILLON);
 
         $this->actingAs($this->user)
-            ->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$employe->id}/paiements", [
                 'montant' => 1_500_000,
                 'mode_paiement' => 'especes',
             ])
@@ -127,7 +128,7 @@ class SalairePaiementSecuriteTest extends TestCase
         $rhSeul->sites()->attach($this->agenceA->id, ['role' => 'employe', 'is_default' => true]);
 
         $this->actingAs($rhSeul)
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
@@ -149,10 +150,10 @@ class SalairePaiementSecuriteTest extends TestCase
 
         $this->actingAs($comptable)->payerLigne($this->ligneDe($periode, $salarieB)->id, 100_000)->assertForbidden();
         $this->actingAs($comptable)
-            ->post("/backoffice/comptabilite/salaires/employes/{$salarieB->id}/paiements", ['montant' => 100_000, 'mode_paiement' => 'especes'])
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post("/backoffice/comptabilite/salaires/employes/{$salarieB->id}/paiements", ['montant' => 100_000, 'mode_paiement' => 'especes'])
             ->assertForbidden();
         $this->actingAs($comptable)
-            ->post(route('paie-paiements.store', $this->ligneDe($periode, $salarieB)), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $this->ligneDe($periode, $salarieB)), [
                 'montant' => 100_000, 'date_paiement' => '2025-01-31', 'mode_paiement' => 'especes',
             ])
             ->assertForbidden();
@@ -219,7 +220,7 @@ class SalairePaiementSecuriteTest extends TestCase
         $ligne = $this->ligneDe($this->creerPeriodeCalculee(1, 2025, StatutPeriodePaie::VALIDE_RH, $autreOrg), $employe);
 
         $this->actingAs($this->creerSuperAdmin($this->org))
-            ->post(route('paie-paiements.store', $ligne), [
+            ->withHeader('Idempotency-Key', (string) Str::ulid())->post(route('paie-paiements.store', $ligne), [
                 'montant' => 100_000,
                 'date_paiement' => '2025-01-31',
                 'mode_paiement' => 'especes',
