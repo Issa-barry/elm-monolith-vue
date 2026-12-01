@@ -217,13 +217,20 @@ class MouvementStockService
     }
 
     /**
-     * Annule un mouvement précédemment appliqué via appliquer() : inverse le delta sur
-     * VarianteStock (jamais en dessous de 0), resynchronise l'agrégat produit, puis trace un
-     * CONTRE-MOUVEMENT (type inversé, même quantité) — jamais une suppression (correctif du
-     * 25/08/2026 : un delete() effaçait la trace du mouvement original, en contradiction avec le
-     * principe d'immuabilité de ce journal). Le mouvement original reste inchangé et
-     * consultable ; son annule_par_id pointe vers le contre-mouvement qui l'a neutralisé.
-     * Idempotent : un mouvement déjà annulé est un no-op.
+     * Annule un mouvement précédemment appliqué via appliquer() : applique la quantité inverse EN
+     * ENTIER à VarianteStock, resynchronise l'agrégat produit, puis trace un CONTRE-MOUVEMENT
+     * (type inversé, même quantité) — jamais une suppression (correctif du 25/08/2026 : un
+     * delete() effaçait la trace du mouvement original, en contradiction avec le principe
+     * d'immuabilité de ce journal). Le mouvement original reste consultable ; son annule_par_id
+     * pointe vers le contre-mouvement qui l'a neutralisé.
+     *
+     * Le stock n'est jamais ramené à 0 (correctif du 30/11/2026, même règle qu'appliquer()) : il
+     * peut rester négatif (sortie annulée sur un stock négatif) ou le devenir (entrée annulée
+     * alors que la marchandise est déjà ressortie). Le borner créait du stock fictif.
+     *
+     * Idempotent : un mouvement déjà annulé est un no-op. Le mouvement est relu sous verrou, après
+     * celui du stock : l'instance reçue a pu être lue avant une annulation concurrente. À appeler
+     * dans une transaction, comme appliquer().
      *
      * Utilisé quand une opération source est invalidée après coup (ex : réception de transfert
      * renvoyée en TRANSIT via supprimerEntreeDestination()).
@@ -236,11 +243,16 @@ class MouvementStockService
 
         $varianteStock = VarianteStock::lockOuCreer($mouvement->produit_variante_id, $mouvement->site_id, $mouvement->organization_id);
 
+        $mouvement = MouvementStock::whereKey($mouvement->id)->lockForUpdate()->firstOrFail();
+        if ($mouvement->annule_par_id) {
+            return;
+        }
+
         $typeContraire = $mouvement->type === 'entree' ? 'sortie' : 'entree';
         $delta = $typeContraire === 'entree' ? $mouvement->quantite : -$mouvement->quantite;
         $stockAvant = $varianteStock->qte_stock;
         $qteReservee = $varianteStock->qte_reservee;
-        $stockApres = max(0, $stockAvant + $delta);
+        $stockApres = $stockAvant + $delta;
 
         $varianteStock->update(['qte_stock' => $stockApres]);
         $produit = ProduitVariante::with('produit.produitType')->find($mouvement->produit_variante_id)?->produit;

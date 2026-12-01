@@ -139,9 +139,8 @@ function enregistrer() {
                                     v-if="indisponible(option)"
                                     class="mt-1 text-xs text-amber-700 dark:text-amber-300"
                                 >
-                                    Pas encore disponible : la Comptabilité ne
-                                    peut pas encore reprendre ni payer une paie
-                                    par quinzaine.
+                                    Pas encore disponible : activation en
+                                    attente.
                                 </p>
                             </div>
                         </label>

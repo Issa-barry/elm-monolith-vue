@@ -1,7 +1,8 @@
 # Stock d'un transfert : départ, réception, invalidation
 
-> **Statut** : en place · **Dernière vérification** : 29/11/2026, d'après
-> `MouvementStockService` et `tests/Feature/TransfertLogistiqueStockTest.php`
+> **Statut** : en place · **Dernière vérification** : 30/11/2026, d'après
+> `MouvementStockService`, `tests/Feature/TransfertLogistiqueStockTest.php` et
+> `tests/Unit/MouvementStockServiceTest.php`
 
 ## Mouvements écrits
 
@@ -27,11 +28,31 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
   premier, puis 1, 2…). L'index unique `(source_type, source_id, site_id, type, occurrence)`
   remplace l'ancien `(source_type, source_id, site_id, type)` et refuse toujours deux écritures
   concurrentes du même passage.
+- **TRF-STOCK-005** — Annuler un mouvement applique la quantité inverse **en entier** : stock après
+  = stock avant ± quantité, jamais ramené à 0. Le stock de la destination peut donc devenir négatif
+  si la marchandise est déjà ressortie ; la nouvelle réception le corrige. Cette règle vaut pour
+  toutes les annulations de mouvement (`MouvementStockService::annulerMouvement()`), dont
+  l'annulation d'une vente.
+- **TRF-STOCK-006** — Un mouvement n'est annulé qu'une fois, même par deux demandes simultanées : il
+  est relu sous verrou avant l'écriture du contre-mouvement.
+
+Exemple de TRF-STOCK-005 : stock 5, réception de 30 (35), vente de 25 (10). L'invalidation de la
+réception donne −20, puis la nouvelle réception de 28 donne 8, soit 5 + 28 − 25.
+
+## Correctif du 30/11/2026
+
+L'annulation ramenait à 0 un stock qui devait être négatif, alors que le contre-mouvement gardait
+la quantité entière. Dans l'exemple ci-dessus, la nouvelle réception donnait 28 au lieu de 8, soit
+20 unités fictives. Les stocks et les mouvements antérieurs ne sont pas modifiés : une
+régularisation éventuelle se décide à part.
 
 ## Correctif du 29/11/2026
 
 Avant ce correctif, la nouvelle réception était ignorée : le contrôle de doublon comptait l'entrée
-annulée, et l'ancien index unique interdisait de toute façon une seconde entrée. Le stock de la
-destination restait diminué de la quantité reçue (constaté en production sur TRF-141126-009 et
-TRF-151126-003, Pack de 25 Sachets, Lambanyi : 1 719 + 1 704). Les lignes touchées avant le
-correctif ne sont pas rattrapées automatiquement : la régularisation se décide à part.
+annulée, et l'ancien index unique interdisait de toute façon une seconde entrée. La nouvelle
+quantité reçue manquait donc au journal (constaté en production sur TRF-141126-009 et
+TRF-151126-003, Pack de 25 Sachets, Lambanyi : 1 719 et 1 704). **Ces quantités ne sont pas le stock
+à remettre** : sur ces deux transferts, l'annulation avait aussi ramené le stock à 0 (correctif du
+30/11/2026) et laissé 399 et 1 349 unités de la première réception. Les lignes touchées avant le
+correctif ne sont pas rattrapées automatiquement : la régularisation se décide à part, après
+comptage physique et prise en compte des ajustements manuels.

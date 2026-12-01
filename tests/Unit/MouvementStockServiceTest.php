@@ -2,15 +2,20 @@
 
 namespace Tests\Unit;
 
+use App\Models\CommandeVenteLigne;
 use App\Models\MouvementStock;
 use App\Models\Organization;
+use App\Models\Produit;
 use App\Models\Site;
+use App\Models\TransfertLigne;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Services\MouvementStockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use Tests\Concerns\HasProduitVariante;
 use Tests\TestCase;
 
@@ -251,5 +256,175 @@ class MouvementStockServiceTest extends TestCase
             'id' => $mouvement->id,
             'created_by' => null,
         ]);
+    }
+
+    // ── Annulation d'un mouvement (correctif du 30/11/2026) ───────────────────
+
+    private function sortir(int $quantite, string $sourceId): MouvementStock
+    {
+        MouvementStockService::sortirStock(
+            varianteId: $this->varianteId,
+            siteId: $this->site->id,
+            orgId: $this->org->id,
+            quantite: $quantite,
+            sourceType: CommandeVenteLigne::class,
+            sourceId: $sourceId,
+            userId: $this->user->id,
+            allowNegative: true,
+        );
+
+        return MouvementStock::where('source_id', $sourceId)->where('type', 'sortie')->firstOrFail();
+    }
+
+    private function annulerSortie(string $sourceId): void
+    {
+        MouvementStockService::annulerSortieStock(CommandeVenteLigne::class, $sourceId, $this->site->id);
+    }
+
+    /** Appelle directement la méthode privée commune à toutes les annulations. */
+    private function annulerMouvement(MouvementStock $mouvement): void
+    {
+        (new ReflectionMethod(MouvementStockService::class, 'annulerMouvement'))->invoke(null, $mouvement);
+    }
+
+    private function stock(): int
+    {
+        return (int) VarianteStock::where('produit_variante_id', $this->varianteId)
+            ->where('site_id', $this->site->id)
+            ->value('qte_stock');
+    }
+
+    private function assertContreMouvementExact(MouvementStock $origine, int $stockAvant, int $stockApres): void
+    {
+        $contre = $origine->fresh()->annulePar;
+
+        $this->assertNotNull($contre);
+        $this->assertNotSame($origine->type, $contre->type);
+        $this->assertSame($origine->quantite, $contre->quantite);
+        $this->assertSame($stockAvant, $contre->stock_avant);
+        $this->assertSame($stockApres, $contre->stock_apres);
+        $this->assertSame(
+            $contre->type === 'entree' ? $contre->quantite : -$contre->quantite,
+            $contre->stock_apres - $contre->stock_avant,
+        );
+        $this->assertSame($stockApres, $this->stock());
+    }
+
+    /**
+     * Stock juste avant l'annulation, quantité de la sortie annulée, stock attendu ensuite.
+     *
+     * @return array<string, array{0: int, 1: int, 2: int}>
+     */
+    public static function annulationSortieProvider(): array
+    {
+        return [
+            'negatif reste negatif (-5 + 3)' => [-5, 3, -2],
+            'negatif vers zero exact' => [-3, 3, 0],
+            'negatif vers positif' => [-5, 8, 3],
+            'stock nul' => [0, 3, 3],
+            'stock positif' => [10, 3, 13],
+        ];
+    }
+
+    #[DataProvider('annulationSortieProvider')]
+    public function test_annuler_une_sortie_rend_exactement_la_quantite(int $stockAvant, int $quantite, int $attendu): void
+    {
+        $this->seedStock($stockAvant + $quantite);
+        $sourceId = (string) Str::ulid();
+        $sortie = $this->sortir($quantite, $sourceId);
+        $this->assertSame($stockAvant, $this->stock());
+
+        $this->annulerSortie($sourceId);
+
+        $this->assertContreMouvementExact($sortie, $stockAvant, $attendu);
+    }
+
+    /**
+     * Stock juste avant l'annulation, quantité de l'entrée annulée, stock attendu ensuite.
+     *
+     * @return array<string, array{0: int, 1: int, 2: int}>
+     */
+    public static function annulationEntreeProvider(): array
+    {
+        return [
+            'stock positif suffisant' => [10, 3, 7],
+            'stock positif vers zero exact' => [3, 3, 0],
+            'stock positif insuffisant' => [2, 3, -1],
+            'stock nul' => [0, 3, -3],
+            'stock negatif' => [-5, 3, -8],
+        ];
+    }
+
+    #[DataProvider('annulationEntreeProvider')]
+    public function test_annuler_une_entree_retire_exactement_la_quantite(int $stockAvant, int $quantite, int $attendu): void
+    {
+        $this->seedStock($stockAvant - $quantite);
+        $entree = MouvementStockService::appliquer(
+            varianteId: $this->varianteId,
+            siteId: $this->site->id,
+            orgId: $this->org->id,
+            type: 'entree',
+            quantite: $quantite,
+            sourceType: TransfertLigne::class,
+            sourceId: (string) Str::ulid(),
+            userId: $this->user->id,
+        );
+        $this->assertSame($stockAvant, $this->stock());
+
+        $this->annulerMouvement($entree);
+
+        $this->assertContreMouvementExact($entree, $stockAvant, $attendu);
+    }
+
+    public function test_annulations_successives_sur_stock_negatif_reviennent_au_stock_initial(): void
+    {
+        $this->seedStock(1);
+        $sources = [(string) Str::ulid(), (string) Str::ulid(), (string) Str::ulid()];
+        $sorties = [
+            $this->sortir(4, $sources[0]),
+            $this->sortir(3, $sources[1]),
+            $this->sortir(2, $sources[2]),
+        ];
+        $this->assertSame(-8, $this->stock());
+
+        $this->annulerSortie($sources[0]);
+        $this->assertContreMouvementExact($sorties[0], -8, -4);
+        $this->annulerSortie($sources[1]);
+        $this->assertContreMouvementExact($sorties[1], -4, -1);
+        $this->annulerSortie($sources[2]);
+        $this->assertContreMouvementExact($sorties[2], -1, 1);
+
+        $this->assertSame(1, (int) Produit::where('organization_id', $this->org->id)->value('qte_stock'));
+    }
+
+    public function test_annuler_deux_fois_la_meme_sortie_ne_change_le_stock_quune_fois(): void
+    {
+        $this->seedStock(-2);
+        $sourceId = (string) Str::ulid();
+        $sortie = $this->sortir(3, $sourceId);
+
+        $this->annulerSortie($sourceId);
+        $this->annulerSortie($sourceId);
+
+        $this->assertContreMouvementExact($sortie, -5, -2);
+        $this->assertSame(2, MouvementStock::where('source_id', $sourceId)->count());
+    }
+
+    /**
+     * Le mouvement a été lu avant qu'une autre requête ne l'annule : son annule_par_id en mémoire
+     * est encore null. Il est relu sous le verrou, et la seconde annulation ne fait rien.
+     */
+    public function test_annuler_un_mouvement_lu_avant_son_annulation_ne_fait_rien(): void
+    {
+        $this->seedStock(13);
+        $sourceId = (string) Str::ulid();
+        $perime = $this->sortir(3, $sourceId);
+
+        $this->annulerSortie($sourceId);
+        $this->assertNull($perime->annule_par_id);
+        $this->annulerMouvement($perime);
+
+        $this->assertSame(13, $this->stock());
+        $this->assertSame(2, MouvementStock::where('source_id', $sourceId)->count());
     }
 }

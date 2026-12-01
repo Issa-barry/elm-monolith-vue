@@ -22,7 +22,7 @@ Paiement salaire* (lot 5, [ADR 0041](adr/0041-reprise-transmission-paie-comptabi
 | Notion | Où | Sens |
 |---|---|---|
 | **Montant validé (RH)** | Colonne *Montant validé (RH)* | Ce que RH a validé : salaire de base du contrat, montant attribué à l'affectation, ou montant saisi et validé du mois |
-| **Montant du mois (calculé)** | Colonne *Montant du mois* | Ce qui est dû pour la partie du mois : prorata, pourcentage du salaire de base (colonne *Calcul*) |
+| **Montant du mois (calculé)** | Colonne *Montant du mois* (*Montant de la quinzaine* pour une quinzaine, ADR 0073) | Ce qui est dû pour la partie du mois : prorata, pourcentage du salaire de base (colonne *Calcul*) |
 | **Montant figé** | Version validée ou transmise | Les montants du mois copiés dans la version au moment de sa validation. Ils ne changent plus, même si les données RH changent ensuite |
 
 Un **brouillon** montre des montants calculés, recalculables à tout moment. Une version **validée**
@@ -74,7 +74,8 @@ Le **rythme de paie** de l'organisation se règle dans *Paramètres → RH → R
 - **TRANS-010 — Une transmission par quinzaine** : chaque quinzaine a ses propres versions,
   brouillon, validation, correction et annulation. Valider la 1re ne touche jamais la 2e ; une
   quinzaine validée par la Comptabilité ne bloque pas l'autre. Préparer le mois entier d'un mois
-  payé deux fois, ou une quinzaine d'un mois mensuel, est refusé.
+  payé deux fois, ou une quinzaine d'un mois mensuel, est refusé. *Nouvelle version (correction)*,
+  depuis la fiche d'une quinzaine, porte sur cette même quinzaine.
 - **TRANS-011 — Salaire de base** : moitié du salaire mensuel par quinzaine ; en cas d'entrée ou
   de départ, `moitié × jours du contrat dans la quinzaine / jours de la quinzaine`. Exemple :
   3 000 000 GNF, entrée le 10 décembre → 1re quinzaine 600 000 GNF (6/15), 2e 1 500 000 GNF ;
