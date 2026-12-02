@@ -3,13 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Enums\StatutTransfert;
+use App\Enums\TypeEcartLogistique;
 use App\Jobs\NotifierChargementValideTransfertJob;
 use App\Models\TransfertLogistique;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -27,61 +28,24 @@ class TransfertStatutController extends Controller
     {
         $this->authorize('avancerStatut', $transfert_logistique);
 
-        // Données optionnelles pour les étapes qui nécessitent des saisies
+        // Saisie exigée au chargement et à la réception, ligne par ligne, par le service.
         $request->validate([
             'lignes' => ['sometimes', 'array'],
             'lignes.*.id' => ['required_with:lignes', 'string'],
-            // Chargement (CHARGEMENT → TRANSIT) : optionnel, présent seulement pour cette étape
+            // Chargement (CHARGEMENT → TRANSIT)
             'lignes.*.quantite_chargee' => ['sometimes', 'nullable', 'integer', 'min:0'],
-            // Réception (TRANSIT → RECEPTION) : optionnel, présent seulement pour cette étape
+            'lignes.*.motif_ecart_chargement' => ['sometimes', 'nullable', 'string', 'max:500'],
+            // Réception (TRANSIT → RECEPTION)
             'lignes.*.quantite_recue' => ['sometimes', 'nullable', 'integer', 'min:0'],
-            'lignes.*.ecart_type' => ['sometimes', 'nullable', 'string'],
+            'lignes.*.ecart_type' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.ecart_motif' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
-        // Mettre à jour les lignes si fournies — chaque saisie seulement à son étape (quantité
-        // chargée en CHARGEMENT, réception en TRANSIT) et sous le verrou du transfert : une quantité
-        // chargée modifiée après le départ fausserait la sortie de stock déjà passée et les
-        // quantités retournables (ADR 0029). Transaction distincte de avancerStatut() : une
-        // transition refusée conserve la saisie, comme avant.
-        if ($request->has('lignes')) {
-            DB::transaction(function () use ($request, $transfert_logistique) {
-                $transfert = TransfertLogistique::whereKey($transfert_logistique->id)->lockForUpdate()->firstOrFail();
-                $transfert->load('lignes');
-                $chargementOuvert = $transfert->statut === StatutTransfert::CHARGEMENT;
-                $receptionOuverte = $transfert->statut === StatutTransfert::TRANSIT;
-
-                foreach ($request->input('lignes') as $ligneData) {
-                    $ligne = $transfert->lignes->find($ligneData['id']);
-                    if (! $ligne) {
-                        continue;
-                    }
-
-                    $update = [];
-
-                    if ($chargementOuvert && isset($ligneData['quantite_chargee'])) {
-                        $update['quantite_chargee'] = $ligneData['quantite_chargee'];
-                    }
-
-                    if ($receptionOuverte) {
-                        foreach (['quantite_recue', 'ecart_type', 'ecart_motif'] as $champ) {
-                            if (isset($ligneData[$champ])) {
-                                $update[$champ] = $ligneData[$champ];
-                            }
-                        }
-                    }
-
-                    if (! empty($update)) {
-                        $ligne->update($update);
-                    }
-                }
-            });
-        }
-
+        // Saisie et transition sous le même verrou, au statut vu par cette requête (ADR 0074).
         $ancienStatut = $transfert_logistique->statut;
 
         try {
-            TransfertLogistiqueService::avancerStatut($transfert_logistique);
+            TransfertLogistiqueService::avancerStatut($transfert_logistique, $ancienStatut, $request->input('lignes') ?? []);
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors());
         }

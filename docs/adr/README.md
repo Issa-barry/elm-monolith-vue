@@ -95,5 +95,6 @@ amende ou remplace.
 | [0071](0071-activation-des-tableaux-de-bord.md) | Activation des tableaux de bord par organisation | 2026-11-27 | Accepté |
 | [0072](0072-coherence-rh-suppression-sortie-embauche.md) | Cohérence RH : suppression, salarié sorti, date d'embauche, mois figés | 2026-11-29 | Accepté |
 | [0073](0073-paie-deux-fois-par-mois.md) | Paie deux fois par mois (quinzaines fixes) | 2026-11-30 | Accepté (lots 1 à 3 validés, non activé) |
+| [0074](0074-saisie-explicite-des-quantites.md) | Saisie explicite des quantités et motif obligatoire en cas d'écart | 2026-12-01 | Accepté |
 
-Dernier numéro attribué : **0073**. Le prochain ADR sera le **0074**.
+Dernier numéro attribué : **0074**. Le prochain ADR sera le **0075**.

@@ -8,6 +8,7 @@ use App\Http\Requests\Api\Logistique\SaisirQuantitesRecuesRequest;
 use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -21,10 +22,14 @@ class SaisirReceptionController extends Controller
 
         $lignesData = collect($request->validated()['lignes'])->keyBy('id');
 
-        DB::transaction(function () use ($transfert, $lignesData) {
-            // Même verrou que le retour et la validation de réception (ADR 0029) ; la borne
-            // chargé − retourné est contrôlée à la validation (TransfertLogistiqueService::checkReception()).
-            TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+        $enregistre = DB::transaction(function () use ($transfert, $lignesData) {
+            // Même verrou que le retour et la validation de réception (ADR 0029), statut revérifié
+            // (ADR 0074) ; la borne chargé − retourné et le motif d'un écart sont contrôlés à la
+            // validation (TransfertLogistiqueService::checkReception()).
+            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+            if ($verrouille->statut !== StatutTransfert::TRANSIT) {
+                return false;
+            }
 
             $transfert->lignes()->each(function (TransfertLigne $ligne) use ($lignesData) {
                 if ($lignesData->has($ligne->id)) {
@@ -32,11 +37,17 @@ class SaisirReceptionController extends Controller
                     $ligne->update([
                         'quantite_recue' => $data['quantite_recue'],
                         'ecart_type' => $data['ecart_type'],
-                        'ecart_motif' => $data['ecart_motif'] ?? null,
+                        'ecart_motif' => SaisieQuantites::motif($data['ecart_motif'] ?? null),
                     ]);
                 }
             });
+
+            return true;
         });
+
+        if (! $enregistre) {
+            return response()->json(['message' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE], 422);
+        }
 
         $transfert->load([
             'siteSource:id,nom',

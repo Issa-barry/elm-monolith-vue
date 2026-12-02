@@ -12,6 +12,7 @@ use App\Services\CommissionTriggerService;
 use App\Services\MouvementStockService;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertEcartReceptionService;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -29,11 +30,15 @@ class ValidationAdminController extends Controller
         $decision = $request->validated()['decision'];
         $motif = $request->validated()['motif'] ?? null;
 
-        match ($decision) {
-            'accord' => $this->handleAccord($transfert, $user),
-            'refus' => $this->handleRefus($transfert, $motif, $user),
-            'invalider' => $this->handleInvalider($transfert, $user),
-        };
+        if ($decision === 'invalider') {
+            if (! $this->handleInvalider($transfert, $user)) {
+                return response()->json(['message' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE], 422);
+            }
+        } elseif ($decision === 'accord') {
+            $this->handleAccord($transfert, $user);
+        } else {
+            $this->handleRefus($transfert, $motif, $user);
+        }
 
         $transfert->load([
             'siteSource:id,nom',
@@ -83,11 +88,15 @@ class ValidationAdminController extends Controller
         TransfertActiviteService::log($transfert, 'validation_refus', ['motif' => $motif], $user->id);
     }
 
-    private function handleInvalider(TransfertLogistique $transfert, User $user): void
+    private function handleInvalider(TransfertLogistique $transfert, User $user): bool
     {
-        DB::transaction(function () use ($transfert) {
+        $invalide = DB::transaction(function () use ($transfert) {
             // Même verrou que la réception et le retour (ADR 0029) ; les retours restent acquis.
-            TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+            // Statut revérifié sous ce verrou, comme sur le web (ADR 0074).
+            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+            if (! $verrouille->isReception()) {
+                return false;
+            }
 
             $transfert->update([
                 'validation_reception' => null,
@@ -100,8 +109,14 @@ class ValidationAdminController extends Controller
 
             MouvementStockService::supprimerEntreeDestination($transfert);
             TransfertEcartReceptionService::retirerSignalements($transfert);
+
+            return true;
         });
 
-        TransfertActiviteService::log($transfert, 'reception_invalidee', [], $user->id);
+        if ($invalide) {
+            TransfertActiviteService::log($transfert, 'reception_invalidee', [], $user->id);
+        }
+
+        return $invalide;
     }
 }

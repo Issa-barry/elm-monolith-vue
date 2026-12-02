@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
+import {
+    calculerEcart,
+    classeEcart,
+    erreursSaisie,
+    formaterEcart,
+    motifObligatoire,
+    qualifierEcart,
+} from '@/lib/saisieQuantites';
 import { router } from '@inertiajs/vue3';
 import { PackageCheck } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
@@ -27,8 +35,9 @@ interface ChargementLigne {
     id: string;
     produit_nom: string;
     quantite_demandee: number;
-    quantite_chargee: number;
-    type_ecart: string;
+    /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
+    quantite_chargee: number | null;
+    type_ecart: string | null;
     commentaire_ecart: string;
 }
 
@@ -58,34 +67,40 @@ watch(
                 id: l.id,
                 produit_nom: l.produit_nom ?? '—',
                 quantite_demandee: l.quantite_demandee,
-                quantite_chargee: l.quantite_chargee ?? l.quantite_demandee,
-                type_ecart: l.type_ecart ?? 'conforme',
-                commentaire_ecart: l.commentaire_ecart ?? '',
+                quantite_chargee: null,
+                type_ecart: null,
+                commentaire_ecart: '',
             }));
         }
     },
     { immediate: true },
 );
 
-function ecartChargement(idx: number): number {
+function ecartChargement(idx: number): number | null {
     const l = chargementLignes.value[idx];
-    return (l.quantite_chargee ?? 0) - (l.quantite_demandee ?? 0);
+    return calculerEcart(l.quantite_chargee, l.quantite_demandee);
 }
 
 function onQuantiteChanged(idx: number): void {
-    const ecart = ecartChargement(idx);
-    if (ecart === 0) {
-        chargementLignes.value[idx].type_ecart = 'conforme';
-    } else if (ecart < 0) {
-        chargementLignes.value[idx].type_ecart = 'manquant';
-    } else {
-        chargementLignes.value[idx].type_ecart = 'surplus';
-    }
+    chargementLignes.value[idx].type_ecart = qualifierEcart(
+        ecartChargement(idx),
+    );
 }
 
 function submit(): void {
+    if (processing.value) return;
+
+    dialogErrors.value = erreursSaisie(
+        chargementLignes.value.map((l, idx) => ({
+            article: l.produit_nom,
+            quantite: l.quantite_chargee,
+            ecart: ecartChargement(idx),
+            motif: l.commentaire_ecart,
+        })),
+    );
+    if (dialogErrors.value.length) return;
+
     processing.value = true;
-    dialogErrors.value = [];
 
     router.post(
         `/backoffice/ventes/${props.commandeId}/statut/avancer`,
@@ -94,7 +109,7 @@ function submit(): void {
                 id: l.id,
                 quantite_chargee: l.quantite_chargee,
                 type_ecart: l.type_ecart,
-                commentaire_ecart: l.commentaire_ecart || null,
+                commentaire_ecart: l.commentaire_ecart.trim() || null,
             })),
         },
         {
@@ -131,8 +146,8 @@ function submit(): void {
         @hide="dialogErrors = []"
     >
         <p class="mb-4 text-sm text-muted-foreground">
-            Renseignez les quantités effectivement chargées et les écarts
-            constatés.
+            Renseignez les quantités effectivement chargées (0 si rien n'a été
+            chargé). Tout écart doit avoir un motif.
         </p>
         <div
             v-if="dialogErrors.length"
@@ -159,7 +174,7 @@ function submit(): void {
                 <col style="width: 180px" />
                 <!-- Type -->
                 <col style="width: 220px" />
-                <!-- Commentaire -->
+                <!-- Motif -->
             </colgroup>
             <thead>
                 <tr class="border-b text-xs text-muted-foreground">
@@ -168,7 +183,7 @@ function submit(): void {
                     <th class="pb-3 text-center font-medium">Chargée</th>
                     <th class="pb-3 text-center font-medium">Écart</th>
                     <th class="px-2 pb-3 text-left font-medium">Type</th>
-                    <th class="px-2 pb-3 text-left font-medium">Commentaire</th>
+                    <th class="px-2 pb-3 text-left font-medium">Motif</th>
                 </tr>
             </thead>
             <tbody class="divide-y">
@@ -188,6 +203,7 @@ function submit(): void {
                     <td class="px-2 py-3">
                         <InputNumber
                             v-model="chargementLignes[idx].quantite_chargee"
+                            :aria-label="`Quantité chargée : ${l.produit_nom}`"
                             :min="0"
                             :use-grouping="false"
                             class="w-full"
@@ -197,16 +213,9 @@ function submit(): void {
                     </td>
                     <td
                         class="py-3 text-center font-semibold tabular-nums"
-                        :class="
-                            ecartChargement(idx) === 0
-                                ? 'text-muted-foreground'
-                                : ecartChargement(idx) < 0
-                                  ? 'text-red-600'
-                                  : 'text-amber-600'
-                        "
+                        :class="classeEcart(ecartChargement(idx))"
                     >
-                        {{ ecartChargement(idx) > 0 ? '+' : ''
-                        }}{{ ecartChargement(idx) }}
+                        {{ formaterEcart(ecartChargement(idx)) }}
                     </td>
                     <td class="px-2 py-3">
                         <Dropdown
@@ -214,13 +223,20 @@ function submit(): void {
                             :options="typesEcart"
                             option-label="label"
                             option-value="value"
+                            placeholder="—"
                             class="w-full"
                         />
                     </td>
                     <td class="px-2 py-3">
                         <InputText
                             v-model="chargementLignes[idx].commentaire_ecart"
-                            placeholder="Commentaire (optionnel)…"
+                            :aria-label="`Motif : ${l.produit_nom}`"
+                            :placeholder="
+                                motifObligatoire(ecartChargement(idx))
+                                    ? 'Motif (obligatoire)…'
+                                    : 'Motif (optionnel)…'
+                            "
+                            :maxlength="500"
                             class="w-full"
                         />
                     </td>

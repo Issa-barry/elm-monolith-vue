@@ -10,6 +10,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\LivreurCompteResolver;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -32,13 +33,30 @@ class SaisirQuantitesChargeesController extends Controller
 
         $lignesData = collect($request->validated()['lignes'])->keyBy('id');
 
-        DB::transaction(function () use ($transfert, $lignesData) {
+        $enregistre = DB::transaction(function () use ($transfert, $lignesData) {
+            // Statut revérifié sous le verrou du départ : une quantité chargée modifiée après la
+            // sortie de stock la fausserait (ADR 0074).
+            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+            if ($verrouille->statut !== StatutTransfert::CHARGEMENT) {
+                return false;
+            }
+
             $transfert->lignes()->each(function (TransfertLigne $ligne) use ($lignesData) {
                 if ($lignesData->has($ligne->id)) {
-                    $ligne->update(['quantite_chargee' => $lignesData[$ligne->id]['quantite_chargee']]);
+                    $data = $lignesData[$ligne->id];
+                    $ligne->update([
+                        'quantite_chargee' => $data['quantite_chargee'],
+                        'motif_ecart_chargement' => SaisieQuantites::motif($data['motif_ecart_chargement'] ?? null),
+                    ]);
                 }
             });
+
+            return true;
         });
+
+        if (! $enregistre) {
+            return response()->json(['message' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE], 422);
+        }
 
         $transfert->load([
             'siteSource:id,nom',

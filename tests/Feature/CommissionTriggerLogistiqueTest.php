@@ -276,6 +276,7 @@ class CommissionTriggerLogistiqueTest extends TestCase
             'quantite_chargee' => $qteChargee,
             'quantite_recue' => $qteRecue,
             'ecart_type' => TypeEcartLogistique::CONFORME->value,
+            'ecart_motif' => $qteRecue === $qteChargee ? null : 'Écart de réception',
         ]);
 
         return $transfert;

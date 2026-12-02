@@ -259,10 +259,11 @@ class VenteAutoriseeSansStockTest extends TestCase
                 'id' => $ligne->id,
                 'quantite_chargee' => 101,
                 'type_ecart' => 'surplus',
+                'commentaire_ecart' => 'Surplus',
             ]]);
             $this->fail('Une ValidationException était attendue.');
         } catch (ValidationException $e) {
-            // attendu
+            $this->assertStringContainsString('Stock insuffisant', $e->getMessage());
         }
 
         $this->assertStock(100);

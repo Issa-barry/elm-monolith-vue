@@ -187,6 +187,7 @@ class CommandeVenteModeTarificationTest extends TestCase
             'id' => $ligne->id,
             'quantite_chargee' => 90,
             'type_ecart' => 'casse',
+            'commentaire_ecart' => 'Packs cassés',
         ]]);
 
         $commande->refresh();

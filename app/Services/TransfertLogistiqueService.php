@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Enums\StatutTransfert;
 use App\Models\Parametre;
 use App\Models\ProduitVariante;
+use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -15,15 +17,25 @@ class TransfertLogistiqueService
      * Workflow : BROUILLON → CHARGEMENT → TRANSIT → RECEPTION → CLOTURE (TRANSIT → RETOURNE quand
      * toute la marchandise revient au site source, cf. TransfertRetourService).
      *
-     * @throws ValidationException si les pré-conditions ne sont pas satisfaites
+     * Saisie et transition sont enregistrées ensemble ou pas du tout (ADR 0074) : une étape refusée
+     * ne laisse aucune quantité, et une saisie concurrente ne remplace jamais celle qui est validée.
+     *
+     * @param  ?StatutTransfert  $statutAttendu  statut vu par l'appelant : l'étape est refusée s'il a changé entre-temps, au lieu de valider l'étape suivante à la place
+     * @param  ?array<int, array<string, mixed>>  $saisie  quantités saisies à l'écran, exigées pour chaque ligne au chargement et à la réception ; null quand elles ont déjà été enregistrées par l'API
+     *
+     * @throws ValidationException si le statut a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
-    public static function avancerStatut(TransfertLogistique $transfert): TransfertLogistique
+    public static function avancerStatut(TransfertLogistique $transfert, ?StatutTransfert $statutAttendu = null, ?array $saisie = null): TransfertLogistique
     {
-        $resultat = DB::transaction(function () use ($transfert) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
             $transfert = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+
+            if ($statutAttendu !== null && $transfert->statut !== $statutAttendu) {
+                SaisieQuantites::refuser(SaisieQuantites::MESSAGE_ETAPE_CHANGEE);
+            }
 
             $suivant = match ($transfert->statut) {
                 StatutTransfert::BROUILLON => StatutTransfert::CHARGEMENT,
@@ -34,6 +46,10 @@ class TransfertLogistiqueService
 
             if ($suivant === null) {
                 return $transfert;
+            }
+
+            if ($saisie !== null) {
+                self::enregistrerSaisie($transfert, $saisie);
             }
 
             self::validerPreconditions($transfert, $suivant);
@@ -100,6 +116,40 @@ class TransfertLogistiqueService
         $transfert->refresh();
 
         return $resultat;
+    }
+
+    /**
+     * Enregistre la saisie de l'étape en cours, sous le verrou du transfert : quantité chargée au
+     * CHARGEMENT, réception en TRANSIT, rien aux autres étapes. Une quantité chargée modifiée après
+     * le départ fausserait la sortie de stock déjà passée et les quantités retournables (ADR 0029).
+     * Le motif et le type d'une saisie précédente sont remplacés, jamais conservés.
+     *
+     * @param  array<int, array<string, mixed>>  $saisie
+     */
+    private static function enregistrerSaisie(TransfertLogistique $transfert, array $saisie): void
+    {
+        $chargement = $transfert->statut === StatutTransfert::CHARGEMENT;
+        if (! $chargement && $transfert->statut !== StatutTransfert::TRANSIT) {
+            return;
+        }
+
+        $transfert->load('lignes');
+        $parLigne = $chargement
+            ? SaisieQuantites::exiger($transfert->lignes, $saisie, 'quantite_chargee', 'quantite_recue', 'Toutes les lignes doivent avoir une quantité chargée renseignée.')
+            : SaisieQuantites::exiger($transfert->lignes, $saisie, 'quantite_recue', 'quantite_chargee', 'Toutes les lignes doivent avoir une quantité reçue renseignée.');
+
+        foreach ($transfert->lignes as $ligne) {
+            $donnees = $parLigne->get($ligne->id);
+
+            $ligne->update($chargement ? [
+                'quantite_chargee' => $donnees['quantite_chargee'],
+                'motif_ecart_chargement' => SaisieQuantites::motif($donnees['motif_ecart_chargement'] ?? null),
+            ] : [
+                'quantite_recue' => $donnees['quantite_recue'],
+                'ecart_type' => $donnees['ecart_type'] ?? null,
+                'ecart_motif' => SaisieQuantites::motif($donnees['ecart_motif'] ?? null),
+            ]);
+        }
     }
 
     /**
@@ -191,12 +241,12 @@ class TransfertLogistiqueService
 
     /**
      * CHARGEMENT → TRANSIT : toutes les quantités chargées doivent être renseignées, puis
-     * (uniquement si c'est le cas) chaque ligne vérifiée contre le stock disponible du site
-     * source — cf. checkDisponibiliteStockSource().
+     * (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
+     * disponible du site source — cf. checkDisponibiliteStockSource().
      */
     private static function checkTransit(TransfertLogistique $t, array &$errors): void
     {
-        $t->loadMissing('lignes');
+        $t->loadMissing('lignes.variante.produit');
 
         $manquantes = $t->lignes->filter(fn ($l) => $l->quantite_chargee === null);
 
@@ -206,7 +256,19 @@ class TransfertLogistiqueService
             return;
         }
 
+        foreach ($t->lignes as $ligne) {
+            $erreur = SaisieQuantites::erreurMotif(self::nomArticle($ligne), $ligne->ecart_chargement, $ligne->motif_ecart_chargement);
+            if ($erreur !== null) {
+                $errors[] = $erreur;
+            }
+        }
+
         self::checkDisponibiliteStockSource($t, $errors);
+    }
+
+    private static function nomArticle(TransfertLigne $ligne): string
+    {
+        return $ligne->variante?->produit?->nom ?? 'Produit';
     }
 
     /**
@@ -277,9 +339,10 @@ class TransfertLogistiqueService
     }
 
     /**
-     * TRANSIT → RECEPTION : toutes les quantités reçues et types d'écart requis. Une ligne déjà
-     * partiellement revenue au site source ne peut recevoir plus que chargé − retourné (ADR 0029,
-     * A1) ; sans retour, un surplus reste permis (écart SURPLUS).
+     * TRANSIT → RECEPTION : toutes les quantités reçues et types d'écart requis, et un motif pour
+     * tout écart (ADR 0074). Une ligne déjà partiellement revenue au site source ne peut recevoir
+     * plus que chargé − retourné (ADR 0029, A1) ; sans retour, un surplus reste permis (écart
+     * SURPLUS).
      */
     private static function checkReception(TransfertLogistique $t, array &$errors): void
     {
@@ -296,10 +359,13 @@ class TransfertLogistiqueService
         }
 
         foreach ($t->lignes as $ligne) {
+            $nom = self::nomArticle($ligne);
             $max = $ligne->quantite_recevable_max;
-            if ($max !== null && $ligne->quantite_recue > $max) {
-                $nom = $ligne->variante?->produit?->nom ?? 'Produit';
-                $errors[] = "« {$nom} » : {$ligne->quantite_recue} reçus, mais seulement {$max} peuvent l'être (chargé : {$ligne->quantite_chargee}, retourné au site source : {$ligne->quantite_retournee}).";
+            $erreur = $max !== null && $ligne->quantite_recue > $max
+                ? "« {$nom} » : {$ligne->quantite_recue} reçus, mais seulement {$max} peuvent l'être (chargé : {$ligne->quantite_chargee}, retourné au site source : {$ligne->quantite_retournee})."
+                : SaisieQuantites::erreurMotif($nom, $ligne->ecart, $ligne->ecart_motif);
+            if ($erreur !== null) {
+                $errors[] = $erreur;
             }
         }
     }

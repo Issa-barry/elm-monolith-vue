@@ -332,10 +332,11 @@ class CommandeVenteCreationStockInsuffisantTest extends TestCase
                 'id' => $ligne->id,
                 'quantite_chargee' => 150,
                 'type_ecart' => 'surplus',
+                'commentaire_ecart' => 'Surplus',
             ]]);
             $this->fail('Une ValidationException était attendue.');
         } catch (ValidationException $e) {
-            // attendu
+            $this->assertStringContainsString('Stock insuffisant', $e->getMessage());
         }
 
         $this->assertEquals(StatutCommandeVente::CHARGEMENT_EN_COURS, $commande->fresh()->statut);

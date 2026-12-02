@@ -32,7 +32,7 @@ class ConfirmerDepartController extends Controller
         }
 
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert);
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT);
         } catch (ValidationException $e) {
             return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
         }

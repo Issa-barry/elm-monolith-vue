@@ -23,6 +23,7 @@ class TransfertLigneResource extends JsonResource
             'produit_image_url' => $produit && $produit->image_url ? url($produit->image_url) : null,
             'quantite_demandee' => $this->quantite_demandee,
             'quantite_chargee' => $this->quantite_chargee,
+            'motif_ecart_chargement' => $this->motif_ecart_chargement,
             'quantite_recue' => $this->quantite_recue,
             'quantite_retournee' => (int) $this->quantite_retournee,
             'ecart_type' => $this->ecart_type?->value,

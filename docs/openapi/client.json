@@ -7570,6 +7570,14 @@
                                 "quantite_chargee": {
                                     "type": "integer",
                                     "minimum": 0
+                                },
+                                "motif_ecart_chargement": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "Exig\u00e9 pour confirmer le d\u00e9part si la quantit\u00e9 charg\u00e9e diff\u00e8re de la quantit\u00e9 demand\u00e9e.",
+                                    "maxLength": 500
                                 }
                             },
                             "required": [
@@ -7737,6 +7745,12 @@
                             "null"
                         ]
                     },
+                    "motif_ecart_chargement": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
                     "quantite_recue": {
                         "type": [
                             "integer",
@@ -7777,6 +7791,7 @@
                     "produit_image_url",
                     "quantite_demandee",
                     "quantite_chargee",
+                    "motif_ecart_chargement",
                     "quantite_recue",
                     "quantite_retournee",
                     "ecart_type",
