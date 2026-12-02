@@ -24,6 +24,7 @@ use App\Models\Proprietaire;
 use App\Models\Site;
 use App\Services\Commission\AgencePayeuseCommissionService;
 use App\Services\Commission\FicheSiteResponsableService;
+use App\Services\Comptabilite\ReportRetenuesService;
 use App\Support\Fiches\BeneficiaireFiche;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -995,6 +996,8 @@ class PeriodeCalculatorService
             'montant' => (float) $ligne->salaire_base,
         ]];
 
+        $deduits = ReportRetenuesService::montantsDeduits($ligne);
+
         foreach ($ligne->variables as $variable) {
             $typeLigne = match ($variable->type?->value) {
                 'prime' => TypeLignePaiement::PRIME->value,
@@ -1009,7 +1012,7 @@ class PeriodeCalculatorService
                 'source_id' => $variable->id,
                 'type_ligne' => $typeLigne,
                 'libelle' => $variable->libelle,
-                'montant' => $isDeduction ? -(float) $variable->montant : (float) $variable->montant,
+                'montant' => $isDeduction ? -$deduits[$variable->id] : (float) $variable->montant,
             ];
         }
 

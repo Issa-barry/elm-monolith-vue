@@ -66,6 +66,8 @@ final class PermissionCatalog
         'rh-transmissions-paie.preparer' => 'Transmission de paie — préparer, recalculer, abandonner un brouillon, ouvrir une nouvelle version',
         'rh-transmissions-paie.valider' => 'Transmission de paie — valider (figer) une version',
         'rh-transmissions-paie.transmettre' => 'Transmission de paie — transmettre une version validée à la Comptabilité',
+        // Lecture seule (ADR 0075) : soldes de retenues à reporter et excédents non récupérés.
+        'rh-soldes-paie.read' => 'Soldes de retenues — consulter les soldes à reporter, leur historique et les excédents non récupérés',
         // Absences des salariés (docs/rh-absences.md, ADR 0070). Hors matrice CRUD car une absence ne
         // se supprime jamais : elle s'annule. Limitées aux agences de rattachement (PerimetreEmploye).
         'rh-absences.read' => 'Absences — consulter les absences des salariés (ses agences, ou toutes avec la vision 360°)',
@@ -292,6 +294,7 @@ final class PermissionCatalog
                 'Dossier salarié' => ['rh-employes.donnees_sensibles', 'rh-remunerations.read', 'rh-referentiels.gerer'],
                 'Primes et avantages' => ['rh-types-remuneration.valider', 'rh-affectations-remuneration.valider'],
                 'Transmission de paie' => ['rh-transmissions-paie.read', 'rh-transmissions-paie.preparer', 'rh-transmissions-paie.valider', 'rh-transmissions-paie.transmettre'],
+                'Soldes de retenues' => ['rh-soldes-paie.read'],
                 'Absences' => ['rh-absences.read', 'rh-absences.create', 'rh-absences.update', 'rh-absences.annuler'],
                 'Import RH' => ['imports-rh.create', 'imports-rh.read'],
                 'Paie' => ['rh-paie.validate', 'rh-paie.pay', 'rh-paie.close'],

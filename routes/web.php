@@ -286,6 +286,7 @@ use App\Http\Controllers\Rh\MotifsAbsence\IndexMotifAbsenceController;
 use App\Http\Controllers\Rh\MotifsAbsence\StoreMotifAbsenceController;
 use App\Http\Controllers\Rh\MotifsAbsence\ToggleMotifAbsenceController;
 use App\Http\Controllers\Rh\MotifsAbsence\UpdateMotifAbsenceController;
+use App\Http\Controllers\Rh\Paie\IndexSoldesRetenuesController;
 use App\Http\Controllers\Rh\SaisieRemunerationController;
 use App\Http\Controllers\Rh\Services\IndexServiceRhController;
 use App\Http\Controllers\Rh\Services\StoreServiceRhController;
@@ -1150,6 +1151,8 @@ Route::prefix('backoffice')->group(function () {
                 Route::post('{transmission}/transmettre', [TransmissionPaieController::class, 'transmettre'])->name('transmettre');
                 Route::post('{transmission}/annuler-validation', [TransmissionPaieController::class, 'annulerValidation'])->name('annuler-validation');
             });
+            // Soldes de retenues à reporter et excédents non récupérés, en lecture (ADR 0075).
+            Route::get('soldes-retenues-paie', IndexSoldesRetenuesController::class)->name('soldes-retenues-paie.index');
             // Contrôleurs à action unique (lots C-1 et C-2) ; noms, URI, méthodes et paramètre
             // {contrat} identiques à l'ancien Route::resource('contrats', ...)->except(['show']).
             Route::get('contrats', IndexContratController::class)->name('contrats.index');

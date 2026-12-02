@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\StatutPeriodePaie;
 use App\Models\PaiePeriode;
 use App\Services\Comptabilite\PaiementSalaireService;
+use App\Services\Comptabilite\ReportRetenuesService;
 use App\Services\Tresorerie\DecaissementSalaireResolver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -113,6 +114,8 @@ class PaieController extends Controller
             : collect();
         $tresorerie = $decaissement->optionsPourEmployes($employesPayables, $payeur);
 
+        $restes = $paie->lignes->mapWithKeys(fn ($l) => ReportRetenuesService::restesAReporter($l, $paie));
+
         $lignes = $paie->lignes->map(fn ($l) => [
             'id' => $l->id,
             'employe_id' => $l->employe_id,
@@ -142,6 +145,8 @@ class PaieController extends Controller
                 'montant' => (float) $v->montant,
                 'note' => $v->note,
                 'issue_d_une_depense' => $v->depense_id !== null,
+                'est_un_report' => $v->estUnReport(),
+                'reste_a_reporter' => $restes->get($v->id, 0.0),
             ]),
             'paiements' => $l->paiements->map(fn ($p) => [
                 'id' => $p->id,

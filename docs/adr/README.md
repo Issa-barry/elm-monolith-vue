@@ -96,5 +96,6 @@ amende ou remplace.
 | [0072](0072-coherence-rh-suppression-sortie-embauche.md) | Cohérence RH : suppression, salarié sorti, date d'embauche, mois figés | 2026-11-29 | Accepté |
 | [0073](0073-paie-deux-fois-par-mois.md) | Paie deux fois par mois (quinzaines fixes) | 2026-11-30 | Accepté (lots 1 à 3 validés, non activé) |
 | [0074](0074-saisie-explicite-des-quantites.md) | Saisie explicite des quantités et motif obligatoire en cas d'écart | 2026-12-01 | Accepté |
+| [0075](0075-report-des-retenues-de-paie.md) | Report des retenues supérieures au salaire | 2026-12-01 | Règles validées, codé, désactivé par défaut |
 
-Dernier numéro attribué : **0074**. Le prochain ADR sera le **0075**.
+Dernier numéro attribué : **0075**. Le prochain ADR sera le **0076**.

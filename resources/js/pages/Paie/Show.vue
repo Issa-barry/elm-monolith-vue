@@ -25,6 +25,9 @@ interface Variable {
     montant: number;
     note: string | null;
     issue_d_une_depense: boolean;
+    // Report du solde d'une période validée, et part qui restera à reporter (ADR 0075).
+    est_un_report: boolean;
+    reste_a_reporter: number;
 }
 interface Paiement {
     id: string;
@@ -514,6 +517,14 @@ function fmt(n: number) {
                                         </td>
                                         <td class="py-1 pr-2 text-right">
                                             {{ fmt(v.montant) }}
+                                            <span
+                                                v-if="v.reste_a_reporter > 0"
+                                                class="block text-xs text-amber-600"
+                                                >Reste à reporter :
+                                                {{
+                                                    fmt(v.reste_a_reporter)
+                                                }}</span
+                                            >
                                         </td>
                                         <td class="py-1">
                                             <span
@@ -521,6 +532,12 @@ function fmt(n: number) {
                                                 class="text-xs text-muted-foreground"
                                                 title="Retenue issue d'une dépense : elle se corrige depuis la dépense."
                                                 >Dépense</span
+                                            >
+                                            <span
+                                                v-else-if="v.est_un_report"
+                                                class="text-xs text-muted-foreground"
+                                                title="Solde d'une période validée : ce report ne se modifie pas à la main."
+                                                >Report</span
                                             >
                                             <div v-else class="flex gap-1">
                                                 <Button

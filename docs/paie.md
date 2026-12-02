@@ -94,8 +94,14 @@ retrait (ADR 0037) reste à décider.
     la retenue, puis reprend la transmission.
   - **Journal** de chaque reprise : nombre et total des retenues manuelles conservées, nombre
     d'anciennes variables de gain conservées.
-  - **Limite connue** : l'ancien écran ne verrouille pas la période. Une retenue saisie pendant
-    qu'une reprise est en cours peut encore être perdue (lot PAIE-1c).
+- **PAIE-009 — Retenues saisies à la main** (01/12/2026, lot PAIE-1c ;
+  `App\Services\Comptabilite\RetenueManuelleService`) : ajout, modification et suppression
+  utilisent le verrou sur l'organisation de la reprise et de la validation, comme la prise en compte
+  d'une dépense. La période, la ligne et la retenue sont relues sous ce verrou :
+  - période validée entre-temps : refus, rien ne change ;
+  - ligne remplacée par une reprise : refus avec demande de recharger la page, la saisie n'est jamais
+    perdue en silence ; une retenue déjà enregistrée se corrige sur la nouvelle ligne ;
+  - retenue issue d'une dépense, report d'un solde (PAIE-008) ou autre organisation : refus.
 - **Valider la période** (bouton de l'écran, permission `rh-paie.validate`) : statut « Validé RH ».
   Les montants affichés deviennent définitifs (plus de variable de paie modifiable) et les salaires
   deviennent payables. Aucun recalcul n'est fait à la validation. Refus : période sans reprise ou
@@ -171,6 +177,43 @@ transmission RH, avec les retenues saisies à la main sur l'ancien écran Paie (
 - Une dépense **dévalidée** après la validation de sa paie reste retenue dans le mois validé : pas
   de régularisation automatique (point ouvert, ADR 0041).
 
+- **PAIE-008 — Retenues supérieures au salaire** (01/12/2026,
+  [ADR 0075](adr/0075-report-des-retenues-de-paie.md)) :
+  - **Désactivé par défaut** (`PAIE_REPORT_RETENUES_ACTIF=false`) : le net ne descend pas sous zéro et
+    la part des retenues supérieure au salaire n'est pas reprise. À n'activer qu'après vérification
+    des plafonds légaux et accord explicite ; aucun plafond n'est codé.
+  - **Réglage actif** : absences de la période d'abord, puis retenues les plus anciennes. À la
+    validation, la part retenue et le solde de chaque retenue sont figés. Le solde passe dans la
+    première période ouverte suivante où le salarié a une ligne sans paiement, sinon il attend.
+    Libellé : « … (report de décembre 2026, 1re quinzaine (1er au 15)) ».
+  - **Exemple** : salaire de 1 500 000 par quinzaine, avance de 2 000 000. 1re quinzaine : 1 500 000
+    retenus, net 0, solde 500 000 ; 2e quinzaine : 500 000 retenus, net 1 000 000.
+  - **Jamais reportés** : une absence, un ancien excédent (période validée alors que le réglage était
+    inactif), le solde d'un salarié sorti ou d'une dépense qui n'est plus validée. Ces soldes restent
+    enregistrés.
+  - **Une seule fois** : un solde n'a qu'un report (index unique), replacé à chaque reprise,
+    validation ou changement de statut d'une dépense. Une période validée n'est jamais modifiée et les
+    paiements ne changent pas le suivi.
+  - Si un report doit être corrigé au moment de valider, la validation est refusée une fois : les
+    nouveaux montants se vérifient, puis la période se valide de nouveau.
+  - Ancien écran *Paie* : mentions « Report » et « Reste à reporter » dans la liste des retenues.
+
+- **PAIE-010 — Écran des soldes de retenues** (02/12/2026, ADR 0075) : *RH → Soldes de retenues*
+  (`/backoffice/soldes-retenues-paie`), consultation seule, permission `rh-soldes-paie.read`
+  (accordée au départ aux administrateurs et aux rôles qui lisent la transmission de paie ou la
+  Comptabilité). Salariés limités aux agences de l'utilisateur, sauf vision de toutes les agences.
+  - **Soldes à reporter** : la dernière retenue de chaque suite non soldée, avec le montant initial,
+    le récupéré (parts retenues des périodes validées), le solde, la paie où il se trouve et sa
+    situation : *Report en cours* (sur une paie ouverte), *En attente d'une paie ouverte*,
+    *Suspendu : salarié sorti*, *Suspendu : dépense non validée*, *En attente : report désactivé*.
+    Bouton *Historique* : chaque paie de la suite (demandé, retenu, reste ; « À la validation » pour
+    une paie ouverte).
+  - **Excédents non récupérés** : part d'une retenue d'une période validée ni retenue ni reportée
+    (validée avant le report ou réglage désactivé). Pour une période validée avant le report, la part
+    retenue est recalculée avec la même répartition qu'à la validation. Listés seulement : jamais
+    prélevés automatiquement. Une absence n'y figure jamais.
+  - Filtres serveur : Agence, Situation du solde, Salarié (nom, prénom ou matricule exact).
+
 | Effet du type de dépense (`type_paie`) | Paie |
 |---|---|
 | `avance`, `retenue`, `absence`, `autre_deduction` | Retenu sur le salaire (avance, retenue…) |
@@ -217,13 +260,19 @@ n'est pas affichée. Vue depuis la fin du mois, une 1re quinzaine impayée compt
 - Les fiches « salariés » de *Comptabilité → Périodes* existent toujours, non payables. Une seule
   fiche par salarié, même si plusieurs paies (deux quinzaines ou deux mois) ont été créées le même
   mois (correctif du 02/12/2026). Avant, le calcul échouait et pouvait bloquer une dépense ou une
-  commission, car ces périodes sont recalculées ensemble.
+  commission, car ces périodes sont recalculées ensemble. Quand le report des retenues est utilisé,
+  la fiche déduit les montants réellement retenus : un solde n'y est jamais compté deux fois.
+- Une période peut changer entre l'affichage et la validation (dépense validée, ou report issu d'une
+  autre période validée au même moment). Les montants validés sont justes, mais ils ne sont pas
+  comparés à ceux que l'utilisateur avait à l'écran.
 - Pas d'écriture d'engagement (charge / dette) à la validation ; lot 6.
+- L'écran des soldes (PAIE-010) ne permet aucune action : un solde de salarié sorti ou un ancien
+  excédent se règle hors de l'application (accord, remise en caisse), puis se constate à la main.
 
-Tests : `ReprisePaieTest` (reprise, lot 5), `SalaireValidationPeriodeTest`,
+Tests : `ReprisePaieTest` (reprise, lot 5), `ReportRetenuesTest` et `RetenuesPaieConcurrenceTest`
+(PAIE-008 et PAIE-009, ADR 0075), `SoldesRetenuesTest` (PAIE-010), `FichesSalariesTest` (anciennes fiches), `SalaireValidationPeriodeTest`,
 `SalaireDecaissementTest` (décaissement réel, ADR 0049), `SalairePaiementSecuriteTest`,
-`SalairePayerLigneTest`, `SalaireEmployeDetailTest`, `PaieTest`, `FichesSalariesTest` (anciennes
-fiches),
+`SalairePayerLigneTest`, `SalaireEmployeDetailTest`, `PaieTest`,
 `ContratTest`, `DepenseComptabiliteTest` (dépenses → paie), `DepenseTypeTest` (effet sur la paie),
 `TypeRemunerationTest`, `AffectationRemunerationTest`, `TransmissionPaieTest` (référentiel,
 affectations, transmission).

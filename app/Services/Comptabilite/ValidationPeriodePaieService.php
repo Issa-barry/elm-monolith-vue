@@ -10,6 +10,7 @@ use App\Models\PaieLigne;
 use App\Models\PaiePeriode;
 use App\Models\User;
 use App\Services\AuditLogService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -23,19 +24,27 @@ use InvalidArgumentException;
  *
  * Une période reprise est au statut « calculé » : la validation la fait passer à « validé », dans
  * le respect des transitions de StatutPeriodePaie. Aucun recalcul n'est fait : on valide les
- * montants affichés à l'écran.
+ * montants affichés à l'écran. Si un report de retenue n'était plus à jour (salarié sorti entre-temps,
+ * réglage activé), il est corrigé et la validation est refusée : les nouveaux montants doivent
+ * d'abord être vus (ADR 0075).
+ *
+ * La validation fige la part retenue et le solde de chaque retenue, puis place les soldes dans la
+ * prochaine période ouverte.
  */
 class ValidationPeriodePaieService
 {
     public function __construct(
         private readonly AuditLogService $auditLog,
         private readonly SourceDonneesPaie $source,
+        private readonly ReportRetenuesService $reports,
     ) {}
 
     public function valider(PaiePeriode $periode, User $acteur): PaiePeriode
     {
         // Gate::before du super administrateur : l'organisation n'est pas garantie par la Policy.
         abort_if($periode->organization_id !== $acteur->organization_id, 403);
+
+        $this->refuserSiReportsCorriges($periode);
 
         return DB::transaction(function () use ($periode, $acteur) {
             Organization::whereKey($periode->organization_id)->lockForUpdate()->firstOrFail();
@@ -72,9 +81,13 @@ class ValidationPeriodePaieService
 
             $periode->update(['statut' => StatutPeriodePaie::VALIDE_RH]);
 
+            $soldes = $this->reports->figer($periode);
+            $this->reports->replacer($periode->organization_id, $this->salaries($periode));
+
             $this->auditLog->record($periode, AuditEvent::VALIDATED, $acteur,
                 ['statut' => $statutInitial->value],
-                ['statut' => StatutPeriodePaie::VALIDE_RH->value, 'transmission_version' => $courante->version],
+                ['statut' => StatutPeriodePaie::VALIDE_RH->value, 'transmission_version' => $courante->version]
+                    + ($soldes['nb'] > 0 ? ['retenues_a_reporter' => $soldes['nb'], 'total_a_reporter' => $soldes['total']] : []),
                 [
                     'module' => 'salaires',
                     'description' => "Période de paie {$periode->labelPeriode()} validée (transmission RH version {$courante->version})",
@@ -83,6 +96,25 @@ class ValidationPeriodePaieService
 
             return $periode;
         });
+    }
+
+    /**
+     * Hors de la transaction de validation : la correction reste enregistrée, pour que l'écran
+     * rechargé montre les montants à valider.
+     */
+    private function refuserSiReportsCorriges(PaiePeriode $periode): void
+    {
+        $corrigees = $this->reports->replacer($periode->organization_id, $this->salaries($periode));
+
+        if (PaieLigne::where('paie_periode_id', $periode->getKey())->whereIn('id', $corrigees)->exists()) {
+            throw new InvalidArgumentException('Des retenues reportées viennent d\'être mises à jour : vérifiez les nouveaux montants, puis validez de nouveau.');
+        }
+    }
+
+    /** @return Collection<int, string> */
+    private function salaries(PaiePeriode $periode): Collection
+    {
+        return PaieLigne::where('paie_periode_id', $periode->getKey())->pluck('employe_id');
     }
 
     /** Statut seul, sans contrôle des lignes ni des droits : sert aussi à l'affichage du bouton. */
