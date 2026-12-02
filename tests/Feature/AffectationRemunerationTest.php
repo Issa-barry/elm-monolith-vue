@@ -970,4 +970,106 @@ class AffectationRemunerationTest extends TestCase
         $this->assertNull($initiale->fresh()->date_fin);
         $this->assertSame(StatutAffectationRemuneration::A_VALIDER, $nouvelle->fresh()->statut);
     }
+
+    // ── Modification d'une proposition (E6, audit Paie du 29/11/2026) ─────────
+
+    private function proposer(Employe $employe, TypeRemuneration $type, array $donnees = []): AffectationRemuneration
+    {
+        $this->affecter(['employe_id' => $employe->id, 'type_remuneration_id' => $type->id, 'date_debut' => '2026-11-01', 'montant' => 500000, ...$donnees])
+            ->assertSessionHasNoErrors();
+
+        return AffectationRemuneration::where('employe_id', $employe->id)->where('type_remuneration_id', $type->id)
+            ->where('statut', StatutAffectationRemuneration::A_VALIDER->value)->sole();
+    }
+
+    private function modifierProposition(AffectationRemuneration $affectation, array $donnees, ?User $user = null)
+    {
+        return $this->actingAs($user ?? $this->user)
+            ->from(route('employes.index'))
+            ->put(route('affectations-remuneration.update', $affectation), $donnees);
+    }
+
+    public function test_une_proposition_se_modifie_et_le_changement_est_journalise(): void
+    {
+        $affectation = $this->proposer($this->employe(), $this->type());
+
+        $this->modifierProposition($affectation, ['date_debut' => '2026-12-01', 'date_fin' => '2027-03-31', 'montant' => 650000, 'commentaire' => '  Revu en comité  '])
+            ->assertSessionHasNoErrors();
+
+        $affectation->refresh();
+        $this->assertSame(
+            ['2026-12-01', '2027-03-31', '650000.00', 'Revu en comité', StatutAffectationRemuneration::A_VALIDER, $this->user->id],
+            [$affectation->date_debut->toDateString(), $affectation->date_fin->toDateString(), $affectation->montant, $affectation->commentaire, $affectation->statut, $affectation->modifie_par],
+        );
+        $journal = AuditLog::where('auditable_id', $affectation->id)->where('event_code', 'updated')->sole();
+        $this->assertEqualsCanonicalizing(['date_debut', 'date_fin', 'montant', 'commentaire'], array_keys($journal->new_values));
+    }
+
+    public function test_une_modification_sans_changement_n_ajoute_rien_au_journal(): void
+    {
+        $affectation = $this->proposer($this->employe(), $this->type());
+
+        $this->modifierProposition($affectation, ['date_debut' => '2026-11-01', 'montant' => 500000])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, AuditLog::where('auditable_id', $affectation->id)->where('event_code', 'updated')->count());
+    }
+
+    public function test_une_affectation_validee_ne_se_modifie_plus(): void
+    {
+        $affectation = $this->affectationValidee($this->employe(), $this->type());
+
+        $this->modifierProposition($affectation, ['date_debut' => '2026-10-01', 'montant' => 900000])->assertSessionHasErrors('affectation');
+
+        $this->assertSame('500000.00', $affectation->fresh()->montant);
+    }
+
+    public function test_modifier_et_valider_exige_le_droit_de_validation(): void
+    {
+        $affectation = $this->proposer($this->employe(), $this->type());
+
+        $this->modifierProposition($affectation, ['date_debut' => '2026-11-01', 'montant' => 700000, 'valider' => true])->assertForbidden();
+        $this->assertSame(['500000.00', StatutAffectationRemuneration::A_VALIDER], [$affectation->fresh()->montant, $affectation->fresh()->statut]);
+
+        $super = $this->superAdmin();
+        $this->modifierProposition($affectation, ['date_debut' => '2026-11-01', 'montant' => 700000, 'valider' => true], $super)
+            ->assertSessionHasNoErrors();
+        $affectation->refresh();
+        $this->assertSame(['700000.00', StatutAffectationRemuneration::VALIDEE, $super->id], [$affectation->montant, $affectation->statut, $affectation->valide_par]);
+    }
+
+    public function test_la_modification_refuse_un_chevauchement_avec_la_meme_prime(): void
+    {
+        $employe = $this->employe();
+        $type = $this->type();
+        $this->affectationValidee($employe, $type, ['date_debut' => '2026-09-01', 'date_fin' => '2026-10-31']);
+        $affectation = $this->proposer($employe, $type);
+
+        $this->modifierProposition($affectation, ['date_debut' => '2026-10-01', 'montant' => 500000])->assertSessionHasErrors();
+
+        $this->assertSame('2026-11-01', $affectation->fresh()->date_debut->toDateString());
+    }
+
+    public function test_le_salarie_et_le_type_d_une_proposition_ne_changent_pas(): void
+    {
+        $affectation = $this->proposer($this->employe(), $this->type());
+
+        $this->modifierProposition($affectation, ['employe_id' => $this->employe()->id, 'type_remuneration_id' => $this->type()->id, 'date_debut' => '2026-11-01', 'montant' => 500000])
+            ->assertSessionHasErrors(['employe_id', 'type_remuneration_id']);
+    }
+
+    public function test_une_proposition_hors_de_ses_agences_ou_d_une_autre_organisation_est_refusee(): void
+    {
+        $affectation = $this->proposer($this->employe(), $this->type());
+        $autreAgence = Site::create(['organization_id' => $this->org->id, 'nom' => 'Kaloum', 'type' => 'depot']);
+        $manager = $this->managerAgence($autreAgence, self::GESTION);
+        $autreOrg = Organization::factory()->create();
+        $etranger = $this->superAdmin($autreOrg);
+
+        foreach ([$manager, $etranger] as $user) {
+            $statut = $this->modifierProposition($affectation, ['date_debut' => '2026-11-01', 'montant' => 900000], $user)->status();
+            $this->assertContains($statut, [403, 404]);
+        }
+
+        $this->assertSame('500000.00', $affectation->fresh()->montant);
+    }
 }
