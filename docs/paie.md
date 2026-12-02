@@ -214,12 +214,16 @@ n'est pas affichée. Vue depuis la fin du mois, une 1re quinzaine impayée compt
 
 ## Limites connues (lots suivants)
 
-- Les fiches « salariés » de *Comptabilité → Périodes* existent toujours, non payables.
+- Les fiches « salariés » de *Comptabilité → Périodes* existent toujours, non payables. Une seule
+  fiche par salarié, même si plusieurs paies (deux quinzaines ou deux mois) ont été créées le même
+  mois (correctif du 02/12/2026). Avant, le calcul échouait et pouvait bloquer une dépense ou une
+  commission, car ces périodes sont recalculées ensemble.
 - Pas d'écriture d'engagement (charge / dette) à la validation ; lot 6.
 
 Tests : `ReprisePaieTest` (reprise, lot 5), `SalaireValidationPeriodeTest`,
 `SalaireDecaissementTest` (décaissement réel, ADR 0049), `SalairePaiementSecuriteTest`,
-`SalairePayerLigneTest`, `SalaireEmployeDetailTest`, `PaieTest`,
+`SalairePayerLigneTest`, `SalaireEmployeDetailTest`, `PaieTest`, `FichesSalariesTest` (anciennes
+fiches),
 `ContratTest`, `DepenseComptabiliteTest` (dépenses → paie), `DepenseTypeTest` (effet sur la paie),
 `TypeRemunerationTest`, `AffectationRemunerationTest`, `TransmissionPaieTest` (référentiel,
 affectations, transmission).
