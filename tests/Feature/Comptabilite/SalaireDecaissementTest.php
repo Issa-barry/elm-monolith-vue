@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Comptabilite;
 
+use App\Enums\AuditEvent;
 use App\Enums\StatutPeriodePaie;
+use App\Models\AuditLog;
 use App\Models\CompteTresorerie;
 use App\Models\Organization;
 use App\Models\PaieLigne;
 use App\Models\PaiePaiement;
+use App\Models\PaiePaiementAnnule;
 use App\Models\Site;
 use App\Services\Tresorerie\CaisseAgentService;
 use App\Services\Tresorerie\DecaissementFicheResolver;
@@ -40,7 +43,7 @@ class SalaireDecaissementTest extends TestCase
     {
         parent::setUp();
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
-        $this->initOrgAndUser(['comptabilite.read', 'comptabilite.payer']);
+        $this->initOrgAndUser(['comptabilite.read', 'comptabilite.payer', 'comptabilite.annuler_paiement_salaire']);
         $this->agence = $this->user->sites()->wherePivot('is_default', true)->firstOrFail();
     }
 
@@ -134,9 +137,58 @@ class SalaireDecaissementTest extends TestCase
         $this->payer($ligne, ['montant' => 200_000, 'mode_paiement' => 'especes'])->assertSessionHasNoErrors();
 
         $paiement = PaiePaiement::where('paie_ligne_id', $ligne->id)->sole();
-        $this->actingAs($this->user)->delete(route('paie-paiements.destroy', $paiement))->assertRedirect();
+        $this->actingAs($this->user)->delete(route('paie-paiements.destroy', $paiement), ['motif' => 'Saisie en double'])->assertRedirect();
 
         $this->assertSame(500_000.0, $this->solde($caisse));
+    }
+
+    // ── Annulation : motif obligatoire, permission dédiée, journal (décision D9) ─
+
+    public function test_annuler_un_paiement_sans_motif_est_refuse_sans_aucun_effet(): void
+    {
+        $caisse = $this->equiperPayeurEspeces($this->user, $this->agence->id, 500_000);
+        $ligne = $this->ligneValidee($this->agence);
+        $this->payer($ligne, ['montant' => 200_000, 'mode_paiement' => 'especes'])->assertSessionHasNoErrors();
+        $paiement = PaiePaiement::where('paie_ligne_id', $ligne->id)->sole();
+
+        foreach ([[], ['motif' => ''], ['motif' => ' ok ']] as $donnees) {
+            $this->actingAs($this->user)->delete(route('paie-paiements.destroy', $paiement), $donnees)
+                ->assertSessionHasErrors('motif');
+        }
+
+        $this->assertTrue(PaiePaiement::whereKey($paiement->id)->exists());
+        $this->assertSame(0, PaiePaiementAnnule::count());
+        $this->assertSame(300_000.0, $this->solde($caisse));
+    }
+
+    public function test_payer_ne_suffit_pas_pour_annuler_un_paiement(): void
+    {
+        $this->equiperPayeurEspeces($this->user, $this->agence->id, 500_000);
+        $ligne = $this->ligneValidee($this->agence);
+        $this->payer($ligne, ['montant' => 200_000, 'mode_paiement' => 'especes'])->assertSessionHasNoErrors();
+        $paiement = PaiePaiement::where('paie_ligne_id', $ligne->id)->sole();
+        $payeur = $this->creerComptable([$this->agence], ['comptabilite.read', 'comptabilite.payer']);
+
+        $this->actingAs($payeur)->delete(route('paie-paiements.destroy', $paiement), ['motif' => 'Saisie en double'])
+            ->assertForbidden();
+
+        $this->assertTrue(PaiePaiement::whereKey($paiement->id)->exists());
+    }
+
+    public function test_le_motif_est_archive_et_inscrit_au_journal_de_la_periode(): void
+    {
+        $this->equiperPayeurEspeces($this->user, $this->agence->id, 500_000);
+        $ligne = $this->ligneValidee($this->agence);
+        $this->payer($ligne, ['montant' => 200_000, 'mode_paiement' => 'especes'])->assertSessionHasNoErrors();
+        $paiement = PaiePaiement::where('paie_ligne_id', $ligne->id)->sole();
+
+        $this->actingAs($this->user)->delete(route('paie-paiements.destroy', $paiement), ['motif' => '  Montant saisi par erreur  '])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['Montant saisi par erreur', $this->user->id], [PaiePaiementAnnule::sole()->motif, PaiePaiementAnnule::sole()->annule_par]);
+        $journal = AuditLog::where('auditable_id', $ligne->paie_periode_id)->where('event_code', AuditEvent::PAYMENT_CANCELLED->value)->sole();
+        $this->assertSame('Montant saisi par erreur', $journal->new_values['motif']);
+        $this->assertSame([$paiement->id, 200_000.0], [$journal->old_values['paiement_id'], (float) $journal->old_values['montant']]);
     }
 
     // ── Refus sans aucun effet ────────────────────────────────────────────────

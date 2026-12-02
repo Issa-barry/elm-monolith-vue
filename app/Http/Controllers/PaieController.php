@@ -176,6 +176,7 @@ class PaieController extends Controller
                 'update' => $request->user()->can('update', $paie),
                 'validate' => $request->user()->can('validate', $paie),
                 'pay' => $request->user()->can('pay', $paie),
+                'annuler_paiement' => $request->user()->can('annulerPaiement', $paie),
                 'close' => $request->user()->can('close', $paie),
                 'delete' => $request->user()->can('delete', $paie),
             ],

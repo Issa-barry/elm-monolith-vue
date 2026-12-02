@@ -47,10 +47,14 @@ class PaiePaiementController extends Controller
 
     public function destroy(Request $request, PaiePaiement $paiement, PaiementSalaireService $paiements): RedirectResponse
     {
-        $this->authorize('pay', $paiement->ligne->periode);
+        $this->authorize('annulerPaiement', $paiement->ligne->periode);
+        $data = $request->validate(PaiementSalaireService::reglesAnnulation(), [
+            'motif.required' => "Indiquez le motif de l'annulation.",
+            'motif.min' => "Indiquez le motif de l'annulation (5 caractères au moins).",
+        ]);
 
-        $paiements->annulerPaiement($paiement, $request->user());
+        $paiements->annulerPaiement($paiement, $request->user(), $data['motif']);
 
-        return back()->with('success', 'Paiement supprimé.');
+        return back()->with('success', 'Paiement annulé.');
     }
 }

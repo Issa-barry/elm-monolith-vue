@@ -138,7 +138,7 @@ retrait (ADR 0037) reste à décider.
     puis contrainte unique `(paie_ligne_id, operation_id)` en dernier filet ;
   - la même clé avec d'autres paramètres, ou sans clé valide : **refus**, rien n'est enregistré ;
   - un paiement supprimé est d'abord copié dans `paie_paiements_annules` (même identifiant, même clé,
-    auteur et date d'annulation) : sa clé ne recrée **jamais** de paiement ;
+    auteur, date et motif d'annulation) : sa clé ne recrée **jamais** de paiement ;
   - deux opérations différentes restent deux paiements partiels, départagés par les verrous (reste à
     payer et solde relus sous verrou). Preuve sous MySQL réel : `PaiementSalaireConcurrenceTest`.
 - **Décaissement réel** (01/11/2026, [ADR 0049](adr/0049-paiement-salaire-decaissement-reel.md)) :
@@ -153,6 +153,18 @@ retrait (ADR 0037) reste à décider.
   - **Écriture** : la ligne de trésorerie vise le compte du support débité, la pièce est rattachée à
     l'agence d'où sort l'argent. Annuler un paiement rend l'argent au support (contrepassation).
   - **Historique** : les paiements antérieurs (sans support) ne sont jamais reclassés.
+- **PAIE-011 — Annulation d'un paiement** (02/12/2026, décision D9 de l'audit Paie du 29/11) :
+  - permission dédiée `comptabilite.annuler_paiement_salaire` (*Rôles → Finance → Comptabilité*),
+    jamais déduite de `comptabilite.payer`. Valeur de départ : accordée une fois aux rôles qui avaient
+    `comptabilite.payer`, qui pouvaient jusqu'ici supprimer un paiement. Organisation contrôlée, et
+    période encore payable ;
+  - **motif obligatoire** (5 à 500 caractères), refusé sans aucun effet s'il manque. Il est archivé
+    avec le paiement dans `paie_paiements_annules.motif` (vide pour les annulations antérieures au
+    02/12/2026) ;
+  - **journal** : événement `payment_cancelled` sur la période de paie (paiement, montant, mode,
+    motif, auteur) ;
+  - écran : seul l'ancien écran *Paie* propose l'annulation (bouton visible avec la permission),
+    dans une fenêtre qui demande le motif, avec chargement et boutons verrouillés pendant la requête.
   - **Écran** : `PaymentCard` en mode décaissement (*Paiement salaire*, fiche du salarié, ancien écran
     *Paie*). Titre « Payer un salaire » ; Bénéficiaire, Période, Montant dû, Déjà payé ; bloc « Reste à
     payer » ; solde disponible du moyen choisi. Le paiement global n'affiche que le bénéficiaire et le

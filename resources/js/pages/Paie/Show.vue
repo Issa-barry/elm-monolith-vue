@@ -8,7 +8,15 @@ import { type BreadcrumbItem } from '@/types';
 import type { TresorerieFiche } from '@/types/commission';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { FilterMatchMode } from '@primevue/core/api';
-import { BadgeCheck, Calculator, Lock, Plus, Trash2, X } from 'lucide-vue-next';
+import {
+    BadgeCheck,
+    Calculator,
+    Loader2,
+    Lock,
+    Plus,
+    Trash2,
+    X,
+} from 'lucide-vue-next';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
@@ -76,6 +84,8 @@ interface Can {
     update: boolean;
     validate: boolean;
     pay: boolean;
+    // Annuler un paiement : permission dédiée, motif obligatoire (décision D9).
+    annuler_paiement: boolean;
     close: boolean;
     delete: boolean;
 }
@@ -267,19 +277,29 @@ function openPaiementModal(ligne: Ligne) {
     });
 }
 
+// Annulation d'un paiement : motif obligatoire, inscrit au journal (décision D9, PAIE-011).
+const paiementAAnnuler = ref<Paiement | null>(null);
+const annulationForm = useForm({ motif: '' });
+
 function supprimerPaiement(paiement: Paiement) {
-    confirm.require({
-        message: 'Supprimer ce paiement ?',
-        header: 'Confirmation',
-        accept: () =>
-            router.delete(`/backoffice/paie-paiements/${paiement.id}`, {
-                onSuccess: () =>
-                    toast.add({
-                        severity: 'success',
-                        summary: 'Paiement supprimé',
-                        life: 3000,
-                    }),
-            }),
+    annulationForm.reset();
+    annulationForm.clearErrors();
+    paiementAAnnuler.value = paiement;
+}
+
+function confirmerAnnulation() {
+    const paiement = paiementAAnnuler.value;
+    if (!paiement) return;
+    annulationForm.delete(`/backoffice/paie-paiements/${paiement.id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            paiementAAnnuler.value = null;
+            toast.add({
+                severity: 'success',
+                summary: 'Paiement annulé',
+                life: 3000,
+            });
+        },
     });
 }
 
@@ -671,10 +691,11 @@ function fmt(n: number) {
                                         </td>
                                         <td class="py-1">
                                             <Button
-                                                v-if="can.pay"
+                                                v-if="can.annuler_paiement"
                                                 size="icon"
                                                 variant="ghost"
                                                 class="h-6 w-6 text-destructive"
+                                                title="Annuler ce paiement"
                                                 @click="supprimerPaiement(p)"
                                             >
                                                 <X class="h-3 w-3" />
@@ -769,6 +790,75 @@ function fmt(n: number) {
                     <Button type="submit" :disabled="varForm.processing"
                         >Enregistrer</Button
                     >
+                </div>
+            </form>
+        </Dialog>
+
+        <!-- Annulation d'un paiement : motif obligatoire (décision D9) -->
+        <Dialog
+            :visible="paiementAAnnuler !== null"
+            modal
+            header="Annuler ce paiement"
+            style="width: 30rem"
+            @update:visible="
+                (v: boolean) => {
+                    if (!v && !annulationForm.processing)
+                        paiementAAnnuler = null;
+                }
+            "
+        >
+            <form class="space-y-4" @submit.prevent="confirmerAnnulation">
+                <p
+                    v-if="paiementAAnnuler"
+                    class="text-sm text-muted-foreground"
+                >
+                    Paiement de {{ fmt(paiementAAnnuler.montant) }} du
+                    {{ paiementAAnnuler.date_paiement }}. L’argent revient au
+                    support d’où il était sorti et l’annulation est inscrite au
+                    journal.
+                </p>
+                <div class="space-y-1">
+                    <label class="text-sm font-medium" for="motif-annulation"
+                        >Motif de l’annulation</label
+                    >
+                    <textarea
+                        id="motif-annulation"
+                        v-model="annulationForm.motif"
+                        rows="3"
+                        maxlength="500"
+                        data-testid="paiement-annulation-motif"
+                        class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:ring-1 focus:ring-ring focus:outline-none"
+                    />
+                    <p
+                        v-if="annulationForm.errors.motif"
+                        class="text-xs text-destructive"
+                    >
+                        {{ annulationForm.errors.motif }}
+                    </p>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        :disabled="annulationForm.processing"
+                        @click="paiementAAnnuler = null"
+                        >Fermer</Button
+                    >
+                    <Button
+                        type="submit"
+                        variant="destructive"
+                        :disabled="
+                            annulationForm.processing ||
+                            annulationForm.motif.trim().length < 5
+                        "
+                        data-testid="paiement-annulation-confirmer"
+                    >
+                        <Loader2
+                            v-if="annulationForm.processing"
+                            class="mr-1.5 h-4 w-4 animate-spin"
+                        />
+                        Annuler le paiement
+                    </Button>
                 </div>
             </form>
         </Dialog>
