@@ -31,6 +31,24 @@ const LOGIN_COUNTRIES: LoginCountryOption[] = [
     { code: 'IN', prefix: '+91' },
 ];
 
+/**
+ * Saisit sur chaque ligne sa quantité de référence (2e colonne : demandée au chargement, chargée à
+ * la réception). Les fenêtres de chargement et de réception s'ouvrent vides (ADR 0074).
+ */
+export async function saisirQuantitesConformes(dialog: Locator): Promise<void> {
+    const lignes = dialog.locator('tbody tr');
+    await expect(lignes.first()).toBeVisible({ timeout: 10_000 });
+
+    for (const ligne of await lignes.all()) {
+        const quantite = (await ligne.locator('td').nth(1).innerText()).trim();
+        const champ = ligne.getByRole('spinbutton');
+        await expect(champ).toHaveValue('');
+        await champ.fill(quantite);
+        await champ.blur();
+        await expect(champ).toHaveValue(quantite);
+    }
+}
+
 export function escapeRegExp(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -2,6 +2,7 @@
 
 namespace App\Services\Comptabilite;
 
+use App\Enums\AuditEvent;
 use App\Enums\ModePaiement;
 use App\Models\CompteTresorerie;
 use App\Models\Employe;
@@ -9,6 +10,7 @@ use App\Models\PaieLigne;
 use App\Models\PaiePaiement;
 use App\Models\PaiePaiementAnnule;
 use App\Models\User;
+use App\Services\AuditLogService;
 use App\Services\PaieCalculService;
 use App\Services\PeriodePayabilityChecker;
 use App\Services\SiteScopeService;
@@ -54,7 +56,14 @@ class PaiementSalaireService
         private readonly SiteScopeService $siteScope,
         private readonly DecaissementSalaireResolver $decaissement,
         private readonly TresorerieDisponibiliteService $disponibilite,
+        private readonly AuditLogService $auditLog,
     ) {}
+
+    /** Motif obligatoire d'une annulation de paiement (décision D9, PAIE-011). */
+    public static function reglesAnnulation(): array
+    {
+        return ['motif' => ['required', 'string', 'min:5', 'max:500']];
+    }
 
     /** Règles communes aux trois chemins de paiement (ligne, salarié, ancienne route Paie RH). */
     public static function regles(): array
@@ -259,13 +268,21 @@ class PaiementSalaireService
     }
 
     /**
-     * Suppression d'un paiement : l'écriture est contrepassée par PaiePaiement::booted(). Le paiement
-     * est d'abord copié dans `paie_paiements_annules` (même identifiant, même clé d'opération) : un
-     * renvoi de son opération ne recrée jamais de paiement.
+     * Annulation d'un paiement (décision D9, PAIE-011) : l'écriture est contrepassée par
+     * PaiePaiement::booted(). Le paiement est d'abord copié dans `paie_paiements_annules` avec le motif
+     * (même identifiant, même clé d'opération) : un renvoi de son opération ne recrée jamais de
+     * paiement. L'annulation est inscrite au journal de la période.
+     *
+     * @throws ValidationException motif vide ou trop court
      */
-    public function annulerPaiement(PaiePaiement $paiement, User $acteur): void
+    public function annulerPaiement(PaiePaiement $paiement, User $acteur, string $motif): void
     {
-        DB::transaction(function () use ($paiement, $acteur) {
+        $motif = trim($motif);
+        if (mb_strlen($motif) < 5) {
+            throw ValidationException::withMessages(['motif' => "Indiquez le motif de l'annulation (5 caractères au moins)."]);
+        }
+
+        DB::transaction(function () use ($paiement, $acteur, $motif) {
             $ligne = PaieLigne::whereKey($paiement->paie_ligne_id)->lockForUpdate()->firstOrFail();
             $ligne->load(['periode', 'employe']);
 
@@ -290,10 +307,20 @@ class PaiementSalaireService
                 'paye_le' => $paiement->created_at,
                 'annule_par' => $acteur->id,
                 'annule_le' => now(),
+                'motif' => mb_substr($motif, 0, 500),
             ]);
             $paiement->delete();
 
             $this->calcul->recalculerApresPaiement($ligne);
+
+            $this->auditLog->record($ligne->periode, AuditEvent::PAYMENT_CANCELLED, $acteur,
+                ['paiement_id' => $paiement->id, 'montant' => (float) $paiement->montant, 'mode_paiement' => $paiement->mode_paiement],
+                ['motif' => $motif],
+                [
+                    'module' => 'salaires',
+                    'description' => "Paiement de salaire de {$ligne->employe?->nom_complet} annulé ({$ligne->periode->labelPeriode()}) : {$motif}",
+                ],
+            );
         });
     }
 

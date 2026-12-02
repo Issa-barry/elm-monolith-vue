@@ -160,6 +160,11 @@ const rhItems = computed((): NavItem[] => {
             title: 'Transmission de paie',
             href: '/backoffice/transmissions-paie',
         });
+    if (can('rh-soldes-paie.read'))
+        sub.push({
+            title: 'Soldes de retenues',
+            href: '/backoffice/soldes-retenues-paie',
+        });
     return sub;
 });
 

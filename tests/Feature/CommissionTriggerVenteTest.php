@@ -287,6 +287,7 @@ class CommissionTriggerVenteTest extends TestCase
             'id' => $ligne->id,
             'quantite_chargee' => $quantiteChargee ?? $ligne->quantite_demandee,
             'type_ecart' => 'conforme',
+            'commentaire_ecart' => $quantiteChargee === null ? null : 'Écart de chargement',
         ]]);
 
         return $commande->fresh();

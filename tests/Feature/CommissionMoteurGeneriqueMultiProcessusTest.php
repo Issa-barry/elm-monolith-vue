@@ -629,7 +629,7 @@ class CommissionMoteurGeneriqueMultiProcessusTest extends TestCase
 
         // Le distributeur n'accepte que 8 sur les 10 chargés.
         CommandeVenteService::validerReception($commande->fresh(), [
-            ['id' => $ligne->id, 'quantite_livree' => 8, 'type_ecart_reception' => 'manquant'],
+            ['id' => $ligne->id, 'quantite_livree' => 8, 'type_ecart_reception' => 'manquant', 'commentaire_ecart_reception' => 'Refusés par le client'],
         ]);
 
         $commande = $commande->fresh(['facture', 'lignes']);

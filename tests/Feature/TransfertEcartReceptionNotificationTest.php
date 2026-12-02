@@ -198,7 +198,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
                 'id' => $l->id,
                 'quantite_recue' => $recue,
                 'ecart_type' => $type->value,
-                'ecart_motif' => $receptions[$l->variante_id][2] ?? null,
+                'ecart_motif' => $receptions[$l->variante_id][2] ?? ($type === TypeEcartLogistique::CONFORME ? null : 'Constaté à la réception'),
             ];
         })->all();
 
@@ -401,7 +401,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
     public function test_double_soumission_ne_signale_qu_une_fois(): void
     {
         $transfert = $this->transfertEnTransit([$this->varianteA => 100]);
-        $transfert->lignes()->update(['quantite_recue' => 80, 'ecart_type' => TypeEcartLogistique::MANQUANT->value]);
+        $transfert->lignes()->update(['quantite_recue' => 80, 'ecart_type' => TypeEcartLogistique::MANQUANT->value, 'ecart_motif' => 'Cartons absents']);
 
         $this->actingAs($this->receptionnaire);
         TransfertLogistiqueService::avancerStatut($transfert->fresh());
@@ -464,6 +464,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
                 'id' => $ligne->id,
                 'quantite_recue' => 60,
                 'ecart_type' => TypeEcartLogistique::MANQUANT->value,
+                'ecart_motif' => 'Cartons absents',
             ]]])
             ->assertOk();
         $this->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert))->assertOk();

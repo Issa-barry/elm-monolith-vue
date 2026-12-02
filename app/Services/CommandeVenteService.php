@@ -15,6 +15,7 @@ use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Ventes\PrecommandeService;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -395,6 +396,9 @@ class CommandeVenteService
      * + Livraison), onChargementValide() est un no-op : sa commission naît exclusivement à la
      * validation de réception, cf. validerReception().
      *
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart chargé − demandé un motif ; le
+     * statut est revérifié sous verrou (ADR 0074).
+     *
      * @param  array<array{id: string, quantite_chargee?: int|null, type_ecart?: string|null, commentaire_ecart?: string|null}>  $lignesData
      */
     public static function validerChargement(CommandeVente $commande, array $lignesData = []): void
@@ -402,6 +406,7 @@ class CommandeVenteService
         abort_if(! $commande->isChargementEnCours(), 422, 'La commande doit être en cours de chargement.');
 
         DB::transaction(function () use ($commande, $lignesData) {
+            self::verrouillerAuStatut($commande, StatutCommandeVente::CHARGEMENT_EN_COURS);
             self::appliquerQuantitesChargees($commande, $lignesData);
             self::recalculerTotaux($commande);
             // validerPreconditions() (→ checkDisponibiliteStock()) DOIT s'exécuter avant
@@ -453,37 +458,49 @@ class CommandeVenteService
         }
     }
 
+    /**
+     * Verrouille la commande (même verrou que le retour et l'annulation exceptionnelle) et vérifie
+     * en base qu'elle est toujours à l'étape attendue : une double soumission ou une annulation
+     * concurrente ne revalide jamais une étape. À appeler en premier dans la transaction, puis
+     * l'instance et ses lignes sont relues.
+     */
+    private static function verrouillerAuStatut(CommandeVente $commande, StatutCommandeVente $attendu): void
+    {
+        $statut = CommandeVente::whereKey($commande->id)->lockForUpdate()->firstOrFail()->statut;
+
+        if ($statut !== $attendu) {
+            SaisieQuantites::refuser(SaisieQuantites::MESSAGE_ETAPE_CHANGEE);
+        }
+
+        $commande->refresh()->load('lignes');
+    }
+
     private static function appliquerQuantitesChargees(CommandeVente $commande, array $lignesData): void
     {
-        if (empty($lignesData)) {
-            return;
+        $parLigne = SaisieQuantites::exiger($commande->lignes, $lignesData, 'quantite_chargee', 'quantite_livree', 'Toutes les lignes doivent avoir une quantité chargée renseignée.');
+
+        foreach ($commande->lignes as $ligne) {
+            $donnees = $parLigne->get($ligne->id);
+
+            $ligne->update([
+                'quantite_chargee' => $donnees['quantite_chargee'],
+                'type_ecart' => $donnees['type_ecart'] ?? null,
+                'commentaire_ecart' => SaisieQuantites::motif($donnees['commentaire_ecart'] ?? null),
+                'total_ligne' => $donnees['quantite_chargee'] * self::prixUnitaireFacture($commande, $ligne),
+            ]);
         }
+    }
 
-        $commande->loadMissing('lignes');
+    private static function prixUnitaireFacture(CommandeVente $commande, CommandeVenteLigne $ligne): float
+    {
+        return $commande->mode_tarification_snapshot === ModeTarification::PRIX_USINE
+            ? (float) $ligne->prix_usine_snapshot
+            : (float) $ligne->prix_vente_snapshot;
+    }
 
-        foreach ($lignesData as $ligneData) {
-            $ligne = $commande->lignes->find($ligneData['id'] ?? null);
-            if (! $ligne) {
-                continue;
-            }
-
-            $update = array_intersect_key($ligneData, array_flip([
-                'quantite_chargee',
-                'type_ecart',
-                'commentaire_ecart',
-            ]));
-
-            if (array_key_exists('quantite_chargee', $update) && $update['quantite_chargee'] !== null) {
-                $prixUnitaire = $commande->mode_tarification_snapshot === ModeTarification::PRIX_USINE
-                    ? (float) $ligne->prix_usine_snapshot
-                    : (float) $ligne->prix_vente_snapshot;
-                $update['total_ligne'] = $update['quantite_chargee'] * $prixUnitaire;
-            }
-
-            if (! empty($update)) {
-                $ligne->update($update);
-            }
-        }
+    private static function nomArticle(CommandeVenteLigne $ligne): string
+    {
+        return $ligne->libelle_snapshot ?? $ligne->variante?->produit?->nom ?? 'Produit';
     }
 
     /**
@@ -504,6 +521,9 @@ class CommandeVenteService
      * 30/08/2026) : les unités refusées par le client restent sorties du stock, déjà décrémenté
      * au chargement — leur sort physique est traité hors de ce système.
      *
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé un
+     * motif ; le statut est revérifié sous verrou (ADR 0074).
+     *
      * @param  array<array{id: string, quantite_livree?: int|null, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
      */
     public static function validerReception(CommandeVente $commande, array $lignesData = []): void
@@ -516,6 +536,7 @@ class CommandeVenteService
         abort_if(! $commande->isLivraisonEnCours(), 422, 'La commande doit être en livraison.');
 
         DB::transaction(function () use ($commande, $lignesData) {
+            self::verrouillerAuStatut($commande, StatutCommandeVente::LIVRAISON_EN_COURS);
             self::appliquerQuantitesRecues($commande, $lignesData);
             self::recalculerTotaux($commande);
 
@@ -540,34 +561,31 @@ class CommandeVenteService
      */
     private static function appliquerQuantitesRecues(CommandeVente $commande, array $lignesData): void
     {
-        if (empty($lignesData)) {
-            return;
+        $parLigne = SaisieQuantites::exiger($commande->lignes, $lignesData, 'quantite_livree', 'quantite_chargee', 'Toutes les lignes doivent avoir une quantité reçue renseignée.');
+        $commande->loadMissing('lignes.variante.produit');
+        $erreurs = [];
+
+        foreach ($commande->lignes as $ligne) {
+            $donnees = $parLigne->get($ligne->id);
+            $motif = SaisieQuantites::motif($donnees['commentaire_ecart_reception'] ?? null);
+            $chargee = $ligne->quantite_chargee ?? $ligne->quantite_demandee;
+
+            $erreurs[] = SaisieQuantites::erreurMotif(
+                self::nomArticle($ligne),
+                $donnees['quantite_livree'] + (int) $ligne->quantite_retournee - $chargee,
+                $motif,
+            );
+
+            $ligne->update([
+                'quantite_livree' => $donnees['quantite_livree'],
+                'type_ecart_reception' => $donnees['type_ecart_reception'] ?? null,
+                'commentaire_ecart_reception' => $motif,
+                'total_ligne' => $donnees['quantite_livree'] * self::prixUnitaireFacture($commande, $ligne),
+            ]);
         }
 
-        $commande->loadMissing('lignes');
-
-        foreach ($lignesData as $ligneData) {
-            $ligne = $commande->lignes->find($ligneData['id'] ?? null);
-            if (! $ligne) {
-                continue;
-            }
-
-            $update = array_intersect_key($ligneData, array_flip([
-                'quantite_livree',
-                'type_ecart_reception',
-                'commentaire_ecart_reception',
-            ]));
-
-            if (array_key_exists('quantite_livree', $update) && $update['quantite_livree'] !== null) {
-                $prixUnitaire = $commande->mode_tarification_snapshot === ModeTarification::PRIX_USINE
-                    ? (float) $ligne->prix_usine_snapshot
-                    : (float) $ligne->prix_vente_snapshot;
-                $update['total_ligne'] = $update['quantite_livree'] * $prixUnitaire;
-            }
-
-            if (! empty($update)) {
-                $ligne->update($update);
-            }
+        if (($erreurs = array_filter($erreurs)) !== []) {
+            throw ValidationException::withMessages(['statut' => array_values($erreurs)]);
         }
 
         // Garde-fou : un encaissement (total ou partiel) a pu avoir lieu AVANT la validation de
@@ -842,12 +860,12 @@ class CommandeVenteService
 
     /**
      * CHARGEMENT_EN_COURS → LIVRAISON_EN_COURS : toutes les quantités chargées renseignées,
-     * puis (uniquement si c'est le cas) chaque ligne vérifiée contre le stock disponible du
-     * site — cf. checkDisponibiliteStock().
+     * puis (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
+     * disponible du site — cf. checkDisponibiliteStock().
      */
     private static function checkValiderChargement(CommandeVente $commande, array &$errors): void
     {
-        $commande->loadMissing('lignes');
+        $commande->loadMissing('lignes.variante.produit');
 
         $manquantes = $commande->lignes->filter(fn ($l) => $l->quantite_chargee === null);
 
@@ -855,6 +873,13 @@ class CommandeVenteService
             $errors[] = 'Toutes les lignes doivent avoir une quantité chargée renseignée.';
 
             return;
+        }
+
+        foreach ($commande->lignes as $ligne) {
+            $erreur = SaisieQuantites::erreurMotif(self::nomArticle($ligne), $ligne->ecart_chargement, $ligne->commentaire_ecart);
+            if ($erreur !== null) {
+                $errors[] = $erreur;
+            }
         }
 
         // Précommande (ADR 0019) : jamais plus que ce qui a été préparé — un supplément est une

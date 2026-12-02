@@ -8,6 +8,13 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import AppLayout from '@/layouts/AppLayout.vue';
+import {
+    calculerEcart,
+    classeEcart,
+    erreursSaisie,
+    formaterEcart,
+    motifObligatoire,
+} from '@/lib/saisieQuantites';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -33,6 +40,7 @@ import {
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
+import InputText from 'primevue/inputtext';
 import { useToast } from 'primevue/usetoast';
 import {
     computed,
@@ -371,22 +379,33 @@ const aDesRetours = computed(() =>
 interface ChargementLigne {
     id: number;
     produit_nom: string;
-    quantite_demandee: number;
-    quantite_chargee: number;
+    quantite_demandee: number | null;
+    /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
+    quantite_chargee: number | null;
+    motif_ecart_chargement: string;
 }
 const chargementLignes = ref<ChargementLigne[]>([]);
 
 // Réinitialiser depuis les props courantes à chaque ouverture du dialog
 watch(showChargementDialog, (open) => {
     if (open) {
+        dialogErrors.value = [];
         chargementLignes.value = props.transfert.lignes.map((l) => ({
             id: l.id,
             produit_nom: l.produit_nom,
             quantite_demandee: l.quantite_demandee,
-            quantite_chargee: l.quantite_chargee ?? l.quantite_demandee,
+            quantite_chargee: null,
+            motif_ecart_chargement: '',
         }));
     }
 });
+
+/** Chargé − demandé ; null tant que la quantité est vide, ou sans quantité demandée. */
+function ecartChargement(l: ChargementLigne): number | null {
+    return l.quantite_demandee === null
+        ? null
+        : calculerEcart(l.quantite_chargee, l.quantite_demandee);
+}
 
 // ── Dispatch action principale ────────────────────────────────────────────────
 
@@ -423,14 +442,26 @@ function avancerDirect() {
 }
 
 function submitChargement() {
+    if (processing.value) return;
+
+    dialogErrors.value = erreursSaisie(
+        chargementLignes.value.map((l) => ({
+            article: l.produit_nom,
+            quantite: l.quantite_chargee,
+            ecart: ecartChargement(l),
+            motif: l.motif_ecart_chargement,
+        })),
+    );
+    if (dialogErrors.value.length) return;
+
     processing.value = true;
-    dialogErrors.value = [];
     router.post(
         `/backoffice/logistique/${props.transfert.id}/statut/avancer`,
         {
             lignes: chargementLignes.value.map((l) => ({
                 id: l.id,
                 quantite_chargee: l.quantite_chargee,
+                motif_ecart_chargement: l.motif_ecart_chargement.trim() || null,
             })),
         },
         {
@@ -2007,7 +2038,8 @@ function activiteDotClass(action: string): string {
             @hide="dialogErrors = []"
         >
             <p class="mb-4 text-sm text-muted-foreground">
-                Renseignez les quantités réellement chargées dans le véhicule.
+                Renseignez les quantités réellement chargées dans le véhicule (0
+                si rien n'a été chargé). Tout écart doit avoir un motif.
             </p>
             <div
                 v-if="dialogErrors.length"
@@ -2031,6 +2063,8 @@ function activiteDotClass(action: string): string {
                         <th class="pb-2 text-center font-medium">
                             Qté chargée
                         </th>
+                        <th class="px-2 pb-2 text-center font-medium">Écart</th>
+                        <th class="pb-2 text-left font-medium">Motif</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y">
@@ -2056,6 +2090,28 @@ function activiteDotClass(action: string): string {
                                 :use-grouping="false"
                                 class="w-full"
                                 input-class="w-full text-center"
+                            />
+                        </td>
+                        <td
+                            data-label="Écart"
+                            class="px-2 py-2.5 text-center font-semibold tabular-nums"
+                            :class="classeEcart(ecartChargement(l))"
+                        >
+                            {{ formaterEcart(ecartChargement(l)) }}
+                        </td>
+                        <td data-label="Motif" data-wide class="py-2.5">
+                            <InputText
+                                :aria-label="`Motif : ${l.produit_nom}`"
+                                v-model="
+                                    chargementLignes[idx].motif_ecart_chargement
+                                "
+                                :placeholder="
+                                    motifObligatoire(ecartChargement(l))
+                                        ? 'Motif (obligatoire)…'
+                                        : 'Motif (optionnel)…'
+                                "
+                                :maxlength="500"
+                                class="w-full"
                             />
                         </td>
                     </tr>

@@ -19,6 +19,7 @@ class TransfertLigne extends Model
         'variante_id',
         'quantite_demandee',
         'quantite_chargee',
+        'motif_ecart_chargement',
         'quantite_recue',
         'quantite_retournee',
         'ecart_type',
@@ -65,6 +66,16 @@ class TransfertLigne extends Model
         }
 
         return $this->quantite_recue + (int) $this->quantite_retournee - $this->quantite_chargee;
+    }
+
+    /** Écart de chargement : chargé − demandé (null si l'une des deux quantités est absente). */
+    public function getEcartChargementAttribute(): ?int
+    {
+        if ($this->quantite_demandee === null || $this->quantite_chargee === null) {
+            return null;
+        }
+
+        return $this->quantite_chargee - $this->quantite_demandee;
     }
 
     /**

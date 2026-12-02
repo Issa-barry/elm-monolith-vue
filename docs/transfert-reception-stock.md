@@ -36,6 +36,9 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
 - **TRF-STOCK-006** — Un mouvement n'est annulé qu'une fois, même par deux demandes simultanées : il
   est relu sous verrou avant l'écriture du contre-mouvement.
 
+La saisie des quantités (champs vides, motif d'un écart, double envoi) suit
+[saisie-quantites.md](saisie-quantites.md).
+
 Exemple de TRF-STOCK-005 : stock 5, réception de 30 (35), vente de 25 (10). L'invalidation de la
 réception donne −20, puis la nouvelle réception de 28 donne 8, soit 5 + 28 − 25.
 

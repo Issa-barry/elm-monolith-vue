@@ -142,7 +142,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'depenses.soumettre',       'depenses.valider',       'depenses.rejeter',         'depenses.annuler',
             'depenses.lecture_toutes_agences',
             'comptabilite.create',      'comptabilite.read',      'comptabilite.update',      'comptabilite.delete',
-            'comptabilite.payer',
+            'comptabilite.payer',       'comptabilite.annuler_paiement_salaire',
             'journal-financier.create', 'journal-financier.read', 'journal-financier.update', 'journal-financier.delete',
             'tresorerie.create',        'tresorerie.read',        'tresorerie.update',        'tresorerie.delete',
             'tresorerie.envoyer',       'tresorerie.recevoir',    'tresorerie.annuler',       'tresorerie.rejeter',
@@ -166,6 +166,8 @@ class RolesAndPermissionsSeeder extends Seeder
             'rh-affectations-remuneration.create', 'rh-affectations-remuneration.read',
             'rh-affectations-remuneration.update', 'rh-affectations-remuneration.delete',
             'rh-transmissions-paie.read', 'rh-transmissions-paie.preparer',
+            // Soldes de retenues à reporter et excédents non récupérés, en lecture (ADR 0075).
+            'rh-soldes-paie.read',
             // Absences des salariés (docs/rh-absences.md).
             'rh-absences.read',         'rh-absences.create',     'rh-absences.update',       'rh-absences.annuler',
             // Administration
@@ -226,7 +228,7 @@ class RolesAndPermissionsSeeder extends Seeder
             // Finances
             'depenses.create',          'depenses.read',          'depenses.update',
             'depenses.soumettre',       'depenses.valider',       'depenses.rejeter', 'depenses.annuler',
-            'comptabilite.read',        'comptabilite.payer',
+            'comptabilite.read',        'comptabilite.payer',     'comptabilite.annuler_paiement_salaire',
             'journal-financier.read',
             'tresorerie.create',        'tresorerie.read',
             'tresorerie.envoyer',       'tresorerie.recevoir',    'tresorerie.verser',
@@ -284,7 +286,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'logistique.read',
             'logistique.commission.verser',
             'depenses.read',
-            'comptabilite.read',      'comptabilite.payer',
+            'comptabilite.read',      'comptabilite.payer',     'comptabilite.annuler_paiement_salaire',
             'journal-financier.read',
             'tresorerie.create',      'tresorerie.read',        'tresorerie.update',
             'tresorerie.envoyer',     'tresorerie.recevoir',    'tresorerie.annuler',     'tresorerie.rejeter',
@@ -295,6 +297,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'rh-paie.read',
             // Lit la transmission RH du mois, qu'elle reprendra en paie (ADR 0040).
             'rh-transmissions-paie.read',
+            'rh-soldes-paie.read',
             'rapports.read_own',      'rapports.read',
         ]);
     }

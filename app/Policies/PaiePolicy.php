@@ -46,6 +46,14 @@ class PaiePolicy
             && $periode->peutEtrePayee();
     }
 
+    /** Annuler un paiement de salaire : permission dédiée (décision D9), jamais déduite de « payer ». */
+    public function annulerPaiement(User $user, PaiePeriode $periode): bool
+    {
+        return $user->can('comptabilite.annuler_paiement_salaire')
+            && $user->organization_id === $periode->organization_id
+            && $periode->peutEtrePayee();
+    }
+
     public function close(User $user, PaiePeriode $periode): bool
     {
         return $user->can('rh-paie.close')

@@ -17,6 +17,8 @@ class SaisirQuantitesChargeesRequest extends FormRequest
             'lignes' => ['required', 'array', 'min:1'],
             'lignes.*.id' => ['required', 'string'],
             'lignes.*.quantite_chargee' => ['required', 'integer', 'min:0'],
+            // Exigé pour confirmer le départ si la quantité chargée diffère de la quantité demandée.
+            'lignes.*.motif_ecart_chargement' => ['nullable', 'string', 'max:500'],
         ];
     }
 

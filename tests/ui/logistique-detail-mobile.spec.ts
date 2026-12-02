@@ -346,6 +346,8 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
     const dialog = page.getByRole('dialog');
     const input = dialog.locator('#chargement-qte-1');
     await panneauStable(dialog);
+    // Vide malgré 1 000 déjà en base : la quantité est toujours saisie (ADR 0074).
+    await expect(input).toHaveValue('');
     await input.fill('850');
     await input.blur();
     expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -359,6 +361,18 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
         await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await page.screenshot({ path: info.outputPath('chargement.png') });
+    const quantites = dialog.getByRole('spinbutton');
+    for (let i = 1; i < (await quantites.count()); i++) {
+        await quantites.nth(i).fill('1000');
+        await quantites.nth(i).blur();
+    }
+    await submit.click();
+    await expect(dialog).toContainText("indiquez le motif de l'écart (-150)");
+    expect(payloads).toHaveLength(0);
+    await dialog
+        .getByRole('textbox', { name: /^Motif/ })
+        .first()
+        .fill('Rupture');
     await submit.click();
     await expect.poll(() => payloads.length).toBe(1);
     expect(
@@ -366,9 +380,14 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
             payloads[0].body.lignes as {
                 id: number;
                 quantite_chargee: number;
+                motif_ecart_chargement: string | null;
             }[]
         )[0],
-    ).toEqual({ id: 1, quantite_chargee: 850 });
+    ).toEqual({
+        id: 1,
+        quantite_chargee: 850,
+        motif_ecart_chargement: 'Rupture',
+    });
 });
 
 test('réception : saisie mobile, motif et valeurs métier conservés', async ({
@@ -386,6 +405,13 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     await page.getByTestId('logistique-primary-action').click();
     const dialog = page.getByRole('dialog');
     await panneauStable(dialog);
+    const quantites = dialog.getByRole('spinbutton');
+    // Vide malgré 900 déjà en base (réception invalidée, brouillon).
+    await expect(quantites.first()).toHaveValue('');
+    for (let i = 1; i < (await quantites.count()); i++) {
+        await quantites.nth(i).fill('1000');
+        await quantites.nth(i).blur();
+    }
     await dialog.locator('#reception-qte-1').fill('950');
     await dialog.locator('#reception-qte-1').blur();
     await dialog

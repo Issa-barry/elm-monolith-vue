@@ -21,6 +21,7 @@ use App\Models\Vehicule;
 use App\Services\MouvementStockMotifService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\TransfertRetourService;
+use App\Support\Stock\SaisieQuantites;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -166,7 +167,8 @@ class TransfertLogistiqueRetourTest extends TestCase
 
     private function receptionner(TransfertLogistique $transfert, int $recue, TypeEcartLogistique $ecart = TypeEcartLogistique::CONFORME): TransfertLogistique
     {
-        $this->ligne($transfert)->update(['quantite_recue' => $recue, 'ecart_type' => $ecart->value]);
+        // Toujours motivée : un refus attendu ne peut pas venir d'un motif absent (ADR 0074).
+        $this->ligne($transfert)->update(['quantite_recue' => $recue, 'ecart_type' => $ecart->value, 'ecart_motif' => 'Constat']);
 
         return TransfertLogistiqueService::avancerStatut($transfert->fresh());
     }
@@ -414,11 +416,13 @@ class TransfertLogistiqueRetourTest extends TestCase
                 'quantite_recue' => 30,
                 'ecart_type' => TypeEcartLogistique::CONFORME->value,
             ]],
-        ]);
+        ])->assertSessionHasErrors(['statut' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE]);
 
+        // L'envoi est refusé en entier (ADR 0074), au lieu d'ignorer la seule quantité chargée.
         $ligne->refresh();
         $this->assertSame(30, $ligne->quantite_chargee);
-        $this->assertSame(30, $ligne->quantite_recue);
+        $this->assertNull($ligne->quantite_recue);
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
     }
 
     // ── HTTP, permission, isolation ───────────────────────────────────────────

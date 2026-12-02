@@ -52,6 +52,7 @@ class ReprisePaieService
         private readonly SourceDonneesPaie $source,
         private readonly PaieCalculService $calcul,
         private readonly AuditLogService $audit,
+        private readonly ReportRetenuesService $reports,
     ) {}
 
     /**
@@ -159,11 +160,15 @@ class ReprisePaieService
 
             $precedente = $periode->transmission_paie_id !== null ? TransmissionPaie::find($periode->transmission_paie_id) : null;
             $manuelles = $this->variablesManuelles($periode, $elements, $transmission);
+            $salaries = (clone $lignesPeriode)->pluck('employe_id')->merge($elements->pluck('employe_id'));
 
             PaieVariable::whereIn('paie_ligne_id', (clone $lignesPeriode)->select('id'))->delete();
             (clone $lignesPeriode)->delete();
 
             $this->creerLignes($periode, $elements, $manuelles);
+            // Les reports sont partis avec les anciennes lignes : leur solde est replacé, une seule
+            // fois, y compris pour un salarié absent de la nouvelle version (ADR 0075).
+            $this->reports->replacer($periode->organization_id, $salaries);
             $totaux = $this->verifierConcordance($periode, $transmission);
 
             try {
@@ -188,8 +193,9 @@ class ReprisePaieService
     /**
      * Variables saisies à la main sur l'ancien écran Paie (sans dépense), mises de côté avant le
      * remplacement des lignes : elles sont rattachées à la nouvelle ligne du même salarié, avec
-     * leurs colonnes d'origine (identifiant et dates compris). Les retenues issues des dépenses ne
-     * sont pas concernées : importerDepenses les recrée depuis les dépenses.
+     * leurs colonnes d'origine (identifiant et dates compris). Les retenues issues des dépenses et
+     * les reports ne sont pas concernés : importerDepenses les recrée depuis les dépenses, et
+     * ReportRetenuesService replace les soldes.
      *
      * Refus si un salarié concerné n'est plus dans la version : la variable ne serait plus nulle
      * part. Le comptable la supprime ou la reporte, puis reprend la transmission.
@@ -200,6 +206,7 @@ class ReprisePaieService
     private function variablesManuelles(PaiePeriode $periode, Collection $elements, TransmissionPaie $transmission): Collection
     {
         $variables = PaieVariable::whereNull('depense_id')
+            ->whereNull('reportee_de_id')
             ->whereHas('ligne', fn ($l) => $l->where('paie_periode_id', $periode->id))
             ->with('ligne:id,employe_id')
             ->orderBy('id')

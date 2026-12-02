@@ -365,6 +365,7 @@ class PrecommandeLivraisonTest extends TestCase
             'id' => $commande->lignes->first()->id,
             'quantite_livree' => 6,
             'type_ecart_reception' => 'manquant',
+            'commentaire_ecart_reception' => 'Refusés par le client',
         ]]);
 
         $commande->refresh();
@@ -390,10 +391,12 @@ class PrecommandeLivraisonTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('déjà encaissés');
         CommandeVenteService::validerReception($commande->fresh(), [[
             'id' => $commande->lignes->first()->id,
             'quantite_livree' => 6,
             'type_ecart_reception' => 'manquant',
+            'commentaire_ecart_reception' => 'Refusés par le client',
         ]]);
     }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login } from './helpers';
+import { login, saisirQuantitesConformes } from './helpers';
 
 test.setTimeout(240_000);
 
@@ -96,11 +96,12 @@ test('commande -> confirmation -> chargement -> encaissement facture -> visible 
     await expect(validerChargementBtn).toBeVisible({ timeout: 20_000 });
     await validerChargementBtn.click();
 
-    // Le dialog s'ouvre avec les quantités pré-remplies — soumettre directement
+    // Le dialog s'ouvre vide : la quantité chargée est toujours saisie (ADR 0074)
     const chargementDialog = page
         .locator('[role="dialog"]')
         .filter({ hasText: /renseignez les quantités/i });
     await expect(chargementDialog).toBeVisible({ timeout: 10_000 });
+    await saisirQuantitesConformes(chargementDialog);
     await chargementDialog
         .getByRole('button', { name: /valider le chargement/i })
         .click();

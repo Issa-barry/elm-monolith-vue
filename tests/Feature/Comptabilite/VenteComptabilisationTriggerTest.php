@@ -139,6 +139,7 @@ class VenteComptabilisationTriggerTest extends TestCase
             'id' => $ligne->id,
             'quantite_chargee' => 3, // écart : 3 au lieu de 2 demandées
             'type_ecart' => 'surplus',
+            'commentaire_ecart' => 'Pack ajouté',
         ]]);
 
         $facture = $commande->fresh('facture')->facture;

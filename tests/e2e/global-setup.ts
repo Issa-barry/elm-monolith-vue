@@ -11,7 +11,11 @@ import { chromium, type FullConfig, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { login, selectOptionFromCombobox } from './helpers';
+import {
+    login,
+    saisirQuantitesConformes,
+    selectOptionFromCombobox,
+} from './helpers';
 
 export default async function globalSetup(config: FullConfig) {
     const baseURL = config.projects[0].use.baseURL ?? 'http://127.0.0.1:8080';
@@ -151,7 +155,12 @@ async function createTransfertAndGenerateCommission(
         name: /valider et partir en livraison/i,
     });
     await btnLivraison.waitFor({ state: 'visible', timeout: 10_000 });
+    const chargementDialog = page
+        .locator('[role="dialog"]')
+        .filter({ hasText: /renseignez les quantités/i });
+    await saisirQuantitesConformes(chargementDialog);
     await btnLivraison.click();
+    await chargementDialog.waitFor({ state: 'hidden', timeout: 20_000 });
 
     // ── Transit → Réception (via dialog) ─────────────────────────────────────
     const btnMainReception = page
@@ -169,6 +178,7 @@ async function createTransfertAndGenerateCommission(
         name: /valider la réception/i,
     });
     await btnValiderReception.waitFor({ state: 'visible', timeout: 10_000 });
+    await saisirQuantitesConformes(receptionDialog);
     await btnValiderReception.click();
 
     // ── Réception → Commission générée (approbation admin) ─────────────────────

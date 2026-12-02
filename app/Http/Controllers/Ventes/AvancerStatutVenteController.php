@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Ventes;
 
 use App\Enums\StatutCommandeVente;
+use App\Enums\TypeEcartLogistique;
 use App\Http\Controllers\Controller;
 use App\Jobs\NotifierChargementValideCommandeVenteJob;
 use App\Models\CommandeVente;
@@ -11,6 +12,7 @@ use App\Services\CommandeVenteService;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AvancerStatutVenteController extends Controller
@@ -31,12 +33,12 @@ class AvancerStatutVenteController extends Controller
             'lignes' => ['sometimes', 'array'],
             'lignes.*.id' => ['required_with:lignes', 'string'],
             'lignes.*.quantite_chargee' => ['sometimes', 'nullable', 'integer', 'min:0'],
-            'lignes.*.type_ecart' => ['sometimes', 'nullable', 'string'],
+            'lignes.*.type_ecart' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.commentaire_ecart' => ['sometimes', 'nullable', 'string', 'max:500'],
             // Validation de réception (commandes à réception explicite uniquement, cf.
             // CommandeVenteService::validerReception()).
             'lignes.*.quantite_livree' => ['sometimes', 'nullable', 'integer', 'min:0'],
-            'lignes.*.type_ecart_reception' => ['sometimes', 'nullable', 'string'],
+            'lignes.*.type_ecart_reception' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.commentaire_ecart_reception' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
@@ -44,10 +46,10 @@ class AvancerStatutVenteController extends Controller
 
         try {
             if ($ancienStatut === StatutCommandeVente::CHARGEMENT_EN_COURS) {
-                $formBuilder->ensurePartageLivraisonConformeAuChargement($commande_vente, $request->input('lignes', []));
+                $formBuilder->ensurePartageLivraisonConformeAuChargement($commande_vente, $request->input('lignes') ?? []);
             }
 
-            CommandeVenteService::avancerStatut($commande_vente, $request->input('lignes', []));
+            CommandeVenteService::avancerStatut($commande_vente, $request->input('lignes') ?? []);
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors());
         }
