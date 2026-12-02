@@ -104,6 +104,16 @@ dans le mois, mais elle reste payée en une seule fois en fin de mois, ce que l'
   (`DocumentContratService::texteAvantage`), écran *Primes et avantages*. Aucune migration : la
   colonne `periodicite` est une chaîne.
 
+**Recette (2026-11-30)** : parcours complet dans le navigateur, sur une copie isolée et une base
+MySQL temporaire, option activée seulement dans cet environnement. Seul le contrat du salarié a été
+créé hors écran (aucun modèle de contrat validé dans le jeu de données). Novembre 2026 : salaire
+3 000 000 GNF, Logement 200 000 (mensuelle), Transport 100 000 (« Tous les 2 semaines »), avance
+300 000 le 5, retenue 50 000 en 2e quinzaine.
+- 1re quinzaine : 1 300 000 GNF, payés en deux fois ; 2e quinzaine : 1 750 000 GNF ;
+- corrigé pendant la recette : *Nouvelle version (correction)* n'envoyait pas la quinzaine (refus
+  sans message), l'export PDF du menu d'un salarié non plus (il pouvait sortir l'autre quinzaine) ;
+  des libellés « du mois » restaient affichés sur la fiche d'une quinzaine.
+
 **Garde-fou d'activation** :
 - le rythme *Deux fois par mois* ne peut pas être activé tant que `config('paie.quinzaines_disponibles')`
   (`PAIE_QUINZAINES_DISPONIBLES`) vaut `false`. Valeur par défaut conservée à `false` jusqu'à la

@@ -161,7 +161,7 @@ class RythmePaieService
         }
         if ($rythme === RythmePaie::QUINZAINE && ! config('paie.quinzaines_disponibles')) {
             throw ValidationException::withMessages([
-                'rythme' => 'Le rythme « Deux fois par mois » n\'est pas encore disponible : la Comptabilité ne peut pas encore reprendre ni payer une paie par quinzaine.',
+                'rythme' => 'Le rythme « Deux fois par mois » n\'est pas encore disponible : activation en attente.',
             ]);
         }
 

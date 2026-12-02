@@ -177,11 +177,13 @@ describe('Transmission de paie — liste', () => {
                 .find('[data-testid="tp-quinzaine"]')
                 .exists(),
         ).toBe(false);
-        expect(
-            monter({}, [{ applicable_du: '2026-11-01', rythme: 'quinzaine' }])
-                .find('[data-testid="tp-quinzaine"]')
-                .exists(),
-        ).toBe(true);
+        const choix = monter({}, [
+            { applicable_du: '2026-11-01', rythme: 'quinzaine' },
+        ]).find('[data-testid="tp-quinzaine"]');
+        expect(choix.exists()).toBe(true);
+        expect(normaliser(choix.text())).toContain(
+            'Les primes « Tous les 2 semaines » sont versées à chaque quinzaine ; les autres primes et avantages, avec la 2e.',
+        );
     });
 
     it('affiche les primes et avantages accordés sous l’intitulé « Primes et avantages » (ADR 0067)', () => {

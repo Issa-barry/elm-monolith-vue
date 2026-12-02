@@ -270,6 +270,41 @@ class TransfertLogistiqueStockTest extends TestCase
         $this->assertEquals(70, $this->stockDe($this->siteSource));
     }
 
+    /**
+     * Une partie de la marchandise reçue est vendue avant l'invalidation : annuler l'entrée rend
+     * le stock négatif jusqu'à la nouvelle réception. Ramené à 0 (avant le 30/11/2026), le stock
+     * comptait les 20 unités manquantes une seconde fois à la nouvelle réception.
+     */
+    public function test_invalider_apres_vente_puis_receptionner_ne_cree_pas_de_stock_fictif(): void
+    {
+        $this->seedStock($this->siteSource, 100);
+        $this->seedStock($this->siteDestination, 5);
+
+        $transfert = $this->makeTransfertEnChargement(30);
+        TransfertLogistiqueService::avancerStatut($transfert);
+        $this->receptionner($transfert, 30);
+
+        MouvementStockService::appliquer(
+            varianteId: $this->produit->variantePrincipale()->first()->id,
+            siteId: $this->siteDestination->id,
+            orgId: $this->org->id,
+            type: 'sortie',
+            quantite: 25,
+            userId: $this->admin->id,
+        );
+        $this->assertEquals(10, $this->stockDe($this->siteDestination));
+
+        MouvementStockService::supprimerEntreeDestination($transfert->fresh());
+        $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+        $this->assertEquals(-20, $this->stockDe($this->siteDestination));
+
+        $this->receptionner($transfert, 28);
+
+        // 5 au départ + 28 reçus − 25 vendus.
+        $this->assertEquals(8, $this->stockDe($this->siteDestination));
+        $this->assertEquals(78, $this->produit->fresh()->qte_stock);
+    }
+
     public function test_lindex_refuse_deux_mouvements_au_meme_rang(): void
     {
         $this->seedStock($this->siteSource, 100);

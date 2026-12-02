@@ -55,7 +55,7 @@ retrait (ADR 0037) reste à décider.
   clôture et ses paiements : valider ou payer la 1re ne bloque ni ne modifie jamais la 2e. L'écran
   *Paiement salaire* propose le filtre **Quinzaine** pour un mois payé deux fois ; sans choix, il
   ouvre la période précédente tant qu'il y reste un salarié à payer, sinon la période en cours. Les
-  exports CSV/PDF suivent la quinzaine affichée. Les mois passés restent mensuels. Une prime
+  exports CSV/PDF, y compris celui du menu ⋮ d'un salarié, suivent la quinzaine affichée. Les mois passés restent mensuels. Une prime
   « Tous les 2 semaines » est reprise dans les primes de **chaque** quinzaine ; les primes
   mensuelles et ponctuelles seulement dans la 2e ([primes-avantages.md](primes-avantages.md),
   PRIME-011).
