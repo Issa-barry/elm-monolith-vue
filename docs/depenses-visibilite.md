@@ -49,6 +49,7 @@ Dépenses, les dépenses ne sont ni lues ni envoyées au navigateur (prop `depen
 l'onglet Dépenses n'est pas proposé ; avec le droit, les lignes suivent le périmètre ci-dessus.
 Tests : `tests/Feature/VehiculeDepensesOngletTest.php`, `tests/Feature/ProprietaireDepensesOngletTest.php`.
 | Tableau de bord Stat-Dépenses `GET /backoffice/tableau-de-bord/depenses` (cartes, graphiques, filtre Agence) | `TableauDeBordDepensesService` ([tableau-de-bord-depenses.md](tableau-de-bord-depenses.md)) |
+| Tableau de bord Stat-Carburant & Pneus `GET /backoffice/tableau-de-bord/carburant-pneus` (cartes, graphiques, véhicules, historique, filtre Agence) | `TableauDeBordCarburantPneusService` ([tableau-de-bord-carburant-pneus.md](tableau-de-bord-carburant-pneus.md)) |
 
 Les **rapports** (rapport d'activité, rapport par agence, « Ma situation », charges) gardent leur
 propre périmètre (`RapportPerimetreResolver`, [rapports.md](rapports.md)) : inchangés.
