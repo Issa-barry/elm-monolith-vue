@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { saisirQuantitesConformes } from '../helpers';
 import { montantPattern } from './helpers';
 
 /**
@@ -135,6 +136,7 @@ export async function demarrerEtValiderChargement(page: Page): Promise<void> {
         hasText: /renseignez les quantités/i,
     });
     await expect(chargementDialog).toBeVisible({ timeout: 10_000 });
+    await saisirQuantitesConformes(chargementDialog);
     await chargementDialog.getByRole('button', { name: /valider le chargement/i }).click();
     // « livraison » figure déjà sur la page avant validation (« Vente avec livraison ») : on
     // attend que l'action ait disparu, sinon l'encaissement reste refusé (chargement non validé).

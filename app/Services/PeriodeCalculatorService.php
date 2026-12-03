@@ -24,6 +24,7 @@ use App\Models\Proprietaire;
 use App\Models\Site;
 use App\Services\Commission\AgencePayeuseCommissionService;
 use App\Services\Commission\FicheSiteResponsableService;
+use App\Services\Comptabilite\ReportRetenuesService;
 use App\Support\Fiches\BeneficiaireFiche;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -949,6 +950,11 @@ class PeriodeCalculatorService
         return $count;
     }
 
+    /**
+     * Une seule fiche par salarié (index unique), même si plusieurs paies ont été créées le même mois :
+     * deux quinzaines (ADR 0073) ou deux mois. Cette période est recalculée avec celles des commissions
+     * et des dépenses : une erreur ici les bloquerait aussi.
+     */
     private function calculerSalaries(PaiementPeriode $periode): int
     {
         $orgId = $periode->organization_id;
@@ -963,48 +969,54 @@ class PeriodeCalculatorService
 
         $count = 0;
 
-        foreach ($paieLines as $ligne) {
-            if (! $ligne->employe) {
-                continue;
-            }
+        foreach ($paieLines->filter(fn (PaieLigne $l) => $l->employe !== null)->groupBy('employe_id') as $paies) {
+            $employe = $paies->first()->employe;
+            $lignesData = $paies
+                ->sortBy(fn (PaieLigne $l) => $l->periode->periode()->rang())
+                ->flatMap(fn (PaieLigne $l) => $this->lignesDeFicheSalarie($l, $paies->count() > 1))
+                ->values()
+                ->map(fn (array $ligne, int $i) => [...$ligne, 'ordre' => $i + 1]);
 
-            $ordre = 1;
-            $lignesData = collect();
-
-            $lignesData->push([
-                'source_type' => PaieLigne::class,
-                'source_id' => $ligne->id,
-                'type_ligne' => TypeLignePaiement::SALAIRE->value,
-                'libelle' => 'Salaire de base',
-                'montant' => (float) $ligne->salaire_base,
-                'ordre' => $ordre++,
-            ]);
-
-            foreach ($ligne->variables as $variable) {
-                $typeLigne = match ($variable->type?->value) {
-                    'prime' => TypeLignePaiement::PRIME->value,
-                    'avance' => TypeLignePaiement::AVANCE->value,
-                    'retenue' => TypeLignePaiement::RETENUE->value,
-                    'autre_gain' => TypeLignePaiement::PRIME->value,
-                    default => TypeLignePaiement::AJUSTEMENT->value,
-                };
-                $isDeduction = $variable->type?->estDeduction() ?? false;
-                $lignesData->push([
-                    'source_type' => PaieVariable::class,
-                    'source_id' => $variable->id,
-                    'type_ligne' => $typeLigne,
-                    'libelle' => $variable->libelle,
-                    'montant' => $isDeduction ? -(float) $variable->montant : (float) $variable->montant,
-                    'ordre' => $ordre++,
-                ]);
-            }
-
-            if ($this->prevoirFiche($periode, 'salarie', $ligne->employe_id, $ligne->employe->nom_complet, $ligne->employe->site_id, $lignesData)) {
+            if ($this->prevoirFiche($periode, 'salarie', $employe->id, $employe->nom_complet, $employe->site_id, $lignesData)) {
                 $count++;
             }
         }
 
         return $count;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function lignesDeFicheSalarie(PaieLigne $ligne, bool $plusieursPaies): array
+    {
+        $lignes = [[
+            'source_type' => PaieLigne::class,
+            'source_id' => $ligne->id,
+            'type_ligne' => TypeLignePaiement::SALAIRE->value,
+            'libelle' => 'Salaire de base'.($plusieursPaies ? " — {$ligne->periode->labelPeriode()}" : ''),
+            'montant' => (float) $ligne->salaire_base,
+        ]];
+
+        $deduits = ReportRetenuesService::montantsDeduits($ligne);
+
+        foreach ($ligne->variables as $variable) {
+            $typeLigne = match ($variable->type?->value) {
+                'prime' => TypeLignePaiement::PRIME->value,
+                'avance' => TypeLignePaiement::AVANCE->value,
+                'retenue' => TypeLignePaiement::RETENUE->value,
+                'autre_gain' => TypeLignePaiement::PRIME->value,
+                default => TypeLignePaiement::AJUSTEMENT->value,
+            };
+            $isDeduction = $variable->type?->estDeduction() ?? false;
+            $lignes[] = [
+                'source_type' => PaieVariable::class,
+                'source_id' => $variable->id,
+                'type_ligne' => $typeLigne,
+                'libelle' => $variable->libelle,
+                'montant' => $isDeduction ? -$deduits[$variable->id] : (float) $variable->montant,
+            ];
+        }
+
+        return $lignes;
     }
 
     /** @param  array<string, float>  $montantParSite */

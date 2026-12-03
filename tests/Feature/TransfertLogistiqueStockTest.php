@@ -349,6 +349,7 @@ class TransfertLogistiqueStockTest extends TestCase
                 1 => TypeEcartLogistique::SURPLUS->value,
                 -1 => TypeEcartLogistique::MANQUANT->value,
             },
+            'ecart_motif' => $recue === $ligne->quantite_chargee ? null : 'Écart de réception',
         ]);
         TransfertLogistiqueService::avancerStatut($transfert->fresh());
     }

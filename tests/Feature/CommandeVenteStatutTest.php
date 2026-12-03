@@ -545,6 +545,7 @@ class CommandeVenteStatutTest extends TestCase
                     'id' => $ligne->id,
                     'quantite_chargee' => 1,
                     'type_ecart' => 'manquant',
+                    'commentaire_ecart' => 'Casse',
                 ]],
             ])
             ->assertRedirect();
@@ -621,9 +622,10 @@ class CommandeVenteStatutTest extends TestCase
 
         $this->actingAs($this->user)
             ->post(route('ventes.statut.avancer', $commande), [
-                'lignes' => [['id' => $ligne->id, 'quantite_chargee' => 80, 'type_ecart' => 'surplus']],
+                'lignes' => [['id' => $ligne->id, 'quantite_chargee' => 80, 'type_ecart' => 'surplus', 'commentaire_ecart' => 'Surplus']],
             ])
             ->assertSessionHasErrors('statut');
+        $this->assertStringContainsString('Stock insuffisant', session('errors')->first('statut'));
 
         $this->assertDatabaseMissing('variante_stocks', [
             'produit_variante_id' => $produit->variantePrincipale()->first()->id,
@@ -853,13 +855,15 @@ class CommandeVenteStatutTest extends TestCase
     {
         $user = $this->makeUserWithPermissions($this->org, ['ventes.read', 'ventes.valider_reception']);
         $user->sites()->attach($this->defaultSite->id, ['role' => 'employe', 'is_default' => true]);
-        ['commande' => $commande] = $this->makeCommandeWithLigne([
+        ['commande' => $commande, 'ligne' => $ligne] = $this->makeCommandeWithLigne([
             'statut' => StatutCommandeVente::LIVRAISON_EN_COURS,
             'nature_operation' => NatureOperation::DISTRIBUTION_CLIENT,
         ]);
 
         $this->actingAs($user)
-            ->post(route('ventes.statut.avancer', $commande))
+            ->post(route('ventes.statut.avancer', $commande), [
+                'lignes' => [['id' => $ligne->id, 'quantite_livree' => 2, 'type_ecart_reception' => 'conforme']],
+            ])
             ->assertRedirect();
 
         $this->assertEquals(StatutCommandeVente::LIVREE, $commande->fresh()->statut);

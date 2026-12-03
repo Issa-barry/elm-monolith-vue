@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
+import {
+    calculerEcart,
+    classeEcart,
+    erreursSaisie,
+    formaterEcart,
+    motifObligatoire,
+    qualifierEcart,
+} from '@/lib/saisieQuantites';
 import { router } from '@inertiajs/vue3';
 import { PackageCheck } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
@@ -36,8 +44,9 @@ interface ReceptionLigne {
     /** Quantité attendue à destination : chargé − déjà revenu au site source. */
     quantite_attendue: number;
     quantite_recevable_max: number | null;
-    quantite_recue: number;
-    ecart_type: string;
+    /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
+    quantite_recue: number | null;
+    ecart_type: string | null;
     ecart_motif: string;
 }
 
@@ -67,8 +76,6 @@ watch(
                 const chargee = l.quantite_chargee ?? 0;
                 const retournee = l.quantite_retournee ?? 0;
                 const attendue = Math.max(0, chargee - retournee);
-                const max = l.quantite_recevable_max ?? null;
-                const recue = l.quantite_recue ?? attendue;
 
                 return {
                     id: l.id,
@@ -76,12 +83,11 @@ watch(
                     quantite_chargee: chargee,
                     quantite_retournee: retournee,
                     quantite_attendue: attendue,
-                    quantite_recevable_max: max,
-                    // Une saisie antérieure au retour (brouillon, réception invalidée) ne doit pas
-                    // dépasser ce qui reste réceptionnable.
-                    quantite_recue: max === null ? recue : Math.min(recue, max),
-                    ecart_type: l.ecart_type ?? 'conforme',
-                    ecart_motif: l.ecart_motif ?? '',
+                    quantite_recevable_max: l.quantite_recevable_max ?? null,
+                    // Une saisie antérieure (brouillon, réception invalidée) n'est jamais reprise.
+                    quantite_recue: null,
+                    ecart_type: null,
+                    ecart_motif: '',
                 };
             });
         }
@@ -94,21 +100,29 @@ const avecRetours = computed(() =>
 );
 
 /** Écart = reçu + revenu au site source − chargé (ADR 0029) : un retour n'est ni manquant ni surplus. */
-function ecartReception(idx: number): number {
+function ecartReception(idx: number): number | null {
     const l = receptionLignes.value[idx];
-    return (l.quantite_recue ?? 0) - l.quantite_attendue;
+    return calculerEcart(l.quantite_recue, l.quantite_attendue);
 }
 
-function qualifierEcart(idx: number): void {
-    const l = receptionLignes.value[idx];
-    const ecart = ecartReception(idx);
-    l.ecart_type =
-        ecart === 0 ? 'conforme' : ecart < 0 ? 'manquant' : 'surplus';
+function onQuantiteChanged(idx: number): void {
+    receptionLignes.value[idx].ecart_type = qualifierEcart(ecartReception(idx));
 }
 
 function submit() {
+    if (processing.value) return;
+
+    dialogErrors.value = erreursSaisie(
+        receptionLignes.value.map((l, idx) => ({
+            article: l.produit_nom,
+            quantite: l.quantite_recue,
+            ecart: ecartReception(idx),
+            motif: l.ecart_motif,
+        })),
+    );
+    if (dialogErrors.value.length) return;
+
     processing.value = true;
-    dialogErrors.value = [];
     router.post(
         `/backoffice/logistique/${props.transfertId}/statut/avancer`,
         {
@@ -116,7 +130,7 @@ function submit() {
                 id: l.id,
                 quantite_recue: l.quantite_recue,
                 ecart_type: l.ecart_type,
-                ecart_motif: l.ecart_motif,
+                ecart_motif: l.ecart_motif.trim() || null,
             })),
         },
         {
@@ -154,8 +168,8 @@ function submit() {
         @hide="dialogErrors = []"
     >
         <p class="mb-4 text-sm text-muted-foreground">
-            Renseignez les quantités reçues et les écarts constatés à
-            destination.
+            Renseignez les quantités reçues à destination (0 si rien n'a été
+            reçu). Tout écart doit avoir un motif.
             <template v-if="avecRetours">
                 La marchandise déjà revenue au site source est déduite : elle ne
                 peut plus être réceptionnée.
@@ -235,22 +249,15 @@ function submit() {
                             :use-grouping="false"
                             class="w-full"
                             input-class="w-full text-center"
-                            @update:model-value="qualifierEcart(idx)"
+                            @update:model-value="onQuantiteChanged(idx)"
                         />
                     </td>
                     <td
                         data-label="Écart"
                         class="py-3 text-center font-semibold tabular-nums"
-                        :class="
-                            ecartReception(idx) === 0
-                                ? 'text-muted-foreground'
-                                : ecartReception(idx) < 0
-                                  ? 'text-red-600'
-                                  : 'text-amber-600'
-                        "
+                        :class="classeEcart(ecartReception(idx))"
                     >
-                        {{ ecartReception(idx) > 0 ? '+' : ''
-                        }}{{ ecartReception(idx) }}
+                        {{ formaterEcart(ecartReception(idx)) }}
                     </td>
                     <td data-label="Type" data-wide class="px-2 py-3">
                         <Select
@@ -258,6 +265,7 @@ function submit() {
                             :options="typesEcart"
                             option-label="label"
                             option-value="value"
+                            placeholder="—"
                             append-to="self"
                             :overlay-style="{
                                 width: '100%',
@@ -275,7 +283,12 @@ function submit() {
                         <InputText
                             :aria-label="`Motif : ${l.produit_nom}`"
                             v-model="receptionLignes[idx].ecart_motif"
-                            placeholder="Motif (optionnel)…"
+                            :placeholder="
+                                motifObligatoire(ecartReception(idx))
+                                    ? 'Motif (obligatoire)…'
+                                    : 'Motif (optionnel)…'
+                            "
+                            :maxlength="500"
                             class="w-full"
                         />
                     </td>

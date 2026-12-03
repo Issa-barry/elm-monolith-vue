@@ -40,10 +40,12 @@ class PaieTest extends TestCase
         $this->org = Organization::factory()->create();
         $this->site = Site::create(['organization_id' => $this->org->id, 'nom' => 'Dépôt', 'type' => 'depot']);
         // comptabilite.payer : depuis le 26/10/2026, payer un salaire (même par l'ancienne route
-        // Paie RH) exige la permission de la Comptabilité (PaiePolicy::pay).
+        // Paie RH) exige la permission de la Comptabilité (PaiePolicy::pay). Annuler un paiement a sa
+        // propre permission depuis le 02/12/2026 (décision D9).
         $this->user = $this->makeUser([
             'rh-paie.read', 'rh-paie.create', 'rh-paie.update', 'rh-paie.delete',
             'rh-paie.validate', 'rh-paie.pay', 'rh-paie.close', 'comptabilite.payer',
+            'comptabilite.annuler_paiement_salaire',
         ]);
     }
 
@@ -420,7 +422,7 @@ class PaieTest extends TestCase
         $paiement = $ligne->fresh()->paiements()->firstOrFail();
 
         $this->actingAs($this->user)
-            ->delete(route('paie-paiements.destroy', $paiement))
+            ->delete(route('paie-paiements.destroy', $paiement), ['motif' => 'Saisie en double'])
             ->assertRedirect();
 
         $ligne->refresh();

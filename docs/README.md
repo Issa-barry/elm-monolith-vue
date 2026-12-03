@@ -77,6 +77,7 @@ Chaque document technique indique en tête son **statut** :
 - [Filtres des transferts et réceptions](logistique-filtres.md)
 - [Retour au site source sur un transfert](retour-transfert.md)
 - [Stock d'un transfert : départ, réception, invalidation](transfert-reception-stock.md)
+- [Saisie des quantités au chargement et à la réception](saisie-quantites.md)
 - [Disponibilité et alerte de stock faible](stock-alertes.md)
 - [Date métier des mouvements de stock](stock-mouvements-date.md)
 - [Tableau de bord du stock](tableau-de-bord-stock.md)

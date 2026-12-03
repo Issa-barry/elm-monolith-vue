@@ -4,12 +4,15 @@ namespace App\Observers;
 
 use App\Enums\StatutDepense;
 use App\Models\Depense;
+use App\Models\Organization;
 use App\Models\PaieLigne;
 use App\Models\PaiePeriode;
 use App\Services\Comptabilite\DepenseComptabilisationService;
 use App\Services\Comptabilite\EcritureComptableService;
+use App\Services\Comptabilite\ReportRetenuesService;
 use App\Services\PaieCalculService;
 use App\Services\PeriodeCalculatorService;
+use Illuminate\Support\Facades\DB;
 
 class DepenseObserver
 {
@@ -18,6 +21,7 @@ class DepenseObserver
         private PeriodeCalculatorService $periodeCalculator,
         private DepenseComptabilisationService $depenseComptabilisation,
         private EcritureComptableService $ecritures,
+        private ReportRetenuesService $reports,
     ) {}
 
     public function updated(Depense $depense): void
@@ -93,8 +97,21 @@ class DepenseObserver
      * Met à jour la paie encore ouverte du salarié : le mois de la dépense et, s'il est déjà validé,
      * le mois suivant ouvert, où la dépense est régularisée (PaieCalculService::importerDepenses). Une
      * période validée n'est jamais modifiée (docs/paie.md).
+     *
+     * Même verrou sur l'organisation que la reprise et la validation de la paie (PAIE-009) : la
+     * retenue n'est ni perdue ni ajoutée à une période en cours de validation.
      */
     private function syncPaieLigne(Depense $depense): void
+    {
+        DB::transaction(function () use ($depense) {
+            Organization::whereKey($depense->organization_id)->lockForUpdate()->firstOrFail();
+            $this->syncLignesOuvertes($depense);
+            // Dépense dévalidée : son solde n'est plus reporté ; revalidée, il l'est de nouveau.
+            $this->reports->replacer($depense->organization_id, [$depense->beneficiaire_id]);
+        });
+    }
+
+    private function syncLignesOuvertes(Depense $depense): void
     {
         $date = $depense->date_depense;
         $annee = (int) $date->format('Y');
@@ -104,6 +121,7 @@ class DepenseObserver
             ->whereNotIn('statut', PaieCalculService::statutsVerrouilles())
             ->where(fn ($q) => $q->where('annee', '>', $annee)
                 ->orWhere(fn ($meme) => $meme->where('annee', $annee)->where('mois', '>=', $mois)))
+            ->lockForUpdate()
             ->get();
 
         foreach ($periodes as $periode) {

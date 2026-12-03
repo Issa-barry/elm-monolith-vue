@@ -198,6 +198,7 @@ class CommandeVenteReservationStockTest extends TestCase
             'id' => $ligne->id,
             'quantite_chargee' => 30,
             'type_ecart' => 'manquant',
+            'commentaire_ecart' => 'Chargement partiel',
         ]]);
 
         $this->assertDatabaseHas('variante_stocks', [

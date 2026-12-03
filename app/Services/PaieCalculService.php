@@ -10,6 +10,7 @@ use App\Models\Depense;
 use App\Models\PaieLigne;
 use App\Models\PaiePeriode;
 use App\Models\PaieVariable;
+use App\Support\Comptabilite\RepartitionRetenues;
 use App\Support\Rh\Paie\PeriodePaie;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -42,25 +43,17 @@ class PaieCalculService
      * Net d'une ligne : gains transmis par RH (salaire de base, primes) moins les retenues. Les
      * avantages en nature restent hors du brut et du net. Une variable de gain saisie à la main n'est
      * plus reprise : les gains viennent de la transmission RH.
+     *
+     * Quand le report des retenues est actif (ADR 0075), les totaux de la ligne sont ceux des montants
+     * réellement retenus : le reste sera reporté, pas perdu. Le net est le même dans les deux cas. Les
+     * retenues elles-mêmes ne sont pas modifiées : leur part retenue est figée à la validation.
      */
     public function calculerLigne(PaieLigne $ligne): void
     {
         $ligne->loadMissing('variables');
 
-        $retenues = [
-            TypeVariablePaie::AVANCE->value => 0,
-            TypeVariablePaie::RETENUE->value => 0,
-            TypeVariablePaie::ABSENCE->value => 0,
-            TypeVariablePaie::AUTRE_DEDUCTION->value => 0,
-        ];
-
-        foreach ($ligne->variables as $variable) {
-            if ($variable->type->estDeduction()) {
-                $retenues[$variable->type->value] += (float) $variable->montant;
-            }
-        }
-
         $brut = round((float) $ligne->salaire_base + (float) $ligne->total_primes + (float) $ligne->total_autres_gains, 2);
+        $retenues = $this->totauxDesRetenues($ligne, $brut);
         $deductions = round(array_sum($retenues), 2);
 
         $net = max(0, $brut - $deductions);
@@ -84,6 +77,20 @@ class PaieCalculService
             'reste_a_payer' => $resteAPayer,
             'statut' => $statut,
         ]);
+    }
+
+    /** @return array<string, float> total par type de retenue */
+    private function totauxDesRetenues(PaieLigne $ligne, float $brut): array
+    {
+        $totaux = array_fill_keys(TypeVariablePaie::valeursRetenues(), 0.0);
+        $variables = $ligne->variables->filter(fn (PaieVariable $v) => $v->type->estDeduction());
+        $retenus = config('paie.report_retenues_actif') ? RepartitionRetenues::repartir($variables, $brut) : [];
+
+        foreach ($variables as $variable) {
+            $totaux[$variable->type->value] += $retenus[$variable->id] ?? (float) $variable->montant;
+        }
+
+        return $totaux;
     }
 
     public function calculerPeriode(PaiePeriode $periode): void
@@ -163,6 +170,7 @@ class PaieCalculService
                 'type' => $typePaie,
                 'libelle' => mb_substr($libelle, 0, 150),
                 'montant' => (float) $depense->montant,
+                'date_origine' => $depense->date_depense->toDateString(),
                 'note' => null,
             ]);
         }

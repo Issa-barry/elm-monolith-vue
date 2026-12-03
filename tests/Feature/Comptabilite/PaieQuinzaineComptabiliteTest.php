@@ -356,7 +356,7 @@ class PaieQuinzaineComptabiliteTest extends TestCase
         $paiement = PaiePaiement::sole();
         $reference = $paiement->reference_paiement;
 
-        app(PaiementSalaireService::class)->annulerPaiement($paiement, $this->user);
+        app(PaiementSalaireService::class)->annulerPaiement($paiement, $this->user, 'Saisie en double');
         $archive = PaiePaiementAnnule::sole();
         $this->assertSame([$paiement->id, $cle, $this->user->id], [$archive->id, $archive->operation_id, $archive->annule_par]);
 
@@ -437,7 +437,7 @@ class PaieQuinzaineComptabiliteTest extends TestCase
         $this->assertSame([0.0, 950_000.0], [(float) $mensuelle->fresh()->reste_a_payer, (float) $p1->fresh()->reste_a_payer]);
 
         // Le paiement historique s'annule et s'archive sans clé, sans toucher aux autres paiements.
-        app(PaiementSalaireService::class)->annulerPaiement($historique, $this->user);
+        app(PaiementSalaireService::class)->annulerPaiement($historique, $this->user, 'Saisie en double');
         $this->assertNull(PaiePaiementAnnule::sole()->operation_id);
         $this->assertSame([1_000_000.0, 3], [(float) $mensuelle->fresh()->reste_a_payer, PaiePaiement::count()]);
     }

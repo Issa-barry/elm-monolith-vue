@@ -254,6 +254,64 @@ class TransmissionPaieTest extends TestCase
         $this->assertSame(100000.0, $ligne['montant']);
     }
 
+    // ── Primes en pourcentage du salaire de base (M8, audit Paie du 29/11/2026) ─
+
+    public function test_pourcentage_non_proratisable_sur_le_salaire_mensuel_du_contrat(): void
+    {
+        $e = $this->salarie(2000000, ['date_debut' => '2026-11-16']);
+        $this->affectation($e, $this->type(['mode_calcul' => 'pourcentage_salaire_base', 'proratisable' => false]), ['montant' => null, 'taux' => 10]);
+
+        $ligne = $this->lignesDe($this->calcul(), $e)[1];
+
+        $this->assertSame([2000000.0, 10.0, 200000.0], [$ligne['base_calcul'], $ligne['taux'], $ligne['montant']]);
+        $this->assertStringContainsString('salaire mensuel du contrat', $ligne['detail_calcul']);
+    }
+
+    public function test_pourcentage_proratisable_suit_chaque_contrat_du_mois(): void
+    {
+        $e = $this->salarie(2000000, ['date_fin' => '2026-11-15', 'statut_contrat' => 'termine']);
+        Contrat::create([
+            'organization_id' => $this->org->id, 'employe_id' => $e->id, 'type_contrat' => 'cdi',
+            'date_debut' => '2026-11-16', 'salaire_base' => 3000000, 'statut_contrat' => 'actif',
+        ]);
+        $this->affectation($e, $this->type(['mode_calcul' => 'pourcentage_salaire_base']), ['montant' => null, 'taux' => 10]);
+
+        $primes = array_values(array_filter($this->lignesDe($this->calcul(), $e), fn ($l) => $l['origine'] === 'affectation'));
+
+        // Novembre : 15 jours sur chaque contrat (30 jours).
+        $this->assertSame([[1000000.0, 100000.0], [1500000.0, 150000.0]], array_map(fn ($l) => [$l['base_calcul'], $l['montant']], $primes));
+    }
+
+    public function test_taux_saisi_chaque_mois_applique_au_salaire_du_contrat(): void
+    {
+        $e = $this->salarie(3000000);
+        $affectation = $this->affectation($e, $this->type(['mode_calcul' => 'pourcentage_salaire_base', 'nature_montant' => 'variable']), ['montant' => null, 'taux' => null]);
+        SaisieRemuneration::create([
+            'organization_id' => $this->org->id, 'affectation_id' => $affectation->id,
+            'annee' => 2026, 'mois' => 11, 'montant' => null, 'taux' => 5, 'statut' => 'validee',
+        ]);
+
+        $r = $this->calcul();
+        $ligne = $this->lignesDe($r, $e)[1];
+
+        $this->assertSame([], $r['anomalies']);
+        $this->assertSame([3000000.0, 5.0, 150000.0], [$ligne['base_calcul'], $ligne['taux'], $ligne['montant']]);
+    }
+
+    public function test_pourcentage_non_proratisable_quand_le_contrat_finit_dans_le_mois(): void
+    {
+        // La période d'emploi s'arrête avec le contrat : le taux s'applique au salaire mensuel de ce
+        // contrat, sans anomalie.
+        $e = $this->salarie(2000000, ['date_fin' => '2026-11-15', 'statut_contrat' => 'termine']);
+        $this->affectation($e, $this->type(['mode_calcul' => 'pourcentage_salaire_base', 'proratisable' => false]), ['montant' => null, 'taux' => 10]);
+
+        $r = $this->calcul();
+        $primes = array_values(array_filter($this->lignesDe($r, $e), fn ($l) => $l['origine'] === 'affectation'));
+
+        $this->assertSame([], array_filter($r['anomalies'], fn ($a) => $a['code'] === 'base_absente'));
+        $this->assertSame([[2000000.0, 200000.0]], array_map(fn ($l) => [$l['base_calcul'], $l['montant']], $primes));
+    }
+
     public function test_avantage_en_nature_valorise_hors_net_a_payer(): void
     {
         $e = $this->salarie(1000000);

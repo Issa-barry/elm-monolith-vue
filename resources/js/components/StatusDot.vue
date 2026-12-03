@@ -226,6 +226,13 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     rien_a_remettre: 'bg-emerald-500',
     donnees_incompletes: 'bg-amber-500',
     stock_negatif: 'bg-orange-500',
+    // Soldes de retenues de paie (ADR 0075) : report placé sur une paie ouverte = information ; solde
+    // gardé (salarié sorti, dépense retirée) = à traiter au cas par cas ; report désactivé = neutre.
+    // `en_attente` (orange) sert aussi au solde qui attend une paie ouverte.
+    report_en_cours: 'bg-blue-500',
+    suspendu_salarie_sorti: 'bg-amber-500',
+    suspendu_depense_retiree: 'bg-amber-500',
+    report_desactive: 'bg-zinc-400 dark:bg-zinc-500',
 };
 
 const DEFAULT_DOT_CLASS = 'bg-zinc-400 dark:bg-zinc-500';

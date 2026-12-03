@@ -4,6 +4,15 @@ import vue from '@vitejs/plugin-vue';
 import laravel from 'laravel-vite-plugin';
 import { defineConfig } from 'vite';
 
+// Un terminal peut recopier le .env sans remplacer ${APP_NAME} (VS Code :
+// python.terminal.useEnvFile). Vite préfère cette valeur brute à celle du .env et
+// l'affichait dans le titre de l'onglet : on l'écarte avant la lecture du .env.
+for (const [cle, valeur] of Object.entries(process.env)) {
+    if (cle.startsWith('VITE_') && valeur?.includes('${')) {
+        delete process.env[cle];
+    }
+}
+
 const isE2E = process.env.APP_ENV === 'e2e';
 // La suite E2E fonctionnelle ne doit pas être perturbée par un service worker
 // (cf. docs/pwa.md) : désactivé par défaut sur le build e2e, réactivable

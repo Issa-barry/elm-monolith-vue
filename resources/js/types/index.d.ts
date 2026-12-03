@@ -83,6 +83,7 @@ export type StandalonePermission =
     | 'rh-transmissions-paie.preparer'
     | 'rh-transmissions-paie.valider'
     | 'rh-transmissions-paie.transmettre'
+    | 'rh-soldes-paie.read'
     | 'rh-absences.read'
     | 'rh-absences.create'
     | 'rh-absences.update'

@@ -15,4 +15,17 @@ return [
 
     'quinzaines_disponibles' => (bool) env('PAIE_QUINZAINES_DISPONIBLES', false),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Report des retenues supérieures au salaire (ADR 0075)
+    |--------------------------------------------------------------------------
+    |
+    | Tant que ce réglage vaut false, aucun nouveau solde n'est reporté : le net reste calculé comme
+    | avant. À n'activer qu'après vérification des plafonds légaux de retenue sur salaire (Code du
+    | travail guinéen, art. 212.3 et 243.1 à 243.3) et validation explicite.
+    |
+    */
+
+    'report_retenues_actif' => (bool) env('PAIE_REPORT_RETENUES_ACTIF', false),
+
 ];

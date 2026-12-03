@@ -31,7 +31,7 @@ class ValiderReceptionController extends Controller
         }
 
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert);
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT);
         } catch (ValidationException $e) {
             return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
         }
