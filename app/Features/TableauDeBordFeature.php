@@ -31,6 +31,8 @@ class TableauDeBordFeature
 
     public const VEHICULES = 'tableau_de_bord.vehicules';
 
+    public const CARBURANT_PNEUS = 'tableau_de_bord.carburant_pneus';
+
     /** Ordre du menu « Tableau de bord » et de la page Paramètres → Tableaux de bord. */
     public const ALL = [
         self::VENTES,
@@ -40,6 +42,7 @@ class TableauDeBordFeature
         self::ECARTS,
         self::RH,
         self::VEHICULES,
+        self::CARBURANT_PNEUS,
     ];
 
     /** Activés tant qu'aucun choix n'est enregistré pour l'organisation ; les autres sont désactivés. */
@@ -73,6 +76,7 @@ class TableauDeBordFeature
             self::ECARTS => 'Stat-Écarts',
             self::RH => 'Stat-RH',
             self::VEHICULES => 'Stat-Véhicules',
+            self::CARBURANT_PNEUS => 'Stat-Carburant & Pneus',
         ];
     }
 
@@ -87,6 +91,7 @@ class TableauDeBordFeature
             self::ECARTS => 'Écarts entre chargé et reçu des transferts, anomalies du journal de stock et intervenants.',
             self::RH => 'Salariés, contrats et absences.',
             self::VEHICULES => 'Disponibilité du parc, rotations et dépenses des véhicules.',
+            self::CARBURANT_PNEUS => 'Dépenses validées de carburant des véhicules, de carburant du groupe électrogène et de pneus.',
         ];
     }
 }

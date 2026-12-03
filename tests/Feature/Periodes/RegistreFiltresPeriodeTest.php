@@ -63,6 +63,7 @@ class RegistreFiltresPeriodeTest extends TestCase
         'dashboard.ecarts' => 'Tableau de bord des écarts de stock (Stat-Écarts)',
         'dashboard.rh' => 'Tableau de bord RH (Stat-RH)',
         'dashboard.vehicules' => 'Tableau de bord du parc (Stat-Véhicules)',
+        'dashboard.carburant-pneus' => 'Tableau de bord carburant et pneus (Stat-Carburant & Pneus)',
         'absences.index' => 'Absences des salariés',
     ];
 
@@ -167,7 +168,7 @@ class RegistreFiltresPeriodeTest extends TestCase
      */
     public function test_les_tableaux_de_bord_proposent_les_memes_periodes_et_les_dates_libres(): void
     {
-        foreach (['dashboard', 'dashboard.commissions', 'dashboard.depenses', 'dashboard.stock', 'dashboard.ecarts', 'dashboard.rh', 'dashboard.vehicules'] as $route) {
+        foreach (['dashboard', 'dashboard.commissions', 'dashboard.depenses', 'dashboard.stock', 'dashboard.ecarts', 'dashboard.rh', 'dashboard.vehicules', 'dashboard.carburant-pneus'] as $route) {
             foreach (['hier', 't1', 's2', 'annee_precedente', 'mois_dernier', 'tout'] as $cle) {
                 $this->actingAs($this->admin)->get(route($route, ['periode' => $cle]))->assertOk()->assertSessionHasNoErrors();
             }

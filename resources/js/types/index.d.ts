@@ -179,7 +179,8 @@ export type TableauDeBordKey =
     | 'stock'
     | 'ecarts'
     | 'rh'
-    | 'vehicules';
+    | 'vehicules'
+    | 'carburant_pneus';
 
 export type AppPageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
