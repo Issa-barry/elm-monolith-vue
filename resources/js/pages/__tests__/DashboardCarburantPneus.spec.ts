@@ -46,7 +46,13 @@ const SelecteurPeriodeStub = defineComponent({
 });
 const SectionStub = defineComponent({
     name: 'CarburantPneusSection',
-    props: ['section', 'historique', 'url'],
+    props: [
+        'section',
+        'historique',
+        'url',
+        'frequence',
+        'frequenceIntervalles',
+    ],
     setup: (props) => () =>
         h('div', { 'data-testid': 'section' }, props.section.cle),
 });
@@ -95,6 +101,8 @@ function monter(props: Record<string, unknown> = {}) {
             historique_carburant: historique,
             historique_groupe: historique,
             historique_pneus: historique,
+            frequence: null,
+            frequence_intervalles: null,
             ...props,
         },
         global: {
@@ -179,6 +187,21 @@ describe('DashboardCarburantPneus', () => {
                 .find('[data-testid="selecteur-agence"]')
                 .exists(),
         ).toBe(false);
+    });
+
+    it('ne transmet la fréquence de ravitaillement qu’à la section Carburant véhicules', async () => {
+        const frequence = { etat: 'hors_perimetre' as const };
+        const wrapper = monter({ vehicule: 'v1', frequence });
+
+        expect(wrapper.findComponent(SectionStub).props('frequence')).toEqual(
+            frequence,
+        );
+
+        await wrapper.find('[data-testid="onglet-pneus"]').trigger('click');
+
+        expect(wrapper.findComponent(SectionStub).props('frequence')).toBe(
+            null,
+        );
     });
 
     it('rappelle le périmètre limité de l’utilisateur', () => {

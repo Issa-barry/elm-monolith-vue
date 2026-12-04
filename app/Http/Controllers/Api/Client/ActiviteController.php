@@ -12,12 +12,12 @@ use App\Services\Client\Data\ActiviteRow;
 use App\Services\Client\Data\VehiculeSummary;
 use App\Services\Client\Operations\OperationsCompte;
 use App\Services\Client\Operations\PresentationOperation;
-use Carbon\CarbonImmutable;
 use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Liste unique « Commandes » de l'espace client (ADR 0058) : commandes de vente et transferts
@@ -60,7 +60,7 @@ class ActiviteController extends Controller
             return $this->emptyPage($request);
         }
 
-        $bornes = $request->bornes();
+        $periode = $request->periode();
         $perPage = $request->perPage();
         $page = $request->page();
         $fenetre = $page * $perPage;
@@ -71,7 +71,7 @@ class ActiviteController extends Controller
         if ($filters['type'] !== 'logistique') {
             $ventes = $operations->ventes($filters['lien'])
                 ->when($filters['vehicule_id'] !== null, fn (Builder $q) => $q->where('vehicule_id', $filters['vehicule_id']))
-                ->tap(fn (Builder $q) => $this->filtrerPeriode($q, OperationsCompte::DATE_VENTE, $bornes));
+                ->tap(fn (Builder $q) => $periode->appliquer($q, DB::raw(OperationsCompte::DATE_VENTE)));
             $total += $ventes->count();
             $items = $items->concat($this->ventes($ventes, $fenetre, $operations));
         }
@@ -79,7 +79,7 @@ class ActiviteController extends Controller
         if ($filters['type'] !== 'vente') {
             $transferts = $operations->transferts($filters['lien'])
                 ->when($filters['vehicule_id'] !== null, fn (Builder $q) => $q->where('vehicule_id', $filters['vehicule_id']))
-                ->tap(fn (Builder $q) => $this->filtrerPeriode($q, OperationsCompte::DATE_TRANSFERT, $bornes));
+                ->tap(fn (Builder $q) => $periode->appliquer($q, DB::raw(OperationsCompte::DATE_TRANSFERT)));
             $total += $transferts->count();
             $items = $items->concat($this->transferts($transferts, $fenetre, $operations));
         }
@@ -204,15 +204,5 @@ class ActiviteController extends Controller
                 nbPacks: (int) $t->lignes->sum('quantite_chargee'),
             );
         });
-    }
-
-    /** @param array{0: ?CarbonImmutable, 1: ?CarbonImmutable} $bornes */
-    private function filtrerPeriode(Builder $query, string $colonneDate, array $bornes): void
-    {
-        [$debut, $fin] = $bornes;
-
-        $query
-            ->when($debut, fn (Builder $q) => $q->whereRaw("{$colonneDate} >= ?", [$debut->toDateTimeString()]))
-            ->when($fin, fn (Builder $q) => $q->whereRaw("{$colonneDate} <= ?", [$fin->toDateTimeString()]));
     }
 }

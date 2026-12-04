@@ -12,11 +12,12 @@ aucune donnée nouvelle à la saisie** : la V1 n'utilise que les montants exista
 |---|---|
 | Contrôleur | `app/Http/Controllers/Divers/IndexDashboardCarburantPneusController.php` |
 | Agrégations | `app/Services/Depenses/TableauDeBordCarburantPneusService.php` |
+| Fréquence de ravitaillement | `app/Services/Depenses/FrequenceRavitaillementService.php` ; définition des rotations partagée avec Stat-Véhicules : `app/Support/Vehicules/RotationsVehicule.php` |
 | Types suivis (codes exacts) | `app/Support/Depenses/SuiviCarburantPneus.php` |
 | Page | `resources/js/pages/DashboardCarburantPneus.vue` |
 | Sections, graphiques, tableaux | `resources/js/components/dashboard/carburant-pneus/` ; cartes : `shared/LignesIndicateursApollo.vue` ; agences : `depenses/DepensesBarresWidget.vue` |
 | Filtres | `SelecteurPeriode.vue`, `SelecteurAgence.vue`, `resources/js/components/filters/SelecteurVehicule.vue` |
-| Tests | `tests/Feature/DashboardCarburantPneusTest.php`, `tests/Feature/TableauxDeBordActivationTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/carburant-pneus/__tests__/`, `resources/js/pages/__tests__/DashboardCarburantPneus.spec.ts`, `resources/js/components/__tests__/AppSidebarTableauDeBord.spec.ts` |
+| Tests | `tests/Feature/DashboardCarburantPneusTest.php`, `tests/Feature/FrequenceRavitaillementTest.php`, `tests/Feature/TableauxDeBordActivationTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/carburant-pneus/__tests__/`, `resources/js/pages/__tests__/DashboardCarburantPneus.spec.ts`, `resources/js/components/__tests__/AppSidebarTableauDeBord.spec.ts` |
 
 ## Types de dépense suivis (décision V1 du 02/12/2026)
 
@@ -37,8 +38,8 @@ de `SuiviCarburantPneus`.
 - **Pneumatique** n'est jamais assimilé à un achat de pneu : à environ 64 000 GNF en moyenne contre
   415 000 GNF pour PNEUS, il recouvre probablement des réparations. Il a sa carte, sa colonne et sa
   série, jamais additionnées aux achats de pneus dans un même indicateur.
-- **Exclus de la V1**, à intégrer après clarification métier : `carburant_2` (second type
-  « CARBURANT », Interne, environ 4,4 M GNF par dépense : risque de double compte s'il s'agit de
+- **Exclus de la V1**, à intégrer après clarification métier : `carburant_2` (« CARBURANT
+  INTERNE » depuis le 03/12/2026, ADR 0076, Interne, environ 4,4 M GNF par dépense : risque de double compte s'il s'agit de
   carburant mis ensuite dans les véhicules), `vulganisateur`, `geante`, `touplex`.
 - Aucun type n'est fusionné ni modifié. Un type désactivé ou supprimé garde ses dépenses dans le
   tableau de bord.
@@ -97,6 +98,75 @@ Trois onglets, l'onglet actif dans l'adresse (`?tab=carburant|groupe|pneus`, `us
   dépense d'origine (`/backoffice/depenses/{id}`) ; statut en point coloré (`StatusDot`).
 - Section sans aucun type suivi dans l'organisation : un message l'indique, les chiffres sont à zéro.
 
+## Fréquence de ravitaillement (03/12/2026)
+
+Onglet **Carburant véhicules**, **véhicule sélectionné** seulement : combien de voyages le véhicule
+fait-il entre deux pleins ? Il s'agit des pleins **enregistrés dans Dépenses**, **pas d'une mesure
+de consommation** : ni litres, ni distance, ni distinction entre un plein complet et un appoint.
+
+### Règles (FREQ-001 à FREQ-008)
+
+- **FREQ-001 — Plein** : dépense **validée** d'un type Carburant véhicules (`carburant`,
+  `carburant_vehicule`), bénéficiaire le véhicule, non supprimée. Les dépenses `carburant_2`
+  (catégorie Interne) ne sont rattachées à aucun véhicule : elles n'entrent pas dans ce calcul
+  individuel.
+- **FREQ-002 — Pleins d'un même jour (D4)** : un seul ravitaillement journalier, montants
+  additionnés, signalé dans l'historique (« 2 pleins regroupés »).
+- **FREQ-003 — Voyage (D1)** : une **rotation** de Stat-Véhicules, définition unique
+  `RotationsVehicule` ([tableau-de-bord-vehicules.md](tableau-de-bord-vehicules.md#rotations-période)) :
+  vente partie avec ce véhicule (chargement validé, ou validation au comptoir) ou transfert parti,
+  hors annulés. Des ventes chargées à quelques minutes d'écart comptent chacune.
+- **FREQ-004 — Convention du jour (D2)** : les dépenses et les transferts n'ont pas d'heure ; les
+  voyages d'un intervalle sont ceux des jours **[plein précédent, plein suivant[** : le plein du jour
+  J couvre les voyages du jour J.
+- **FREQ-005 — Période** : un intervalle appartient à la période par son **plein de fin** ; son
+  plein de début peut précéder la période (dernier plein avant le début, relu).
+- **FREQ-006 — Signalement (D5)** : intervalle de **plus de 7 jours** (strictement) ou **sans
+  voyage**, signalé en ambre ; **toujours compté** dans la répartition, la médiane et la moyenne.
+- **FREQ-007 — Indicateurs (D6)** : la **médiane** en avant (une décimale si le nombre d'intervalles
+  est pair : « 3,5 »), la **moyenne** en second, à une décimale, avec la mention de sa sensibilité aux
+  intervalles très longs. La répartition liste **toutes** les valeurs constatées (0, 1, 2… n voyages),
+  avec le nombre de fois et la part (`lib/pourcentages.ts`).
+- **FREQ-008 — Intervalle en cours** (dernier plein → aujourd'hui, si la période va jusqu'à
+  aujourd'hui) : affiché à part, **jamais compté** comme un intervalle complet.
+
+Le **filtre agence ne s'applique pas** : tous les pleins et voyages du véhicule sont comptés (sinon
+les intervalles seraient faux).
+
+### Droits et périmètre (D3)
+
+- `depenses.read`, **`ventes.read`** et **`logistique.read`**, modules Dépenses, Ventes et
+  Logistique actifs ; sinon un message, **aucun chiffre** (état `droits`).
+- Vision de toutes les agences (`User::voitToutesLesAgences()`) : toutes les données du véhicule.
+- Périmètre limité : calcul sur les données complètes du véhicule, puis contrôle serveur que chaque
+  plein utilisé est dans `DepensePerimetre` et chaque rotation dans ses agences (agence de la vente,
+  agence de départ du transfert). Un seul élément hors périmètre : **aucune statistique** n'est
+  transmise (ni date, ni montant, ni nombre, ni identifiant), seulement l'état `hors_perimetre` et
+  une explication. Les voyages du jour du dernier plein d'une période passée appartiennent à
+  l'intervalle suivant : ils ne sont ni lus ni contrôlés.
+
+### Contenu
+
+Cartes Médiane, Intervalles analysés (avec les intervalles signalés) et Moyenne ; intervalle en
+cours ; graphique et tableau « Voyages entre deux pleins | Nombre de fois | Part » ; historique des
+intervalles (plein précédent et suivant : date liée à la dépense et montant ; jours ; voyages ;
+signalement), du plus récent au plus ancien, **20 par page, paginé par le serveur**
+(`page_intervalles`, rechargement partiel de `frequence_intervalles` seul, sans les statistiques).
+
+### Limites constatées en production (diagnostic du 03/12/2026)
+
+- Historique des pleins depuis le **03/10/2026** seulement.
+- **±1 à 2 voyages par intervalle** : 69 % des journées-véhicule comptent au moins 2 voyages, et la
+  commande rattachée au plein ne dit pas à quel moment de la journée il a eu lieu (répartie presque
+  uniformément dans la journée).
+- Environ **10 % des voyages** sont des ventes chargées à moins de 5 minutes d'écart (D1 : comptées
+  séparément).
+- **10 % des pleins journaliers** regroupent 2 ou 3 pleins (D4).
+- Environ **10 % des intervalles** dépassent 15 voyages, surtout sur des véhicules rarement
+  ravitaillés dans Dépenses : probablement des pleins non enregistrés par véhicule ; ils restent
+  affichés et signalés au-delà de 7 jours. La médiane (4 en production) est plus représentative que
+  la moyenne (6,4).
+
 ## Performances
 
 Chaque section et chaque historique est une propriété Inertia calculée à la demande. Par section :
@@ -108,9 +178,20 @@ nombre de dépenses ni du nombre de véhicules (test « N+1 »). Les sommes impo
 agence ; la somme par véhicule relit les lignes de la période (bénéficiaire hors de l'index), soit
 quelques milliers de dépenses de carburant par an.
 
+**Fréquence de ravitaillement** : propriétés `frequence` et `frequence_intervalles`, calculées
+seulement avec un véhicule choisi, à partir d'un seul calcul par requête : 2 lectures de pleins
+(période, plein précédent), 2 de rotations (ventes, transferts), et, en périmètre limité, 1 comptage
+des pleins visibles et 2 lectures des agences de l'utilisateur, soit 7 requêtes au plus, quel que
+soit le volume (test). Toutes partent d'un index du véhicule : `dep_org_ben_idx` (croisé avec
+l'index du type de dépense), index `vehicule_id` des ventes et des transferts. Plans vérifiés sous
+MySQL 8.4 sur 60 000 dépenses, 50 000 ventes et 6 000 transferts : aucun parcours de table, environ
+55 ms pour l'ensemble. Aucune migration.
+
 ## Évolutions envisagées (hors V1)
 
 - Intégrer les types exclus après clarification métier (`carburant_2`, `vulganisateur`, `geante`,
   `touplex`).
 - Quantités (litres, nombre de pneus) saisies une seule fois sur la dépense, puis prix au litre et
   prix par pneu ; kilométrage et consommation avec Stat-Véhicules (lot V4).
+- Sens métier des dépenses `carburant_2` (non rattachées à un véhicule) : à confirmer avant toute
+  explication des intervalles longs.

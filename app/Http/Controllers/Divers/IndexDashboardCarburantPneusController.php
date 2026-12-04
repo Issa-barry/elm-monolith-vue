@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Divers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Depense;
+use App\Services\Depenses\FrequenceRavitaillementService;
 use App\Services\Depenses\TableauDeBordCarburantPneusService;
 use App\Support\Depenses\SuiviCarburantPneus;
 use App\Support\Periodes\Periode;
@@ -23,7 +24,7 @@ use Inertia\Response;
  */
 class IndexDashboardCarburantPneusController extends Controller
 {
-    public function __invoke(Request $request, TableauDeBordCarburantPneusService $tableauDeBord): Response
+    public function __invoke(Request $request, TableauDeBordCarburantPneusService $tableauDeBord, FrequenceRavitaillementService $frequence): Response
     {
         $this->authorize('viewAny', Depense::class);
         $user = $request->user();
@@ -34,7 +35,7 @@ class IndexDashboardCarburantPneusController extends Controller
         // proposés à l'utilisateur, sinon la requête est refusée avec un message.
         $agences = $tableauDeBord->agencesProposees($user);
         $vehicules = $tableauDeBord->vehiculesProposes($user);
-        $pages = array_map(fn (string $s) => "page_{$s}", SuiviCarburantPneus::sections());
+        $pages = [...array_map(fn (string $s) => "page_{$s}", SuiviCarburantPneus::sections()), 'page_intervalles'];
         $filtres = $request->validate([
             'site_id' => ['nullable', 'string', Rule::in(array_column($agences, 'value'))],
             'vehicule_id' => ['nullable', 'string', Rule::in(array_column($vehicules, 'value'))],
@@ -64,6 +65,17 @@ class IndexDashboardCarburantPneusController extends Controller
                 $user, $section, $types[$section], $periode, $agence, $vehicule, (int) ($filtres["page_{$section}"] ?? 1),
             );
         }
+
+        // Fréquence de ravitaillement du véhicule choisi (FREQ-001 à FREQ-008) : sans filtre agence,
+        // calculée une fois par requête ; la pagination de l'historique des intervalles ne renvoie
+        // qu'elle. Hors droits ou hors périmètre, l'état seul, sans aucun chiffre.
+        $typesCarburant = array_merge(...array_column($types[SuiviCarburantPneus::CARBURANT], 'ids'));
+        $props['frequence'] = fn () => $vehicule === null
+            ? null
+            : $frequence->statistiques($user, $vehicule, $typesCarburant, $periode, $maintenant);
+        $props['frequence_intervalles'] = fn () => $vehicule === null
+            ? null
+            : $frequence->intervalles($user, $vehicule, $typesCarburant, $periode, (int) ($filtres['page_intervalles'] ?? 1), $maintenant);
 
         return Inertia::render('DashboardCarburantPneus', $props);
     }

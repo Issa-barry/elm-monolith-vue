@@ -21,13 +21,13 @@ class CommissionVenteCalculatorService
      * Frais externes (Depense validées) par livreur, sur une ou plusieurs périodes optionnelles
      * (union, cf. CommissionPeriodeFilter).
      *
+     * Toutes les dépenses du livreur, quelle que soit l'agence qui les a saisies : une agence peut
+     * saisir la dépense d'un livreur rattaché à une autre (incident du 04/12/2026).
+     *
      * @param  array<int, string>  $livreurIds
      * @return array<string, float>
      */
-    /**
-     * @param  array<int, string>|null  $siteIds  Filtre Agence optionnel (page détail) — sans effet si vide.
-     */
-    public static function fraisDepensesParLivreur(string $orgId, array $livreurIds, array|string|null $periodes = null, ?array $siteIds = null): array
+    public static function fraisDepensesParLivreur(string $orgId, array $livreurIds, array|string|null $periodes = null): array
     {
         if (empty($livreurIds)) {
             return [];
@@ -39,10 +39,6 @@ class CommissionVenteCalculatorService
             ->where('organization_id', $orgId);
 
         CommissionPeriodeFilter::appliquer($query, CommissionPeriodeFilter::normaliserCodes($periodes), 'date_depense', colonneDate: true);
-
-        if (! empty($siteIds)) {
-            $query->whereIn('site_id', $siteIds);
-        }
 
         return $query->get(['beneficiaire_id', 'montant'])
             ->groupBy('beneficiaire_id')
@@ -56,16 +52,16 @@ class CommissionVenteCalculatorService
      * fiche de paie (PeriodeCalculatorService). Utilisé quand la liste est filtrée par statut :
      * une dépense d'une période dont aucune commission n'est retenue n'est jamais déduite.
      *
+     * Toutes les dépenses du livreur, quelle que soit l'agence qui les a saisies.
+     *
      * @param  Collection<string, Collection<int, CommissionEnveloppePart>>  $partsParLivreur
-     * @param  array<int, string>|null  $siteIds  Filtre Agence optionnel — sans effet si vide.
      * @return array<string, float>
      */
-    public static function fraisDepensesSurPeriodesDesParts(string $orgId, Collection $partsParLivreur, ?array $siteIds = null): array
+    public static function fraisDepensesSurPeriodesDesParts(string $orgId, Collection $partsParLivreur): array
     {
         return self::fraisDepensesSurPeriodes(
             $orgId,
             $partsParLivreur->map(fn (Collection $parts) => $parts->pluck('enveloppe.earned_at')),
-            $siteIds,
         );
     }
 
@@ -74,10 +70,9 @@ class CommissionVenteCalculatorService
      * des commissions de chaque livreur (sans relire les parts).
      *
      * @param  Collection<string, iterable<mixed>>  $datesParLivreur  dates earned_at par livreur
-     * @param  array<int, string>|null  $siteIds  Filtre Agence optionnel — sans effet si vide.
      * @return array<string, float>
      */
-    public static function fraisDepensesSurPeriodes(string $orgId, Collection $datesParLivreur, ?array $siteIds = null): array
+    public static function fraisDepensesSurPeriodes(string $orgId, Collection $datesParLivreur): array
     {
         $codesParLivreur = $datesParLivreur
             ->mapWithKeys(fn (iterable $dates, $livreurId) => [(string) $livreurId => collect($dates)
@@ -99,10 +94,6 @@ class CommissionVenteCalculatorService
 
         CommissionPeriodeFilter::appliquer($query, $codesParLivreur->flatten()->unique()->values()->all(), 'date_depense', colonneDate: true);
 
-        if (! empty($siteIds)) {
-            $query->whereIn('site_id', $siteIds);
-        }
-
         return $query->get(['beneficiaire_id', 'date_depense', 'montant'])
             ->filter(fn (Depense $d) => $d->date_depense !== null && in_array(
                 PeriodeComptableService::codeForLivreur(Carbon::parse($d->date_depense)),
@@ -114,9 +105,9 @@ class CommissionVenteCalculatorService
             ->all();
     }
 
-    public static function fraisDepenseLivreur(string $orgId, string $livreurId, ?string $periode = null, ?array $siteIds = null): float
+    public static function fraisDepenseLivreur(string $orgId, string $livreurId, ?string $periode = null): float
     {
-        return self::fraisDepensesParLivreur($orgId, [$livreurId], $periode, $siteIds)[$livreurId] ?? 0.0;
+        return self::fraisDepensesParLivreur($orgId, [$livreurId], $periode)[$livreurId] ?? 0.0;
     }
 
     /**

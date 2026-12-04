@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\CategorieDepense;
 use App\Models\Depense;
 use App\Models\DepenseType;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Feature\Concerns\HasAdminSetup;
@@ -105,24 +106,123 @@ class DepenseTypeTest extends TestCase
         ]);
     }
 
-    public function test_store_handles_duplicate_code_with_suffix(): void
+    // ── Libellé unique (ADR 0076) ────────────────────────────────────────────
+    // Remplace l'ancien comportement (second « Carburant » créé avec le code `carburant_2`),
+    // à l'origine des doublons constatés en production le 03/12/2026.
+
+    public function test_store_refuse_un_libelle_deja_utilise_majuscules_accents_et_espaces_ignores(): void
     {
-        DepenseType::factory()->create([
+        DepenseType::factory()->vehicule()->create([
+            'organization_id' => $this->org->id,
+            'libelle' => 'Électricité bureau',
+        ]);
+
+        foreach (['Électricité bureau', 'ELECTRICITE BUREAU', '  electricité   bureau '] as $libelle) {
+            $this->post('/backoffice/depenses/types', [
+                'libelle' => $libelle,
+                'categorie' => CategorieDepense::VEHICULE->value,
+            ])->assertSessionHasErrors(['libelle' => 'Le type de dépense « Électricité bureau » existe déjà (réf. 1, Véhicule).']);
+        }
+
+        $this->assertSame(1, DepenseType::where('organization_id', $this->org->id)->count());
+    }
+
+    public function test_store_refuse_le_meme_libelle_pour_un_autre_concerne(): void
+    {
+        DepenseType::factory()->vehicule()->create(['organization_id' => $this->org->id, 'libelle' => 'Carburant']);
+
+        $this->post('/backoffice/depenses/types', [
+            'libelle' => 'Carburant',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasErrors('libelle');
+
+        $this->assertSame(1, DepenseType::where('organization_id', $this->org->id)->count());
+    }
+
+    public function test_store_refuse_le_libelle_d_un_type_desactive_et_invite_a_le_reactiver(): void
+    {
+        DepenseType::factory()->interne()->create([
             'organization_id' => $this->org->id,
             'libelle' => 'Carburant',
-            'code' => 'carburant',
+            'is_active' => false,
         ]);
 
         $this->post('/backoffice/depenses/types', [
             'libelle' => 'Carburant',
-            'categorie' => CategorieDepense::VEHICULE->value,
-            'is_active' => true,
-        ])->assertRedirect();
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasErrors(['libelle' => 'Le type de dépense « Carburant » existe déjà (réf. 1, Interne). Il est désactivé : réactivez-le plutôt que de créer un doublon.']);
+    }
 
-        $this->assertDatabaseHas('depense_types', [
-            'organization_id' => $this->org->id,
-            'code' => 'carburant_2',
-        ]);
+    public function test_store_accepte_un_libelle_utilise_dans_une_autre_organisation(): void
+    {
+        DepenseType::factory()->interne()->create(['libelle' => 'Carburant']);
+
+        $this->post('/backoffice/depenses/types', [
+            'libelle' => 'Carburant',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, DepenseType::where('organization_id', $this->org->id)->count());
+    }
+
+    public function test_la_base_refuse_un_doublon_de_libelle_hors_validation(): void
+    {
+        DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'Carburant']);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        DepenseType::factory()->vehicule()->create(['organization_id' => $this->org->id, 'libelle' => 'CARBURANT']);
+    }
+
+    // ── Référence (ADR 0076) ─────────────────────────────────────────────────
+
+    public function test_la_reference_est_incrementee_de_un_par_organisation(): void
+    {
+        foreach (['Carburant', 'Vidange', 'Loyer'] as $libelle) {
+            $this->post('/backoffice/depenses/types', [
+                'libelle' => $libelle,
+                'categorie' => CategorieDepense::INTERNE->value,
+            ])->assertSessionHasNoErrors();
+        }
+        $autreOrganisation = DepenseType::factory()->interne()->create(['libelle' => 'Carburant']);
+
+        $this->assertSame(
+            ['Carburant' => 1, 'Vidange' => 2, 'Loyer' => 3],
+            DepenseType::where('organization_id', $this->org->id)->orderBy('reference')->pluck('reference', 'libelle')->all(),
+        );
+        $this->assertSame(1, $autreOrganisation->reference);
+    }
+
+    public function test_la_reference_d_un_type_supprime_n_est_jamais_reutilisee(): void
+    {
+        $premier = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id]);
+        $second = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id]);
+        $second->delete();
+
+        $troisieme = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id]);
+
+        $this->assertSame([1, 2, 3], [$premier->reference, $second->reference, $troisieme->reference]);
+    }
+
+    public function test_la_reference_ne_se_modifie_pas(): void
+    {
+        $type = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'Loyer']);
+
+        $this->put("/backoffice/depenses/types/{$type->id}", [
+            'libelle' => 'Loyer',
+            'reference' => 99,
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, $type->fresh()->reference);
+    }
+
+    public function test_index_expose_la_reference(): void
+    {
+        DepenseType::factory()->interne()->create(['organization_id' => $this->org->id]);
+
+        $this->get('/backoffice/depenses/types')
+            ->assertInertia(fn (Assert $page) => $page->where('types.0.reference', 1));
     }
 
     public function test_store_generates_new_code_when_matching_code_is_soft_deleted(): void
@@ -304,6 +404,64 @@ class DepenseTypeTest extends TestCase
             'id' => $type->id,
             'code' => 'code_original',
         ]);
+    }
+
+    public function test_update_refuse_de_renommer_avec_le_libelle_d_un_autre_type(): void
+    {
+        DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'Carburant']);
+        $type = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'Gasoil']);
+
+        $this->put("/backoffice/depenses/types/{$type->id}", [
+            'libelle' => 'carburant',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasErrors('libelle');
+
+        $this->assertSame('Gasoil', $type->fresh()->libelle);
+    }
+
+    /** Rattrapage des doublons par renommage (ADR 0076) : l'historique des dépenses reste intact. */
+    public function test_renommer_un_type_ne_modifie_aucune_depense(): void
+    {
+        $type = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'CARBURANT', 'code' => 'carburant_2']);
+        $depense = Depense::factory()->create([
+            'organization_id' => $this->org->id,
+            'user_id' => $this->user->id,
+            'depense_type_id' => $type->id,
+            'montant' => 4_000_000,
+        ]);
+        $avant = $depense->fresh()->getAttributes();
+
+        $this->travel(1)->hours();
+        $this->put("/backoffice/depenses/types/{$type->id}", [
+            'libelle' => 'CARBURANT INTERNE',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame($avant, $depense->fresh()->getAttributes());
+        $this->assertSame(['carburant_2', 1], [$type->fresh()->code, $type->fresh()->reference]);
+    }
+
+    public function test_update_garde_son_propre_libelle_meme_en_changeant_la_casse(): void
+    {
+        $type = DepenseType::factory()->interne()->create(['organization_id' => $this->org->id, 'libelle' => 'CARBURANT INTERNE']);
+
+        $this->put("/backoffice/depenses/types/{$type->id}", [
+            'libelle' => 'Carburant interne',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Carburant interne', $type->fresh()->libelle);
+    }
+
+    public function test_update_d_un_type_d_une_autre_organisation_ne_revele_pas_ses_libelles(): void
+    {
+        $autre = DepenseType::factory()->interne()->create(['libelle' => 'Secret']);
+        DepenseType::factory()->interne()->create(['organization_id' => $autre->organization_id, 'libelle' => 'Libellé confidentiel']);
+
+        $this->put("/backoffice/depenses/types/{$autre->id}", [
+            'libelle' => 'Libellé confidentiel',
+            'categorie' => CategorieDepense::INTERNE->value,
+        ])->assertForbidden();
     }
 
     public function test_update_cannot_touch_other_org_type(): void

@@ -18,6 +18,7 @@ use App\Services\Client\Data\ActiviteEarningsRow;
 use App\Services\Client\Data\SummaryEvolution;
 use App\Services\Client\Data\VehiculeEarningsRow;
 use App\Services\Client\Data\VehiculeRattache;
+use App\Support\Periodes\Periode;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -707,77 +708,50 @@ class ClientEarningsService
     }
 
     /**
-     * Filtres de période partagés entre le dashboard Inertia (`client/Dashboard`)
-     * et l'API mobile (`GET /v1/mobile/dashboard`) — un seul et même calcul de
-     * dates, pour que les deux surfaces ne puissent jamais afficher des plages
-     * différentes pour un même raccourci de période. Extrait tel quel de
-     * `ClientDashboardController::resolveDashboardFilters()`.
-     */
-    /**
-     * Règles extraites en méthode statique réutilisable (comme
-     * VehicleProposalService::validationRules()) — consommées à la fois par le
-     * `$request->validate()` ci-dessous et par `DashboardMineRequest::rules()`
-     * (API), qui rend ces filtres visibles dans la doc OpenAPI générée sans
-     * dupliquer la liste de règles.
+     * Filtres partagés entre le dashboard Inertia (`client/Dashboard`) et l'API mobile
+     * (`GET /v1/mobile/dashboard`), consommés par le `$request->validate()` de resolveFilters() et
+     * par `DashboardMineRequest::rules()` (doc OpenAPI). Période (ADR 0057) : `periode` ou
+     * `date_debut`/`date_fin` (une date de fin seule reste acceptée, contrat publié), plus l'ancien
+     * `period` (Periode::PERIOD_HISTORIQUE), encore envoyé par le front Nuxt, exclusif de `periode`.
      *
      * @return array<string, array<int, mixed>>
      */
     public static function filterValidationRules(): array
     {
         return [
-            'period' => ['nullable', Rule::in(['7j', '30j', 'ce_mois', 'mois_passe', 'custom'])],
-            'date_debut' => ['nullable', 'date'],
-            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+            'period' => ['nullable', Rule::in(Periode::PERIOD_HISTORIQUE), 'prohibits:periode'],
+            ...Periode::regles(Periode::STANDARD, contratPublie: true),
             'vehicule_id' => ['nullable', 'string'],
             'statut' => ['nullable', Rule::in(array_map(fn (StatutCommission $s) => $s->value, StatutCommission::cases()))],
         ];
     }
 
+    /**
+     * Un seul calcul pour les deux surfaces : la période standard (`periode` ou dates) si elle est
+     * envoyée, sinon l'ancien `period`, résolu à l'identique par Periode::depuisPeriodHistorique.
+     * Sans aucun filtre de période : `period=ce_mois` (du 1er à aujourd'hui), défaut publié de l'API.
+     * Les bornes sont toujours calculées par Periode.
+     *
+     * @return array{period: ?string, periode: string, date_debut: ?string, date_fin: ?string, vehicule_id: ?string, statut: ?string}
+     */
     public function resolveFilters(Request $request): array
     {
-        $validated = $request->validate(self::filterValidationRules());
+        $validated = $request->validate(self::filterValidationRules(), Periode::messages());
+        $standard = ($validated['periode'] ?? $validated['date_debut'] ?? $validated['date_fin'] ?? null) !== null;
+        $period = $validated['period'] ?? ($standard ? null : 'ce_mois');
 
-        $period = $validated['period'] ?? 'ce_mois';
-        $dateDebut = $validated['date_debut'] ?? null;
-        $dateFin = $validated['date_fin'] ?? null;
-
-        if ($period !== 'custom') {
-            [$dateDebut, $dateFin] = $this->periodToDates($period);
-        }
+        $periode = $period !== null
+            ? Periode::depuisPeriodHistorique($period, $validated['date_debut'] ?? null, $validated['date_fin'] ?? null)
+            : Periode::depuisRequete($request, defaut: 'ce_mois', cles: Periode::STANDARD, contratPublie: true);
+        [$dateDebut, $dateFin] = $periode->datesIncluses();
 
         return [
             'period' => $period,
+            'periode' => $periode->cle,
             'date_debut' => $dateDebut,
             'date_fin' => $dateFin,
             'vehicule_id' => $validated['vehicule_id'] ?? null,
             'statut' => $validated['statut'] ?? null,
         ];
-    }
-
-    /**
-     * @return array{0:string,1:string}
-     */
-    private function periodToDates(string $period): array
-    {
-        $today = Carbon::today();
-
-        return match ($period) {
-            '7j' => [
-                $today->copy()->subDays(6)->toDateString(),
-                $today->toDateString(),
-            ],
-            'ce_mois' => [
-                $today->copy()->startOfMonth()->toDateString(),
-                $today->toDateString(),
-            ],
-            'mois_passe' => [
-                $today->copy()->subMonthNoOverflow()->startOfMonth()->toDateString(),
-                $today->copy()->subMonthNoOverflow()->endOfMonth()->toDateString(),
-            ],
-            default => [
-                $today->copy()->subDays(29)->toDateString(),
-                $today->toDateString(),
-            ],
-        };
     }
 }

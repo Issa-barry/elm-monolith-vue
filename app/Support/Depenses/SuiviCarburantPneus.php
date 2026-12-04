@@ -16,7 +16,7 @@ namespace App\Support\Depenses;
  * Codes retenus : ceux de la production au 02/12/2026 et ceux du jeu de types par défaut d'une
  * nouvelle organisation (DepenseTypesSeeder : `carburant_vehicule`, `achat_pneu`,
  * `carburant_groupe`). Exclus de la V1 tant que leur sens n'est pas confirmé : `carburant_2`
- * (Carburant, Interne), `vulganisateur`, `geante`, `touplex`.
+ * (CARBURANT INTERNE, Interne), `vulganisateur`, `geante`, `touplex`.
  */
 final class SuiviCarburantPneus
 {

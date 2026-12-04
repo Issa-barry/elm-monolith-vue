@@ -10,7 +10,9 @@ import { parametresPeriode } from '@/lib/periodes';
 import { type BreadcrumbItem } from '@/types';
 import type {
     CleSectionCarburantPneus,
+    FrequenceRavitaillement,
     HistoriqueCarburantPneus,
+    IntervallesRavitaillement,
     SectionCarburantPneus,
 } from '@/types/dashboard-carburant-pneus';
 import type { PeriodeFiltre } from '@/types/periode';
@@ -37,6 +39,9 @@ const props = defineProps<{
     historique_carburant: HistoriqueCarburantPneus;
     historique_groupe: HistoriqueCarburantPneus;
     historique_pneus: HistoriqueCarburantPneus;
+    /** Fréquence de ravitaillement du véhicule choisi ; null sans véhicule. */
+    frequence: FrequenceRavitaillement | null;
+    frequence_intervalles: IntervallesRavitaillement | null;
 }>();
 
 const URL = '/backoffice/tableau-de-bord/carburant-pneus';
@@ -211,6 +216,10 @@ const breadcrumbs: BreadcrumbItem[] = [
                 :section="section"
                 :historique="historique"
                 :url="URL"
+                :frequence="section.cle === 'carburant' ? frequence : null"
+                :frequence-intervalles="
+                    section.cle === 'carburant' ? frequence_intervalles : null
+                "
             />
         </div>
     </AppLayout>
