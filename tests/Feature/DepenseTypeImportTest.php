@@ -173,9 +173,9 @@ class DepenseTypeImportTest extends TestCase
     }
 
     /**
-     * Doublon refusé sans écrasement : un libellé qui correspond à un type déjà
-     * présent (actif ou archivé) dans l'organisation est bloqué en erreur —
-     * jamais transformé en mise à jour silencieuse (cf. brief).
+     * Doublon refusé sans écrasement : un libellé déjà porté par un type de
+     * l'organisation (actif ou désactivé) est bloqué en erreur — jamais
+     * transformé en mise à jour silencieuse (cf. brief).
      */
     public function test_analyser_flags_duplicate_of_existing_type(): void
     {
@@ -193,7 +193,37 @@ class DepenseTypeImportTest extends TestCase
         $this->assertStringContainsString('existe déjà', $json['lignes'][0]['erreurs'][0]);
     }
 
-    public function test_analyser_flags_duplicate_of_soft_deleted_type(): void
+    public function test_analyser_flags_duplicate_with_other_case_accents_and_spaces(): void
+    {
+        DepenseType::factory()->create([
+            'organization_id' => $this->org->id,
+            'libelle' => 'Électricité bureau',
+        ]);
+
+        $json = $this->analyser([
+            $this->ligne(['libelle' => 'ELECTRICITE   bureau']),
+        ]);
+
+        $this->assertSame(1, $json['nb_erreurs']);
+        $this->assertStringContainsString('« Électricité bureau » existe déjà (réf. 1', $json['lignes'][0]['erreurs'][0]);
+    }
+
+    public function test_analyser_flags_duplicate_within_file_ignoring_case(): void
+    {
+        $json = $this->analyser([
+            $this->ligne(['libelle' => 'Frais de mission']),
+            $this->ligne(['libelle' => 'FRAIS DE MISSION']),
+        ]);
+
+        $this->assertSame(1, $json['nb_erreurs']);
+        $this->assertStringContainsString('doublon de la ligne 2', $json['lignes'][1]['erreurs'][0]);
+    }
+
+    /**
+     * ADR 0076 : un type supprimé libère son libellé (il gardait auparavant le libellé bloqué).
+     * Son code n'est jamais réutilisé : le nouveau type reçoit un code suffixé.
+     */
+    public function test_confirmer_accepts_libelle_of_soft_deleted_type_with_new_code(): void
     {
         $type = DepenseType::factory()->create([
             'organization_id' => $this->org->id,
@@ -202,11 +232,33 @@ class DepenseTypeImportTest extends TestCase
         ]);
         $type->delete();
 
-        $json = $this->analyser([
+        $json = $this->confirmer([
             $this->ligne(['libelle' => 'Restauration']),
         ]);
 
-        $this->assertSame(1, $json['nb_erreurs']);
+        $this->assertTrue($json['execute']);
+        $this->assertDatabaseHas('depense_types', [
+            'organization_id' => $this->org->id,
+            'libelle' => 'Restauration',
+            'code' => 'restauration_2',
+            'reference' => 2,
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_confirmer_numbers_imported_types_after_existing_ones(): void
+    {
+        DepenseType::factory()->create(['organization_id' => $this->org->id]);
+
+        $this->confirmer([
+            $this->ligne(['libelle' => 'Frais de mission']),
+            $this->ligne(['libelle' => 'Frais de réception']),
+        ]);
+
+        $this->assertSame(
+            ['Frais de mission' => 2, 'Frais de réception' => 3],
+            DepenseType::where('organization_id', $this->org->id)->where('reference', '>', 1)->orderBy('reference')->pluck('reference', 'libelle')->all(),
+        );
     }
 
     public function test_analyser_does_not_flag_same_libelle_in_other_org(): void

@@ -64,7 +64,7 @@ class CommissionsLivreursSyntheseTest extends TestCase
         $distribution = $proc(CommissionProcessus::CODE_DISTRIBUTION_CLIENT);
         $livreurs = collect(range(1, 6))->map(fn ($i) => Livreur::create(['organization_id' => $org, 'is_active' => true, 'nom_complet' => "Prenom$i NOM$i",
             'personne_id' => Personne::create(['organization_id' => $org, 'nom' => "NOM$i", 'prenom' => "Prenom$i", 'telephone' => "6220{$p}000{$i}"])->id]));
-        $type = DepenseType::create(['organization_id' => $org, 'code' => 'AV'.$p, 'libelle' => 'Avance', 'categorie' => 'interne', 'commentaire_obligatoire' => false, 'justificatif_obligatoire' => false, 'is_active' => true]);
+        $type = DepenseType::create(['organization_id' => $org, 'code' => 'AV'.$p, 'libelle' => 'Avance '.$p, 'categorie' => 'interne', 'commentaire_obligatoire' => false, 'justificatif_obligatoire' => false, 'is_active' => true]);
         $dates = [now(), now()->subDays(20), now()->subDays(45), now()->subMonths(4)];
         $statuts = ['creee', 'impaye', 'partiel', 'paye', 'annulee'];
 

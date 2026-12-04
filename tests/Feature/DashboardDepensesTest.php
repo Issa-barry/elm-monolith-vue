@@ -257,11 +257,15 @@ class DashboardDepensesTest extends TestCase
         $this->assertEquals($props['indicateurs']['payees']['montant'], array_sum(array_column($types, 'montant')));
     }
 
-    public function test_la_repartition_ne_fusionne_pas_deux_types_de_meme_libelle(): void
+    /**
+     * Deux types au même libellé ne peuvent plus exister (ADR 0076) ; la répartition reste groupée
+     * par type, jamais par libellé (cas de production : « CARBURANT » et « CARBURANT INTERNE »).
+     */
+    public function test_la_repartition_est_groupee_par_type_et_non_par_libelle(): void
     {
         $carburant = DepenseType::factory()->create([
             'organization_id' => $this->org->id,
-            'libelle' => 'CARBURANT',
+            'libelle' => 'CARBURANT INTERNE',
             'categorie' => CategorieDepense::INTERNE->value,
         ]);
         $this->depense(30_000, StatutDepense::VALIDE, '2026-11-05', libelleType: 'CARBURANT');
@@ -277,7 +281,7 @@ class DashboardDepensesTest extends TestCase
 
         $types = $this->page($this->admin())['repartition_types'];
 
-        $this->assertSame(['CARBURANT', 'CARBURANT'], array_column($types, 'label'));
+        $this->assertSame(['CARBURANT', 'CARBURANT INTERNE'], array_column($types, 'label'));
         $this->assertSame([30_000.0, 10_000.0], array_column($types, 'montant'));
         $this->assertSame((string) $carburant->id, $types[1]['id']);
     }

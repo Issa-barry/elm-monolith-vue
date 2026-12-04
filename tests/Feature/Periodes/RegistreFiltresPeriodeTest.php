@@ -63,7 +63,9 @@ class RegistreFiltresPeriodeTest extends TestCase
         'dashboard.ecarts' => 'Tableau de bord des écarts de stock (Stat-Écarts)',
         'dashboard.rh' => 'Tableau de bord RH (Stat-RH)',
         'dashboard.vehicules' => 'Tableau de bord du parc (Stat-Véhicules)',
+        'dashboard.carburant-pneus' => 'Tableau de bord carburant et pneus (Stat-Carburant & Pneus)',
         'absences.index' => 'Absences des salariés',
+        'packings.index' => 'Packings',
     ];
 
     /**
@@ -79,6 +81,9 @@ class RegistreFiltresPeriodeTest extends TestCase
         'vehicules.show' => 'tests/Feature/VehiculeSituationVentesTest.php',
         'users.show' => 'tests/Feature/Users/FicheAgentTest.php',
         'comptabilite.historique.entite' => 'tests/Feature/Periodes/RegistreFiltresPeriodeTest.php (JSON)',
+        // Espace client : dates libres seulement, date de fin seule acceptée (contrat publié).
+        'client.earnings' => 'tests/Feature/ClientDashboardTest.php',
+        'client.vehicules.solde' => 'tests/Feature/ClientDashboardTest.php',
     ];
 
     private User $admin;
@@ -92,6 +97,7 @@ class RegistreFiltresPeriodeTest extends TestCase
         $org = Organization::factory()->create();
         // Modules désactivés par défaut mais dont les écrans sont au registre.
         Feature::for($org)->activate(ModuleFeature::ACHATS);
+        Feature::for($org)->activate(ModuleFeature::PACKINGS);
         // Idem pour les tableaux de bord désactivés par défaut (ADR 0071).
         foreach (TableauDeBordFeature::ALL as $tableau) {
             Feature::for($org)->activate($tableau);
@@ -167,7 +173,7 @@ class RegistreFiltresPeriodeTest extends TestCase
      */
     public function test_les_tableaux_de_bord_proposent_les_memes_periodes_et_les_dates_libres(): void
     {
-        foreach (['dashboard', 'dashboard.commissions', 'dashboard.depenses', 'dashboard.stock', 'dashboard.ecarts', 'dashboard.rh', 'dashboard.vehicules'] as $route) {
+        foreach (['dashboard', 'dashboard.commissions', 'dashboard.depenses', 'dashboard.stock', 'dashboard.ecarts', 'dashboard.rh', 'dashboard.vehicules', 'dashboard.carburant-pneus'] as $route) {
             foreach (['hier', 't1', 's2', 'annee_precedente', 'mois_dernier', 'tout'] as $cle) {
                 $this->actingAs($this->admin)->get(route($route, ['periode' => $cle]))->assertOk()->assertSessionHasNoErrors();
             }

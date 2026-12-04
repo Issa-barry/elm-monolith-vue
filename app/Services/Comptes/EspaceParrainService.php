@@ -10,6 +10,7 @@ use App\Models\Parrain;
 use App\Models\TransfertLogistique;
 use App\Services\CommissionVenteCalculatorService;
 use App\Support\Commission\CommissionKpiBuckets;
+use App\Support\Periodes\Periode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
@@ -35,16 +36,15 @@ class EspaceParrainService
     }
 
     /**
-     * @param  array{vehicule_id: ?string, statut: ?string, date_debut: ?string, date_fin: ?string}  $filtres
+     * @param  array{vehicule_id: ?string, statut: ?string}  $filtres
+     * @param  Periode  $periode  sur la date de gain de l'enveloppe (ADR 0057)
      */
-    public function partsFiltrees(Parrain $parrain, array $filtres): Builder
+    public function partsFiltrees(Parrain $parrain, array $filtres, Periode $periode): Builder
     {
         return $this->parts($parrain)
             ->when($filtres['statut'], fn (Builder $q, string $statut) => $q->where('statut', $statut))
-            ->when($filtres['date_debut'], fn (Builder $q, string $date) => $q
-                ->whereHas('enveloppe', fn (Builder $e) => $e->whereDate('earned_at', '>=', $date)))
-            ->when($filtres['date_fin'], fn (Builder $q, string $date) => $q
-                ->whereHas('enveloppe', fn (Builder $e) => $e->whereDate('earned_at', '<=', $date)))
+            ->when($periode->estLimitee(), fn (Builder $q) => $q
+                ->whereHas('enveloppe', fn (Builder $e) => $periode->appliquer($e, 'earned_at')))
             ->when($filtres['vehicule_id'], fn (Builder $q, string $vehiculeId) => $q
                 ->whereHas('enveloppe', fn (Builder $e) => $e
                     ->whereHasMorph('source', self::SOURCES, fn (Builder $s) => $s->where('vehicule_id', $vehiculeId))));

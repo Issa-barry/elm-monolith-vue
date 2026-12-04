@@ -15,9 +15,10 @@ use Illuminate\Validation\Rule;
  * paiement d'une vente par essais successifs. `lien` restreint aux opérations vues
  * à ce titre (client, livreur, propriétaire), côté serveur pour garder des totaux justes.
  *
- * `periode` (périodes rapides, résolues ici par Periode, jamais par le
- * navigateur) exclut `date_debut`/`date_fin` : 422 plutôt qu'un choix silencieux
- * entre deux périodes contradictoires. La période en cours s'arrête à maintenant.
+ * `periode` (périodes rapides, résolues par Periode, jamais par le navigateur)
+ * exclut `date_debut`/`date_fin` (Y-m-d ; une date de fin seule reste acceptée,
+ * contrat publié avant le standard) : 422 plutôt qu'un choix silencieux entre deux
+ * périodes contradictoires (ADR 0057).
  *
  * La période comptable (annee/mois/quinzaine) exclut de même `periode` et
  * `date_debut`/`date_fin`.
@@ -40,19 +41,41 @@ class ActiviteMineRequest extends FormRequest
             'type' => ['nullable', Rule::in(['vente', 'logistique'])],
             'lien' => ['nullable', Rule::in([OperationsCompte::LIEN_CLIENT, OperationsCompte::LIEN_LIVREUR, OperationsCompte::LIEN_PROPRIETAIRE])],
             'vehicule_id' => ['nullable', 'string'],
-            'periode' => ['nullable', Rule::in(self::PERIODES), 'prohibits:date_debut,date_fin'],
+            ...Periode::regles(self::cles(), contratPublie: true),
             ...PeriodeComptableFiltre::regles(['periode', 'date_debut', 'date_fin']),
-            'date_debut' => ['nullable', 'date'],
-            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return Periode::messages();
+    }
+
+    /**
+     * Période comptable, période rapide ou dates libres, résolue par le moteur commun. Une période
+     * rapide s'arrête à maintenant : aucune opération datée après l'instant de la requête.
+     */
+    public function periode(): Periode
+    {
+        $periodeComptable = PeriodeComptableFiltre::depuisRequete($this);
+
+        if ($periodeComptable !== null) {
+            return $periodeComptable->enPeriode();
+        }
+
+        $periode = Periode::depuisRequete($this, cles: self::cles(), contratPublie: true);
+
+        return $this->input('periode') !== null ? $periode->arreteeA(CarbonImmutable::now()) : $periode;
+    }
+
     public function filters(): array
     {
-        [$debut, $fin] = $this->bornes();
         $periodeComptable = PeriodeComptableFiltre::depuisRequete($this);
+        $periode = $this->periode();
+        [, $fin] = $periode->datesIncluses();
 
         return [
             'type' => $this->input('type'),
@@ -62,40 +85,15 @@ class ActiviteMineRequest extends FormRequest
             'annee' => $periodeComptable?->annee,
             'mois' => $periodeComptable?->mois,
             'quinzaine' => $periodeComptable?->quinzaine,
-            'date_debut' => $debut?->toDateString(),
-            'date_fin' => $fin?->toDateString(),
+            'date_debut' => $periode->debut?->toDateString(),
+            'date_fin' => $fin,
         ];
     }
 
-    /**
-     * Bornes incluses, à la seconde, dans le fuseau de l'application.
-     *
-     * @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable}
-     */
-    public function bornes(): array
+    /** @return list<string> */
+    private static function cles(): array
     {
-        $periodeComptable = PeriodeComptableFiltre::depuisRequete($this);
-
-        if ($periodeComptable !== null) {
-            return [$periodeComptable->debut, $periodeComptable->fin];
-        }
-
-        $cle = $this->input('periode');
-
-        if ($cle !== null) {
-            $maintenant = CarbonImmutable::now();
-            $periode = Periode::rapide($cle, $maintenant);
-
-            return [$periode->debut, $periode->fin->min($maintenant)];
-        }
-
-        $debut = $this->input('date_debut');
-        $fin = $this->input('date_fin');
-
-        return [
-            $debut !== null ? CarbonImmutable::parse($debut)->startOfDay() : null,
-            $fin !== null ? CarbonImmutable::parse($fin)->endOfDay() : null,
-        ];
+        return [...self::PERIODES, Periode::PERSONNALISEE];
     }
 
     public function perPage(): int

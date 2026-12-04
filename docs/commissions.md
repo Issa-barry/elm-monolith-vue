@@ -587,6 +587,24 @@ vue « Impayé » même avec d'autres commissions validées non payées.
   ne contient aucun chiffre (même garde que l'export).
 - Test : `tests/Feature/Comptabilite/CommissionVenteFiltreStatutMontantsTest.php`.
 
+### Commissions des livreurs — le filtre Agence ne filtre pas les dépenses (04/12/2026)
+
+**Constat** (agence Cba, P2 novembre 2026) : filtrés sur une agence, les exports Excel et PDF et la
+fiche détail ne déduisaient que les dépenses **saisies par cette agence** (`depenses.site_id`).
+Les dépenses d'un livreur de Cba saisies à Matoto disparaissaient : colonne Dépenses vide, net et
+reste à payer surévalués (export : 130 000 GNF de dépenses contre 3 460 000 GNF à l'écran).
+
+**Règle** : une agence peut saisir la dépense d'un livreur rattaché à une autre ; la dépense compte
+pour l'agence de rattachement du livreur. Le filtre Agence choisit les **livreurs** (agence de
+paiement, site du véhicule — ADR 0020), jamais leurs dépenses : toutes les dépenses validées du
+livreur sur les périodes retenues sont déduites, quelle que soit l'agence de saisie. Écran, exports
+Excel/PDF, fiche détail (montant et liste « Dépenses ») et fiche de paie
+(`PeriodeCalculatorService::calculerLivreurs()`) appliquent la même règle. Les fonctions de calcul
+(`CommissionVenteCalculatorService::fraisDepenses*`, `PerimetreParDefautLivreurs::fraisDepenses()`)
+n'acceptent plus de filtre d'agence.
+
+Test : `CommissionExportVenteTest::export_vente_filtre_agence_deduit_les_depenses_saisies_par_une_autre_agence`.
+
 **Calcul de l'écran (22/11/2026, performance)** : l'écran ne charge plus chaque commission avec sa
 vente ou son transfert et son véhicule. Les montants et compartiments de chaque livreur sont
 calculés par la base (`CommissionKpiBuckets::sommesParBeneficiaire()`), ses véhicules, agences,

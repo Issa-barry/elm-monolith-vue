@@ -22,6 +22,7 @@ use App\Services\VehiculeCapaciteService;
 use App\Support\Depenses\DepensePerimetre;
 use App\Support\Periodes\Periode;
 use App\Support\Periodes\TranchesPeriode;
+use App\Support\Vehicules\RotationsVehicule;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -78,15 +79,6 @@ class TableauDeBordVehiculesService
         self::DISTRIBUTION => ['libelle' => 'Distribution client', 'usage' => 'Logistique'],
         self::GROSSISTE => ['libelle' => 'Livraison grossiste', 'usage' => 'Grossiste'],
         self::TRANSFERT => ['libelle' => 'Transfert', 'usage' => 'Logistique'],
-    ];
-
-    /** Une vente à ces statuts est partie chargée (rotation). */
-    private const VENTES_PARTIES = [
-        StatutCommandeVente::LIVRAISON_EN_COURS,
-        StatutCommandeVente::LIVREE,
-        StatutCommandeVente::FACTURATION,
-        StatutCommandeVente::CLOTUREE,
-        StatutCommandeVente::RETOURNEE,
     ];
 
     /** Vente en cours : chargement commencé, ou en livraison jusqu'au premier encaissement. */
@@ -327,7 +319,7 @@ class TableauDeBordVehiculesService
         return $this->ventesParties($orgId, $periode, $sites)
             ->selectRaw('cv.vehicule_id')
             ->selectRaw("{$operation} as operation")
-            ->selectRaw('DATE(COALESCE(cv.chargement_valide_at, cv.validated_at)) as jour')
+            ->selectRaw('DATE('.RotationsVehicule::departVente().') as jour')
             ->selectRaw('COUNT(*) as rotations')
             ->selectRaw("SUM(CASE WHEN {$retour} THEN 1 ELSE 0 END) as avec_retour")
             ->groupBy('cv.vehicule_id', 'operation', 'jour')
@@ -353,13 +345,8 @@ class TableauDeBordVehiculesService
     {
         $query = self::ecarterIndex(DB::table('commandes_ventes as cv'), self::INDEX_ECARTES_VENTES)
             ->leftJoin('clients as c', fn ($j) => $j->on('c.id', '=', 'cv.client_id')->whereNull('c.deleted_at'))
-            ->where('cv.organization_id', $orgId)
-            ->whereNull('cv.deleted_at')
-            ->whereNotNull('cv.vehicule_id')
-            ->whereIn('cv.statut', array_map(fn ($s) => $s->value, self::VENTES_PARTIES))
-            ->where(fn ($q) => $q
-                ->where(fn ($a) => $periode->appliquer($a->whereNotNull('cv.chargement_valide_at'), 'cv.chargement_valide_at'))
-                ->orWhere(fn ($b) => $periode->appliquer($b->whereNull('cv.chargement_valide_at')->whereNotNull('cv.validated_at'), 'cv.validated_at')));
+            ->where('cv.organization_id', $orgId);
+        RotationsVehicule::ventesPartiesDans($query, $periode);
 
         return self::limiterAgences($query, 'cv.site_id', $sites);
     }
@@ -416,12 +403,8 @@ class TableauDeBordVehiculesService
     private function transfertsPartis(string $orgId, Periode $periode, ?array $sites): Builder
     {
         $query = self::ecarterIndex(DB::table('transferts_logistiques as t'), self::INDEX_ECARTES_TRANSFERTS)
-            ->where('t.organization_id', $orgId)
-            ->whereNull('t.deleted_at')
-            ->whereNotNull('t.vehicule_id')
-            ->whereNotNull('t.date_depart_reelle')
-            ->where('t.statut', '!=', StatutTransfert::ANNULE->value);
-        $periode->appliquer($query, 't.date_depart_reelle', true);
+            ->where('t.organization_id', $orgId);
+        RotationsVehicule::transfertsPartisDans($query, $periode);
 
         return self::limiterAgences($query, 't.site_source_id', $sites);
     }

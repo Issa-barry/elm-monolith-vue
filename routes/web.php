@@ -152,6 +152,7 @@ use App\Http\Controllers\Depenses\UpdateDepenseController;
 use App\Http\Controllers\Depenses\ValiderDepenseController;
 use App\Http\Controllers\Depenses\VehiculeDetailDepenseController;
 use App\Http\Controllers\Divers\IndexCommunicationController;
+use App\Http\Controllers\Divers\IndexDashboardCarburantPneusController;
 use App\Http\Controllers\Divers\IndexDashboardCommissionsController;
 use App\Http\Controllers\Divers\IndexDashboardController;
 use App\Http\Controllers\Divers\IndexDashboardDepensesController;
@@ -536,6 +537,11 @@ Route::prefix('backoffice')->group(function () {
         Route::get('tableau-de-bord/vehicules', IndexDashboardVehiculesController::class)
             ->middleware(['module:'.ModuleFeature::VEHICULES, 'tableau-de-bord:'.TableauDeBordFeature::VEHICULES])
             ->name('dashboard.vehicules');
+
+        // Tableau de bord Carburant & Pneus — même droit de lecture et même périmètre que la liste des dépenses.
+        Route::get('tableau-de-bord/carburant-pneus', IndexDashboardCarburantPneusController::class)
+            ->middleware(['module:'.ModuleFeature::DEPENSES, 'tableau-de-bord:'.TableauDeBordFeature::CARBURANT_PNEUS])
+            ->name('dashboard.carburant-pneus');
 
         // Rapports (docs/rapports.md) — permission et périmètre vérifiés par RapportPerimetreResolver.
         Route::get('ma-situation', IndexMaSituationController::class)->name('ma-situation');

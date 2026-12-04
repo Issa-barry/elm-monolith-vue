@@ -102,6 +102,7 @@ Chaque document technique indique en tête son **statut** :
 - [Filtres de la liste des dépenses](depenses-filtres.md)
 - [Dépense de carburant : commande de référence](depenses-carburant-commande.md)
 - [Tableau de bord des dépenses](tableau-de-bord-depenses.md)
+- [Tableau de bord carburant et pneus (Stat-Carburant & Pneus)](tableau-de-bord-carburant-pneus.md)
 
 **Trésorerie et comptabilité**
 

@@ -96,7 +96,7 @@ class CommissionsProprietairesSitesTest extends TestCase
                 $source->delete();
             }
         }
-        $type = DepenseType::create(['organization_id' => $org, 'code' => 'AV'.$p, 'libelle' => 'Avance', 'categorie' => 'interne', 'commentaire_obligatoire' => false, 'justificatif_obligatoire' => false, 'is_active' => true]);
+        $type = DepenseType::create(['organization_id' => $org, 'code' => 'AV'.$p, 'libelle' => 'Avance '.$p, 'categorie' => 'interne', 'commentaire_obligatoire' => false, 'justificatif_obligatoire' => false, 'is_active' => true]);
         foreach ([['vehicule', $vehicules[0]->id, 7000], ['vehicule', $vehicules[2]->id, 3000], ['proprietaire', $p1->id, 2500], ['site', $a->id, 4200], ['site', $b->id, 1300]] as $i => [$bt, $bid, $m]) {
             Depense::create(['organization_id' => $org, 'site_id' => $a->id, 'user_id' => $this->user->id, 'depense_type_id' => $type->id, 'beneficiaire_type' => $bt,
                 'beneficiaire_id' => $bid, 'montant' => $m, 'date_depense' => $dates[$i % 4], 'statut' => StatutDepense::VALIDE->value]);
