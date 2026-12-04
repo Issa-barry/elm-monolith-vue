@@ -7866,7 +7866,10 @@
                         ]
                     },
                     "motif_ecart_chargement": {
-                        "type": "string"
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     },
                     "quantite_recue": {
                         "type": [
