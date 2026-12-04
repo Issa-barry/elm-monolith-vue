@@ -37,8 +37,8 @@ de `SuiviCarburantPneus`.
 - **Pneumatique** n'est jamais assimilé à un achat de pneu : à environ 64 000 GNF en moyenne contre
   415 000 GNF pour PNEUS, il recouvre probablement des réparations. Il a sa carte, sa colonne et sa
   série, jamais additionnées aux achats de pneus dans un même indicateur.
-- **Exclus de la V1**, à intégrer après clarification métier : `carburant_2` (second type
-  « CARBURANT », Interne, environ 4,4 M GNF par dépense : risque de double compte s'il s'agit de
+- **Exclus de la V1**, à intégrer après clarification métier : `carburant_2` (« CARBURANT
+  INTERNE » depuis le 03/12/2026, ADR 0076, Interne, environ 4,4 M GNF par dépense : risque de double compte s'il s'agit de
   carburant mis ensuite dans les véhicules), `vulganisateur`, `geante`, `touplex`.
 - Aucun type n'est fusionné ni modifié. Un type désactivé ou supprimé garde ses dépenses dans le
   tableau de bord.

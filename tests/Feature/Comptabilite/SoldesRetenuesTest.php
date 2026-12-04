@@ -60,7 +60,9 @@ class SoldesRetenuesTest extends TestCase
     private function avance(Employe $e, float $montant = 2_000_000, TypeVariablePaie $type = TypeVariablePaie::AVANCE, ?Organization $org = null): Depense
     {
         $org ??= $this->org;
-        $type = DepenseType::factory()->employe()->create(['organization_id' => $org->id, 'libelle' => $type->label(), 'type_paie' => $type->value]);
+        // Un seul type par libellé dans l'organisation (ADR 0076) : réutilisé d'une avance à l'autre.
+        $type = DepenseType::query()->where('organization_id', $org->id)->where('type_paie', $type->value)->first()
+            ?? DepenseType::factory()->employe()->create(['organization_id' => $org->id, 'libelle' => $type->label(), 'type_paie' => $type->value]);
         $depense = Depense::factory()->create([
             'organization_id' => $org->id, 'user_id' => $this->user->id, 'depense_type_id' => $type->id,
             'beneficiaire_type' => 'employe', 'beneficiaire_id' => $e->id, 'montant' => $montant,

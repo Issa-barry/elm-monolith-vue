@@ -43,6 +43,7 @@ interface Option {
 }
 interface DepenseType {
     id: string;
+    reference: number | null;
     libelle: string;
     description: string | null;
     categorie: string;
@@ -394,6 +395,22 @@ const categorieColors: Record<string, string> = {
                         tbody: { class: 'divide-y' },
                     }"
                 >
+                    <!-- Référence (attribuée par le serveur, 1 à n par organisation) -->
+                    <Column
+                        field="reference"
+                        header="Réf."
+                        sortable
+                        style="width: 80px"
+                    >
+                        <template #body="{ data }">
+                            <span
+                                class="text-muted-foreground tabular-nums"
+                                :class="{ 'opacity-50': !data.is_active }"
+                                >{{ data.reference ?? '—' }}</span
+                            >
+                        </template>
+                    </Column>
+
                     <!-- Libellé -->
                     <Column
                         field="libelle"

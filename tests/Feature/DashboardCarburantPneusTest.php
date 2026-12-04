@@ -172,8 +172,9 @@ class DashboardCarburantPneusTest extends TestCase
     {
         $v = $this->vehicule('MACKA');
         $this->depense('carburant', 240_000, vehicule: $v);
-        // Carburant Interne (`carburant_2`) : sens à confirmer, exclu de la V1 malgré son libellé.
-        $this->type('carburant_2', 'CARBURANT', CategorieDepense::INTERNE);
+        // `carburant_2`, renommé « CARBURANT INTERNE » en production le 03/12/2026 (ADR 0076) : sens à
+        // confirmer, exclu de la V1 malgré son libellé.
+        $this->type('carburant_2', 'CARBURANT INTERNE', CategorieDepense::INTERNE);
         $this->depense('carburant_2', 4_000_000);
         foreach (['vulganisateur', 'geante', 'touplex', 'mecanique'] as $code) {
             $this->depense($code, 1_000_000, vehicule: $v);
