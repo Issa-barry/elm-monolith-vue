@@ -363,6 +363,97 @@ class CommissionExportVenteTest extends TestCase
             ->assertHeader('Content-Type', 'application/pdf');
     }
 
+    /**
+     * Incident du 04/12/2026 (agence Cba) : filtré sur une agence, l'export ne déduisait que les
+     * dépenses saisies par cette agence. L'agence filtre les livreurs (agence de paiement), jamais
+     * leurs dépenses : comme l'écran et la fiche de paie, l'export déduit toutes les dépenses
+     * validées du livreur sur la période, quelle que soit l'agence qui les a saisies.
+     *
+     * @test
+     */
+    public function export_vente_filtre_agence_deduit_les_depenses_saisies_par_une_autre_agence(): void
+    {
+        ['vehicule' => $vehicule, 'equipe' => $equipe, 'livreur' => $livreur] = $this->makeVehiculeAvecEquipe();
+        $this->creerCommandeEtGenererCommission($vehicule, $equipe, $livreur);
+
+        $autreSite = Site::create([
+            'organization_id' => $this->org->id,
+            'nom' => 'Agence de saisie',
+            'type' => 'depot',
+            'localisation' => 'Conakry',
+        ]);
+        $depType = DepenseType::create([
+            'organization_id' => $this->org->id,
+            'code' => 'AVANCE',
+            'libelle' => 'Avance',
+        ]);
+        foreach ([[$this->defaultSite->id, 1000], [$autreSite->id, 3000]] as [$siteId, $montant]) {
+            Depense::create([
+                'organization_id' => $this->org->id,
+                'site_id' => $siteId,
+                'beneficiaire_type' => 'livreur',
+                'beneficiaire_id' => $livreur->id,
+                'depense_type_id' => $depType->id,
+                'montant' => $montant,
+                'date_depense' => now()->toDateString(),
+                'statut' => StatutDepense::VALIDE->value,
+                'user_id' => $this->user->id,
+            ]);
+        }
+
+        $filtre = ['site_ids' => [$this->defaultSite->id]];
+
+        $this->actingAs($this->user)
+            ->get(route('comptabilite.commissions.vente.index', $filtre))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('beneficiaires.0.beneficiaire_id', $livreur->id)
+                ->where('beneficiaires.0.total_frais', 4000)
+                ->where('beneficiaires.0.total_net_cumule', 6000)
+                ->etc());
+
+        $csv = $this->actingAs($this->user)
+            ->get(route('comptabilite.commissions.vente.excel', $filtre))
+            ->streamedContent();
+        $ligne = collect(explode("\n", $csv))->first(fn (string $l) => str_contains($l, $livreur->nom_complet));
+        $this->assertNotNull($ligne);
+        $colonnes = str_getcsv($ligne, ';');
+        $this->assertSame('4 000', $colonnes[7], 'Dépenses');
+        $this->assertSame('6 000', $colonnes[8], 'Net validé');
+
+        $document = Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $document->shouldReceive('setPaper')->andReturnSelf();
+        $document->shouldReceive('setCallbacks')->andReturnSelf();
+        $document->shouldReceive('download')->andReturn(response('pdf-test', 200, ['Content-Type' => 'application/pdf']));
+        Pdf::shouldReceive('loadView')
+            ->once()
+            ->with('pdf.commissions.index', Mockery::on(function (array $data) use ($livreur): bool {
+                $site = collect($data['sites'])->first();
+                $row = collect($site['rows'])->firstWhere('beneficiaire_id', $livreur->id);
+
+                $this->assertNotNull($row);
+                $this->assertSame(4000.0, $row['frais']);
+                $this->assertSame(6000.0, $row['net_valide']);
+                $this->assertSame(4000.0, $site['totaux']['total_frais']);
+
+                return true;
+            }))
+            ->andReturn($document);
+
+        $this->actingAs($this->user)
+            ->get(route('comptabilite.commissions.vente.pdf', $filtre))
+            ->assertOk();
+
+        $this->actingAs($this->user)
+            ->get('/backoffice/comptabilite/commissions/vente/livreurs/'.$livreur->id.'?'.http_build_query($filtre))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('commission_summary.frais', 4000)
+                ->where('commission_summary.net_a_payer', 6000)
+                ->has('expenses', 2)
+                ->etc());
+    }
+
     /** @test */
     public function export_pdf_vente_necessite_permission(): void
     {
