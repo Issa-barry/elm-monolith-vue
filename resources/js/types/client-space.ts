@@ -20,7 +20,10 @@ export interface VehiculeOption {
 }
 
 export interface DashboardFiltersPayload {
-    period: '7j' | '30j' | 'ce_mois' | 'mois_passe' | 'custom';
+    /** Ancien paramètre (liens existants, front Nuxt) ; la page envoie `periode`. */
+    period: '7j' | '30j' | 'ce_mois' | 'mois_passe' | 'custom' | null;
+    /** Clé de période résolue par le serveur (ADR 0057). */
+    periode: string;
     date_debut: string | null;
     date_fin: string | null;
     vehicule_id: string | null;

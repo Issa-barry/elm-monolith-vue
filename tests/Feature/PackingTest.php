@@ -7,6 +7,7 @@ use App\Enums\PackingStatut;
 use App\Features\ModuleFeature;
 use App\Models\Organization;
 use App\Models\Packing;
+use App\Models\Personne;
 use App\Models\Prestataire;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Pennant\Feature;
@@ -68,6 +69,48 @@ class PackingTest extends TestCase
         $this->actingAs($user)
             ->get(route('packings.index'))
             ->assertStatus(403);
+    }
+
+    public function test_index_filtre_par_statut_recherche_et_periode_cote_serveur(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $prestataire = $this->makePrestataire($this->org);
+        $prestataire->forceFill(['personne_id' => Personne::factory()->create(['organization_id' => $this->org->id, 'nom' => 'MACHINISTE', 'prenom' => 'Test'])->id])->save();
+        $autre = $this->makePrestataire($this->org);
+        $hier = $this->makePacking($this->org, $prestataire, ['date' => '2026-11-19']);
+        $octobre = $this->makePacking($this->org, $prestataire, ['date' => '2026-10-31', 'statut' => PackingStatut::PAYEE]);
+        $autreHier = $this->makePacking($this->org, $autre, ['date' => '2026-11-19']);
+
+        $references = fn (array $filtres) => collect($this->actingAs($this->user)
+            ->get(route('packings.index', $filtres))
+            ->assertOk()
+            ->assertSessionHasNoErrors()
+            ->viewData('page')['props']['packings'])->pluck('reference')->sort()->values()->all();
+        $tri = fn (Packing ...$packings) => collect($packings)->pluck('reference')->sort()->values()->all();
+
+        $this->assertSame($tri($hier, $autreHier), $references(['periode' => 'hier']));
+        $this->assertSame($tri($octobre), $references(['periode' => 'mois_precedent']));
+        $this->assertSame($tri($octobre), $references(['statut' => 'payee']));
+        $this->assertSame($tri($hier, $octobre), $references(['recherche' => 'machiniste']));
+        $this->assertSame($tri($autreHier), $references(['recherche' => $autreHier->reference]));
+        $this->assertSame($tri($hier), $references(['recherche' => 'MACHINISTE', 'date_debut' => '2026-11-01', 'date_fin' => '2026-11-20']));
+
+        $this->actingAs($this->user)
+            ->get(route('packings.index', ['statut' => 'payee', 'periode' => 'hier']))
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.statut', 'payee')
+                ->where('filters.periode', 'hier')
+                ->where('statut_options', PackingStatut::options()));
+    }
+
+    public function test_index_refuse_un_filtre_invalide(): void
+    {
+        $this->actingAs($this->user)
+            ->get(route('packings.index', ['statut' => 'inconnu']))
+            ->assertSessionHasErrors('statut');
+        $this->actingAs($this->user)
+            ->get(route('packings.index', ['date_debut' => '2026-11-04', 'date_fin' => '2026-11-01']))
+            ->assertSessionHasErrors(['date_fin' => 'La date de fin doit être postérieure ou égale à la date de début.']);
     }
 
     // ── create ────────────────────────────────────────────────────────────────

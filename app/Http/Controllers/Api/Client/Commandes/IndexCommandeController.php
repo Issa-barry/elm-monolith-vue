@@ -45,8 +45,7 @@ class IndexCommandeController extends Controller
             ->where('client_id', $identity->client->id)
             ->when($identity->organizationId, fn ($q) => $q->where('organization_id', $identity->organizationId))
             ->when($filters['statut'], fn ($q) => $q->where('statut', $filters['statut']))
-            ->when($filters['date_debut'], fn ($q) => $q->whereDate('validated_at', '>=', $filters['date_debut']))
-            ->when($filters['date_fin'], fn ($q) => $q->whereDate('validated_at', '<=', $filters['date_fin']))
+            ->tap(fn ($q) => $request->periode()->appliquer($q, 'validated_at'))
             ->orderByDesc('created_at')
             ->paginate($request->perPage())
             ->withQueryString();
