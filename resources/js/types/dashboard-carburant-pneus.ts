@@ -92,3 +92,49 @@ export interface HistoriqueCarburantPneus {
     par_page: number;
     total: number;
 }
+
+/** Ravitaillement journalier : pleins validés d'un jour, montants additionnés (D4). */
+export interface PleinJournalier {
+    date: string;
+    montant: number;
+    /** Plus d'un plein ce jour-là : regroupés. */
+    nombre: number;
+    /** Plus petit identifiant des pleins du jour : lien vers la dépense. */
+    depense_id: string;
+}
+
+/**
+ * Fréquence de ravitaillement du véhicule choisi (FREQ-001 à FREQ-008). Hors droits ou hors
+ * périmètre, l'état seul : aucun chiffre n'est envoyé.
+ */
+export type FrequenceRavitaillement =
+    | { etat: 'droits' | 'hors_perimetre' }
+    | {
+          etat: 'ok';
+          intervalles: number;
+          mediane: number | null;
+          moyenne: number | null;
+          /** Toutes les valeurs constatées, de la plus petite à la plus grande. */
+          repartition: { voyages: number; nombre: number }[];
+          /** Intervalles de plus de `seuil_jours` jours (signalés, toujours comptés). */
+          longs: number;
+          sans_voyage: number;
+          en_cours: { depuis: string; jours: number; voyages: number } | null;
+          seuil_jours: number;
+      };
+
+export interface IntervalleRavitaillement {
+    precedent: PleinJournalier;
+    suivant: PleinJournalier;
+    jours: number;
+    voyages: number;
+    long: boolean;
+    sans_voyage: boolean;
+}
+
+export interface IntervallesRavitaillement {
+    lignes: IntervalleRavitaillement[];
+    page: number;
+    par_page: number;
+    total: number;
+}

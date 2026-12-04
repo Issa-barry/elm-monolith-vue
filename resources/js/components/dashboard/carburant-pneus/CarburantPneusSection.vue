@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type {
+    FrequenceRavitaillement,
     HistoriqueCarburantPneus,
+    IntervallesRavitaillement,
     SectionCarburantPneus,
 } from '@/types/dashboard-carburant-pneus';
 import { computed } from 'vue';
@@ -10,7 +12,9 @@ import type { CarteIndicateur, LigneIndicateurs } from '../shared/indicateurs';
 import LignesIndicateursApollo from '../shared/LignesIndicateursApollo.vue';
 import { nombreTexte, pluriel } from '../vehicules/nombres';
 import CarburantPneusEvolutionWidget from './CarburantPneusEvolutionWidget.vue';
+import CarburantPneusFrequenceWidget from './CarburantPneusFrequenceWidget.vue';
 import CarburantPneusHistoriqueWidget from './CarburantPneusHistoriqueWidget.vue';
+import CarburantPneusIntervallesWidget from './CarburantPneusIntervallesWidget.vue';
 import CarburantPneusVehiculesWidget from './CarburantPneusVehiculesWidget.vue';
 
 // Une section de Stat-Carburant & Pneus (carburant véhicules, groupe électrogène, pneumatiques) :
@@ -21,6 +25,9 @@ const props = defineProps<{
     section: SectionCarburantPneus;
     historique: HistoriqueCarburantPneus;
     url: string;
+    /** Fréquence de ravitaillement du véhicule choisi : carburant véhicules seulement. */
+    frequence?: FrequenceRavitaillement | null;
+    frequenceIntervalles?: IntervallesRavitaillement | null;
 }>();
 
 function typesComptes(types: string[]): string {
@@ -153,6 +160,19 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
                 :prefixe="section.cle"
             />
         </div>
+        <template v-if="frequence">
+            <CarburantPneusFrequenceWidget :frequence="frequence" />
+            <div
+                v-if="frequence.etat === 'ok' && frequenceIntervalles"
+                class="col-span-12"
+            >
+                <CarburantPneusIntervallesWidget
+                    :intervalles="frequenceIntervalles"
+                    :url="url"
+                    :seuil-jours="frequence.seuil_jours"
+                />
+            </div>
+        </template>
         <div class="col-span-12">
             <CarburantPneusHistoriqueWidget
                 :section="section.cle"
