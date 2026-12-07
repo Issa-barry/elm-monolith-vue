@@ -15,6 +15,9 @@ import {
     formaterEcart,
     motifObligatoire,
 } from '@/lib/saisieQuantites';
+import ChangerDestinationDialog, {
+    type DestinationPossible,
+} from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -32,6 +35,7 @@ import {
     PackageCheck,
     PackageMinus,
     Pencil,
+    Route,
     ShieldCheck,
     ShieldX,
     Truck,
@@ -222,6 +226,10 @@ const props = defineProps<{
     can_valider_reception_admin: boolean;
     can_enregistrer_retour: boolean;
     motifs_retour: { value: string; label: string }[];
+    /** Changement de destination (ADR 0077) : statut, première réception, permission et périmètre. */
+    can_changer_destination: boolean;
+    destinations_possibles: DestinationPossible[];
+    date_du_jour: string;
     activites: Activite[];
 }>();
 
@@ -368,6 +376,7 @@ const processing = ref(false);
 const dialogErrors = ref<string[]>([]);
 const showAnnulationDialog = ref(false);
 const showRetourDialog = ref(false);
+const showChangerDestinationDialog = ref(false);
 
 // Colonne « Retourné » et historique dès le premier retour au site source (ADR 0029).
 const aDesRetours = computed(() =>
@@ -702,6 +711,13 @@ watch(showCommissionSection, (visible) => {
     }
 });
 
+/** Date AAAA-MM-JJ de l'historique affichée JJ/MM/AAAA ; « — » si absente. */
+function dateIso(valeur: string | null | undefined): string {
+    if (!valeur) return '—';
+    const [annee, mois, jour] = valeur.split('-');
+    return `${jour}/${mois}/${annee}`;
+}
+
 function activiteDotClass(action: string): string {
     if (action === 'annule') return 'bg-amber-500';
     if (action === 'retour_enregistre' || action === 'retourne')
@@ -709,6 +725,8 @@ function activiteDotClass(action: string): string {
     if (action === 'cloture') return 'bg-emerald-500';
     if (action === 'creation') return 'bg-blue-500';
     if (action === 'versement_effectue') return 'bg-purple-500';
+    if (action === 'destination_changee') return 'bg-sky-500';
+    if (action === 'reception_saisie_effacee') return 'bg-zinc-400';
     return 'bg-primary';
 }
 </script>
@@ -771,6 +789,13 @@ function activiteDotClass(action: string): string {
                         @select="showRetourDialog = true"
                         ><PackageMinus class="size-4" /> Enregistrer un
                         retour</DropdownMenuItem
+                    >
+                    <DropdownMenuItem
+                        v-if="can_changer_destination"
+                        class="min-h-11 gap-2"
+                        @select="showChangerDestinationDialog = true"
+                        ><Route class="size-4" /> Changer la
+                        destination</DropdownMenuItem
                     >
                     <DropdownMenuItem
                         v-if="can_annuler"
@@ -847,6 +872,15 @@ function activiteDotClass(action: string): string {
                         @click="showRetourDialog = true"
                         ><PackageMinus class="mr-1.5 size-3.5" /> Enregistrer un
                         retour</Button
+                    >
+                    <Button
+                        v-if="can_changer_destination"
+                        variant="outline"
+                        size="sm"
+                        data-testid="changer-destination-bouton"
+                        @click="showChangerDestinationDialog = true"
+                        ><Route class="mr-1.5 size-3.5" /> Changer la
+                        destination</Button
                     >
                     <Button
                         v-if="can_annuler"
@@ -2150,10 +2184,24 @@ function activiteDotClass(action: string): string {
             :motifs="motifs_retour"
         />
 
+        <ChangerDestinationDialog
+            v-if="can_changer_destination && transfert.site_destination_id"
+            v-model:visible="showChangerDestinationDialog"
+            :transfert-id="transfert.id"
+            :reference="transfert.reference"
+            :site-source-nom="transfert.site_source_nom"
+            :destination-actuelle-id="transfert.site_destination_id"
+            :destination-actuelle-nom="transfert.site_destination_nom"
+            :date-arrivee-prevue="transfert.date_arrivee_prevue"
+            :date-du-jour="date_du_jour"
+            :destinations="destinations_possibles"
+        />
+
         <!-- ══ Dialog : Valider la réception ══════════════════════════════════ -->
         <ReceptionDialog
             v-model:visible="showReceptionDialog"
             :transfert-id="transfert.id"
+            :destination-attendue-id="transfert.site_destination_id"
             :lignes="transfert.lignes"
             :types-ecart="types_ecart"
         />
@@ -2343,6 +2391,90 @@ function activiteDotClass(action: string): string {
                                     >
                                 </span>
                             </div>
+                            <!-- Changement de destination (ADR 0077) : données figées au moment du changement -->
+                            <dl
+                                v-if="
+                                    activite.action === 'destination_changee' &&
+                                    activite.details
+                                "
+                                class="mt-1.5 space-y-0.5 text-xs"
+                                data-testid="activite-destination-changee"
+                            >
+                                <div
+                                    class="flex flex-wrap items-center gap-1.5"
+                                >
+                                    <span>{{
+                                        activite.details.ancienne_destination ??
+                                        '—'
+                                    }}</span>
+                                    <ArrowRight
+                                        class="size-3 text-muted-foreground"
+                                    />
+                                    <span class="font-medium">{{
+                                        activite.details.nouvelle_destination
+                                    }}</span>
+                                </div>
+                                <div v-if="activite.details.statut_label">
+                                    <dt class="inline text-muted-foreground">
+                                        Statut au moment du changement :
+                                    </dt>
+                                    <dd class="inline">
+                                        {{ activite.details.statut_label }}
+                                    </dd>
+                                </div>
+                                <div
+                                    v-if="
+                                        activite.details
+                                            .nouvelle_date_arrivee_prevue !==
+                                        activite.details
+                                            .ancienne_date_arrivee_prevue
+                                    "
+                                >
+                                    <dt class="inline text-muted-foreground">
+                                        Arrivée prévue :
+                                    </dt>
+                                    <dd class="inline">
+                                        {{
+                                            dateIso(
+                                                activite.details
+                                                    .ancienne_date_arrivee_prevue,
+                                            )
+                                        }}
+                                        →
+                                        {{
+                                            dateIso(
+                                                activite.details
+                                                    .nouvelle_date_arrivee_prevue,
+                                            )
+                                        }}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt class="inline text-muted-foreground">
+                                        Motif :
+                                    </dt>
+                                    <dd class="inline whitespace-pre-line">
+                                        {{ activite.details.motif }}
+                                    </dd>
+                                </div>
+                            </dl>
+                            <p
+                                v-else-if="
+                                    activite.action ===
+                                        'reception_saisie_effacee' &&
+                                    activite.details
+                                "
+                                class="mt-1.5 text-xs text-muted-foreground"
+                            >
+                                Saisie commencée par
+                                {{
+                                    activite.details.ancienne_destination ??
+                                    "l'ancienne destination"
+                                }}
+                                ({{ (activite.details.lignes ?? []).length }}
+                                ligne(s)) effacée : la nouvelle destination
+                                saisit sa propre réception.
+                            </p>
                             <time
                                 class="mt-1 block text-xs text-muted-foreground/80"
                                 >{{ activite.created_at }}</time

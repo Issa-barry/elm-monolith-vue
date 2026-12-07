@@ -30,8 +30,15 @@ class ValiderReceptionController extends Controller
             return response()->json(['message' => 'Seul un transfert en transit peut être réceptionné.'], 422);
         }
 
+        // Destination affichée à l'ouverture de la réception (ADR 0077) : refus si elle a changé.
+        $destinationAttendueId = $request->validate([
+            'destination_attendue_id' => ['sometimes', 'nullable', 'string'],
+        ])['destination_attendue_id'] ?? null;
+
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT);
+            // Saisie déjà enregistrée par PUT /reception ; la destination vue et les droits du
+            // réceptionnaire sont relus sous le verrou de la transition (ADR 0077).
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user);
         } catch (ValidationException $e) {
             return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
         }

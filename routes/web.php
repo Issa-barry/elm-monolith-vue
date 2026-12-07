@@ -173,8 +173,10 @@ use App\Http\Controllers\InstallWizard\VerifyEmailCodeInstallWizardController;
 use App\Http\Controllers\InstallWizard\VerifyTokenInstallWizardController;
 use App\Http\Controllers\LivreurController;
 use App\Http\Controllers\Livreurs\UpdateLivreurController;
+use App\Http\Controllers\Logistique\ChangerDestinationTransfertController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
+use App\Http\Controllers\Logistique\OuvrirTransfertRedirigeController;
 use App\Http\Controllers\PackingController;
 use App\Http\Controllers\PaieController;
 use App\Http\Controllers\PaiePaiementController;
@@ -1417,11 +1419,17 @@ Route::prefix('backoffice')->group(function () {
             // Retour au site source de tout ou partie de la marchandise (ADR 0029)
             Route::post('logistique/{transfert_logistique}/retour', EnregistrerRetourTransfertController::class)->name('logistique.retour.store');
 
+            // Changement de destination d'un transfert parti (ADR 0077)
+            Route::post('logistique/{transfert_logistique}/destination', ChangerDestinationTransfertController::class)->name('logistique.destination.update');
+
             // Validation admin de la réception (génère la commission automatiquement)
             Route::post('logistique/{transfert_logistique}/validation-reception', [ReceptionValidationAdminController::class, 'store'])->name('logistique.validation-reception.store');
 
             // Signalement d'écart de réception ouvert depuis la cloche (ADR 0032)
             Route::post('logistique/ecarts-reception/{notification}/ouvrir', OuvrirEcartReceptionController::class)->name('logistique.ecarts-reception.ouvrir');
+
+            // Changement de destination ouvert depuis la cloche (ADR 0077)
+            Route::post('logistique/transferts-rediriges/{notification}/ouvrir', OuvrirTransfertRedirigeController::class)->name('logistique.transferts-rediriges.ouvrir');
 
             // Versements de parts de commission
             Route::post('commissions-logistique/parts/{part}/versements', [VersementCommissionLogistiqueController::class, 'store'])

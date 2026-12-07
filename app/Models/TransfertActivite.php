@@ -52,6 +52,8 @@ class TransfertActivite extends Model
         'validation_admin_auto' => 'a réceptionné le transfert (commission générée automatiquement, approbation non requise)',
         'retour_enregistre' => 'a enregistré un retour au site source',
         'retourne' => 'a enregistré le retour total au site source (transfert retourné)',
+        'destination_changee' => 'a changé la destination du transfert',
+        'reception_saisie_effacee' => 'a effacé la réception commencée par l\'ancienne destination',
     ];
 
     public function getActionLabelAttribute(): string

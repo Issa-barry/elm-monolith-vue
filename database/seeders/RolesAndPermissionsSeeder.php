@@ -135,6 +135,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'logistique.create',        'logistique.read',        'logistique.update',        'logistique.delete',
             'logistique.commission.verser',
             'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
+            'logistique.changer_destination',
             'transferts.create',        'transferts.read',        'transferts.update',        'transferts.delete',
             'receptions.create',        'receptions.read',        'receptions.update',        'receptions.delete',
             // Finances
@@ -223,6 +224,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'logistique.create',        'logistique.read',        'logistique.update',
             'logistique.commission.verser',
             'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
+            'logistique.changer_destination',
             'transferts.create',        'transferts.read',        'transferts.update',
             'receptions.create',        'receptions.read',        'receptions.update',
             // Finances
