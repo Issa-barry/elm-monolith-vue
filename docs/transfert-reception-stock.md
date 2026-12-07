@@ -1,8 +1,9 @@
 # Stock d'un transfert : départ, réception, invalidation
 
-> **Statut** : en place · **Dernière vérification** : 30/11/2026, d'après
-> `MouvementStockService`, `tests/Feature/TransfertLogistiqueStockTest.php` et
-> `tests/Unit/MouvementStockServiceTest.php`
+> **Statut** : en place · **Dernière vérification** : 07/12/2026, d'après
+> `MouvementStockService`, `tests/Feature/TransfertLogistiqueStockTest.php`,
+> `tests/Unit/MouvementStockServiceTest.php` et
+> `tests/Feature/TransfertLogistiqueChangementDestinationTest.php`
 
 ## Mouvements écrits
 
@@ -35,6 +36,17 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
   l'annulation d'une vente.
 - **TRF-STOCK-006** — Un mouvement n'est annulé qu'une fois, même par deux demandes simultanées : il
   est relu sous verrou avant l'écriture du contre-mouvement.
+- **TRF-STOCK-007** — Un changement de destination (ADR 0077) n'écrit aucun mouvement : la SORTIE
+  du départ reste au site source et l'ENTRÉE de la réception va au site destinataire au moment de
+  la réception. Voir [changement-destination-transfert.md](changement-destination-transfert.md).
+- **TRF-STOCK-008** — La première réception est datée (`premiere_reception_at`) dans la transaction
+  de la réception ; ni l'invalidation ni une nouvelle réception ne changent cette date.
+  L'invalidation la complète si elle manquait (réception antérieure au 07/12/2026 sans trace
+  reprise), avec la date d'arrivée réelle qu'elle efface.
+- **TRF-STOCK-009** — La réception (web et API) relit sous le verrou du transfert la destination vue
+  par l'écran, si elle est transmise (`destination_attendue_id`), et les droits du réceptionnaire
+  sur la destination en cours : après une redirection, la réception ouverte par l'ancienne
+  destination est refusée et rien n'entre en stock.
 
 La saisie des quantités (champs vides, motif d'un écart, double envoi) suit
 [saisie-quantites.md](saisie-quantites.md).

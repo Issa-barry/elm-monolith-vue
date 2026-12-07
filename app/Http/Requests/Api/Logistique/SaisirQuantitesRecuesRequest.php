@@ -23,6 +23,8 @@ class SaisirQuantitesRecuesRequest extends FormRequest
             'lignes.*.quantite_recue' => ['required', 'integer', 'min:0'],
             'lignes.*.ecart_type' => ['required', Rule::in($ecartValues)],
             'lignes.*.ecart_motif' => ['nullable', 'string', 'max:500'],
+            // Destination affichée à l'ouverture de la réception : refus si elle a changé (ADR 0077)
+            'destination_attendue_id' => ['sometimes', 'nullable', 'string'],
         ];
     }
 

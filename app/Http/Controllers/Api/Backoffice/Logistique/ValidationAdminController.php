@@ -104,6 +104,8 @@ class ValidationAdminController extends Controller
                 'validated_by' => null,
                 'validated_at' => null,
                 'statut' => StatutTransfert::TRANSIT->value,
+                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
+                'premiere_reception_at' => $verrouille->premiereReceptionAConserver(),
                 'date_arrivee_reelle' => null,
             ]);
 

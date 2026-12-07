@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 class TransfertLogistique extends Model
@@ -38,6 +39,7 @@ class TransfertLogistique extends Model
         'date_depart_reelle',
         'date_arrivee_prevue',
         'date_arrivee_reelle',
+        'premiere_reception_at',
         'notes',
         'created_by',
         'validation_reception',
@@ -57,6 +59,7 @@ class TransfertLogistique extends Model
             'date_depart_reelle' => 'date',
             'date_arrivee_prevue' => 'date',
             'date_arrivee_reelle' => 'date',
+            'premiere_reception_at' => 'datetime',
             'validated_at' => 'datetime',
         ];
     }
@@ -260,6 +263,47 @@ class TransfertLogistique extends Model
     public function isRetournable(): bool
     {
         return $this->raisonRetourImpossible() === null;
+    }
+
+    /**
+     * Source de vérité unique de l'éligibilité au changement de destination (ADR 0077), relue par la
+     * Policy, l'écran et ChangementDestinationTransfertService. Possible en chargement et en
+     * livraison en cours, jamais après une première réception, même invalidée depuis
+     * (`premiere_reception_at` n'est jamais effacée). En brouillon, la destination se modifie par
+     * l'écran « Modifier ».
+     */
+    public function raisonChangementDestinationImpossible(): ?string
+    {
+        if ($this->premiere_reception_at !== null) {
+            return 'Ce transfert a déjà été réceptionné une fois : sa destination ne peut plus être changée, même après invalidation de la réception.';
+        }
+
+        if ($this->statut === StatutTransfert::BROUILLON) {
+            return 'Un transfert en brouillon change de destination par « Modifier ».';
+        }
+
+        if (! in_array($this->statut, [StatutTransfert::CHARGEMENT, StatutTransfert::TRANSIT], true)) {
+            return 'La destination ne peut être changée qu\'en chargement ou en livraison en cours.';
+        }
+
+        return null;
+    }
+
+    public function isRedirigeable(): bool
+    {
+        return $this->raisonChangementDestinationImpossible() === null;
+    }
+
+    /**
+     * Date de première réception à conserver quand une réception est invalidée : celle déjà connue,
+     * sinon la date d'arrivée réelle que l'invalidation efface (réception antérieure à l'ADR 0077
+     * sans trace reprise), sinon maintenant. Une réception invalidée a forcément eu lieu.
+     */
+    public function premiereReceptionAConserver(): Carbon
+    {
+        return $this->premiere_reception_at
+            ?? $this->date_arrivee_reelle
+            ?? now();
     }
 
     public function isAnnulable(): bool
