@@ -176,6 +176,7 @@ use App\Http\Controllers\Livreurs\UpdateLivreurController;
 use App\Http\Controllers\Logistique\ChangerDestinationTransfertController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
+use App\Http\Controllers\Logistique\OuvrirTransfertRedirigeController;
 use App\Http\Controllers\PackingController;
 use App\Http\Controllers\PaieController;
 use App\Http\Controllers\PaiePaiementController;
@@ -1426,6 +1427,9 @@ Route::prefix('backoffice')->group(function () {
 
             // Signalement d'écart de réception ouvert depuis la cloche (ADR 0032)
             Route::post('logistique/ecarts-reception/{notification}/ouvrir', OuvrirEcartReceptionController::class)->name('logistique.ecarts-reception.ouvrir');
+
+            // Changement de destination ouvert depuis la cloche (ADR 0077)
+            Route::post('logistique/transferts-rediriges/{notification}/ouvrir', OuvrirTransfertRedirigeController::class)->name('logistique.transferts-rediriges.ouvrir');
 
             // Versements de parts de commission
             Route::post('commissions-logistique/parts/{part}/versements', [VersementCommissionLogistiqueController::class, 'store'])

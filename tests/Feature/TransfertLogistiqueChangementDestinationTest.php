@@ -223,10 +223,12 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             ], $donnees));
     }
 
+    /** Réception web : la fenêtre envoie toujours la destination affichée (en cours, par défaut). */
     private function postReception(TransfertLogistique $transfert, int $recue, array $extra = [])
     {
         return $this->from("/backoffice/logistique/{$transfert->id}")
             ->post("/backoffice/logistique/{$transfert->id}/statut/avancer", array_merge([
+                'destination_attendue_id' => $transfert->fresh()->site_destination_id,
                 'lignes' => [[
                     'id' => $this->ligne($transfert)->id,
                     'quantite_recue' => $recue,

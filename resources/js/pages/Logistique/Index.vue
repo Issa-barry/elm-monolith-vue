@@ -70,6 +70,7 @@ interface Transfert {
     can_valider_reception: boolean;
     created_at: string;
     quantite_totale: number;
+    site_destination_id: string | null;
     lignes_reception: LigneReception[];
 }
 
@@ -829,6 +830,9 @@ const commStatutDot: Record<string, string> = {
             v-if="receptionDialogTransfert"
             v-model:visible="receptionDialogVisible"
             :transfert-id="receptionDialogTransfert.id"
+            :destination-attendue-id="
+                receptionDialogTransfert.site_destination_id
+            "
             :lignes="receptionDialogTransfert.lignes_reception"
             :types-ecart="types_ecart"
         />

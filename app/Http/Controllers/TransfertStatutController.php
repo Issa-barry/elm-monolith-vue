@@ -39,8 +39,15 @@ class TransfertStatutController extends Controller
             'lignes.*.quantite_recue' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.ecart_type' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.ecart_motif' => ['sometimes', 'nullable', 'string', 'max:500'],
-            // Destination affichée à l'ouverture de la réception (ADR 0077)
-            'destination_attendue_id' => ['sometimes', 'nullable', 'string'],
+            // Destination affichée à l'ouverture de la réception (ADR 0077) : obligatoire sur le web,
+            // la fenêtre de réception l'envoie toujours. L'API reste tolérante jusqu'au lot 3.
+            'destination_attendue_id' => [
+                Rule::requiredIf($transfert_logistique->statut === StatutTransfert::TRANSIT),
+                'nullable',
+                'string',
+            ],
+        ], [
+            'destination_attendue_id.required' => 'La destination affichée est inconnue : rechargez la fiche du transfert avant de réceptionner.',
         ]);
 
         // Saisie et transition sous le même verrou, au statut vu par cette requête (ADR 0074). À la

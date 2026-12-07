@@ -2,7 +2,8 @@
 
 - **Date** : 2026-12-07
 - **Statut** : accepté le 2026-12-07 (arbitrages M1 à M8 validés par le propriétaire du produit) —
-  lot 1 (serveur) livré le 2026-12-07 ; lot 2 (écran) et lot 3 (API, mobile) à venir
+  lot 1 (serveur) livré le 2026-12-07 ; lot 2 (écran web, cloche) codé le 2026-12-07 ; lot 3 (API,
+  mobile) à venir
 - **Périmètre** : `TransfertLogistique` en chargement ou en livraison en cours — cf.
   [changement-destination-transfert.md](../changement-destination-transfert.md)
 - **S'appuie sur** : [ADR 0029](0029-retour-au-site-source-sur-transfert-logistique.md) (retour au
@@ -81,5 +82,10 @@ arrivé), et les droits du réceptionnaire étaient vérifiés avant le verrou d
   inchangé).
 - Nouvelle notification `DestinationTransfertChangeeNotification`, type API
   `transfer.destination_changed`.
-- Hors périmètre du lot 1 : écran et section de la cloche web (lot 2), redirection depuis l'API et
-  notification du livreur (lot 3).
+- Lot 2 : bouton et fenêtre sur la fiche (`ChangerDestinationDialog.vue`), historique, section
+  « Transferts redirigés » de la cloche (`OuvrirTransfertRedirigeController`) ; la réception web
+  exige désormais `destination_attendue_id` (la fenêtre de réception l'envoie depuis la fiche et
+  depuis la liste). La liste `Logistique/Index.vue` ne reçoit que cette modification, sans migration
+  `trigger-only` : exception A2 documentée dans `docs/developpement/standards.md`.
+- Lot 3 : redirection depuis l'API, `destination_attendue_id` obligatoire dans l'API après une
+  transition maîtrisée, notification du livreur.

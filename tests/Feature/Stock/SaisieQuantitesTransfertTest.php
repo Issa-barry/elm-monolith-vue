@@ -167,7 +167,11 @@ class SaisieQuantitesTransfertTest extends TestCase
 
     private function poster(TransfertLogistique $transfert, array $lignes): TestResponse
     {
-        return $this->post(route('logistique.statut.avancer', $transfert), ['lignes' => $lignes]);
+        // Destination affichée envoyée comme le fait l'écran (obligatoire à la réception, ADR 0077).
+        return $this->post(route('logistique.statut.avancer', $transfert), [
+            'destination_attendue_id' => $transfert->fresh()->site_destination_id,
+            'lignes' => $lignes,
+        ]);
     }
 
     /** Toute la trace en base que l'étape aurait pu laisser. */

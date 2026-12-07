@@ -1,9 +1,10 @@
 # Changement de destination d'un transfert
 
-> **Statut** : lot 1 (serveur) en place, écran (lot 2) à venir · **Dernière vérification** :
-> 07/12/2026, d'après `ChangementDestinationTransfertService`,
+> **Statut** : lots 1 (serveur) et 2 (écran web, cloche) en place, lot 3 (API, mobile) à venir ·
+> **Dernière vérification** : 07/12/2026, d'après `ChangementDestinationTransfertService`,
 > `tests/Feature/TransfertLogistiqueChangementDestinationTest.php`,
-> `tests/Feature/TransfertChangementDestinationConcurrenceTest.php` — cf.
+> `tests/Feature/TransfertChangementDestinationConcurrenceTest.php`,
+> `tests/Feature/TransfertChangementDestinationEcranTest.php` — cf.
 > [ADR 0077](adr/0077-changement-de-destination-d-un-transfert.md)
 
 Un transfert parti de Matoto pour Sonfonia peut être redirigé en route vers Lambanyi. Le transfert
@@ -58,7 +59,8 @@ date d'arrivée réelle : le statut seul ne suffit pas).
   destination affichée (`destination_attendue_id`) : si elle a changé entre-temps, le changement est
   refusé (deux redirections simultanées : la seconde échoue).
 - **CHG-DEST-009 — Réception concurrente.** La réception relit sous le même verrou la destination
-  vue par l'écran (`destination_attendue_id`, facultatif) et les droits du réceptionnaire sur la
+  vue par l'écran (`destination_attendue_id` : obligatoire sur le web, encore facultatif dans l'API
+  jusqu'au lot 3) et les droits du réceptionnaire sur la
   destination en cours (`TransfertLogistiqueService::verifierReceptionnaire()`), sur le web comme
   dans l'API (`PUT …/reception`, `POST …/valider-reception`). Une réception ouverte par l'ancienne
   destination avant la redirection est refusée : rien n'entre en stock. L'opération qui obtient le
@@ -89,8 +91,31 @@ ni SMS ni e-mail :
 Destinataires d'une agence : utilisateurs actifs rattachés au site avec `logistique.update`, comme
 les [écarts de réception](adr/0032-signalement-ecarts-reception-transfert.md). Chacun ne reçoit qu'un
 message (nouvelle destination, sinon ancienne, sinon administrateur) ; l'auteur n'en reçoit pas.
-Type API : `transfer.destination_changed`. La section de la cloche du back-office web arrive avec
-l'écran (lot 2).
+Type API : `transfer.destination_changed`.
+
+Cloche du back-office web : section « Transferts redirigés » (5 plus récentes non lues, réservée aux
+détenteurs de `logistique.read`). Ouvrir une notification la marque lue, avec les autres
+redirections non lues du même transfert, et ouvre la fiche
+(`POST /backoffice/logistique/transferts-rediriges/{notification}/ouvrir`) ; la notification d'un
+autre utilisateur ou d'un autre type est introuvable (404).
+
+## Écran (fiche du transfert)
+
+- Bouton « Changer la destination » (bureau et menu du téléphone), affiché seulement si la Policy
+  l'autorise **et** si le transfert est redirigeable : jamais en brouillon, réceptionné, clôturé,
+  annulé, retourné ni après une première réception, super administrateur compris.
+- Fenêtre : référence, site d'origine et destination actuelle en lecture seule ; nouvelle
+  destination (sites non supprimés de l'organisation hors source et destination actuelle, statut
+  affiché s'il n'est pas actif), motif obligatoire (compteur sur 1 000), date d'arrivée prévue
+  facultative (date du jour du serveur comme minimum ; vide = date conservée). Deuxième étape de
+  confirmation explicite, avec l'avertissement : la nouvelle destination devient responsable de la
+  réception, l'ancienne perd son droit de réceptionner, chaque changement reste dans l'historique.
+- La fenêtre envoie toujours la destination affichée ; un refus du serveur (destination périmée,
+  règle métier) la ramène à la saisie, valeurs conservées. Envoi unique, fermeture bloquée pendant
+  l'enregistrement.
+- Historique de la fiche : ancienne → nouvelle destination, motif, auteur, date et heure, statut au
+  moment du changement, date d'arrivée prévue si elle a changé ; l'effacement d'une réception
+  commencée a sa propre ligne.
 
 ## Après une redirection
 
