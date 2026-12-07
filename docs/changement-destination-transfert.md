@@ -1,6 +1,7 @@
 # Changement de destination d'un transfert
 
-> **Statut** : lots 1 (serveur) et 2 (écran web, cloche) en place, lot 3 (API, mobile) à venir ·
+> **Statut** : lots 1 (serveur), 2 (écran web, cloche) et 3 (API de réception, application pro,
+> notification du livreur) en place ·
 > **Dernière vérification** : 07/12/2026, d'après `ChangementDestinationTransfertService`,
 > `tests/Feature/TransfertLogistiqueChangementDestinationTest.php`,
 > `tests/Feature/TransfertChangementDestinationConcurrenceTest.php`,
@@ -59,8 +60,9 @@ date d'arrivée réelle : le statut seul ne suffit pas).
   destination affichée (`destination_attendue_id`) : si elle a changé entre-temps, le changement est
   refusé (deux redirections simultanées : la seconde échoue).
 - **CHG-DEST-009 — Réception concurrente.** La réception relit sous le même verrou la destination
-  vue par l'écran (`destination_attendue_id` : obligatoire sur le web, encore facultatif dans l'API
-  jusqu'au lot 3) et les droits du réceptionnaire sur la
+  vue par l'écran (`destination_attendue_id` : obligatoire sur le web ; dans l'API, obligatoire
+  quand le réglage `LOGISTIQUE_RECEPTION_API_DESTINATION_OBLIGATOIRE` est actif, voir « Réception
+  par l'API ») et les droits du réceptionnaire sur la
   destination en cours (`TransfertLogistiqueService::verifierReceptionnaire()`), sur le web comme
   dans l'API (`PUT …/reception`, `POST …/valider-reception`). Une réception ouverte par l'ancienne
   destination avant la redirection est refusée : rien n'entre en stock. L'opération qui obtient le
@@ -86,11 +88,15 @@ ni SMS ni e-mail :
 |---|---|
 | Nouvelle destination | « Transfert à réceptionner » |
 | Ancienne destination | « Transfert redirigé » (ne lui est plus destiné) |
+| Livreurs de l'équipe affectée au transfert, s'ils ont un compte | « Destination de livraison modifiée » (livrer à la nouvelle destination) |
 | Administrateurs (`super_admin`, `admin_entreprise`) | « Changement de destination » |
 
 Destinataires d'une agence : utilisateurs actifs rattachés au site avec `logistique.update`, comme
 les [écarts de réception](adr/0032-signalement-ecarts-reception-transfert.md). Chacun ne reçoit qu'un
-message (nouvelle destination, sinon ancienne, sinon administrateur) ; l'auteur n'en reçoit pas.
+message (nouvelle destination, sinon ancienne, sinon livreur, sinon administrateur) ; l'auteur n'en
+reçoit pas. Livreurs : ceux de l'équipe affectée (`equipe_livraison_id`) dont le compte est retrouvé
+comme pour « Transfert créé » (`BeneficiaireUserResolver`) ; sans équipe affectée ou sans compte,
+aucun livreur n'est notifié. L'application livreur affiche la notification dans sa liste habituelle.
 Type API : `transfer.destination_changed`.
 
 Cloche du back-office web : section « Transferts redirigés » (5 plus récentes non lues, réservée aux
@@ -117,6 +123,45 @@ autre utilisateur ou d'un autre type est introuvable (404).
   moment du changement, date d'arrivée prévue si elle a changé ; l'effacement d'une réception
   commencée a sa propre ligne.
 
+## Réception par l'API (applications mobiles)
+
+`PUT /api/v1/backoffice/logistique/transferts/{transfert}/reception` et
+`POST …/valider-reception` acceptent `destination_attendue_id`, la destination affichée à
+l'ouverture de la réception. L'application pro l'envoie dans les deux appels.
+
+- Réglage `LOGISTIQUE_RECEPTION_API_DESTINATION_OBLIGATOIRE` (`config/logistique.php`), **désactivé
+  par défaut** : tant qu'il l'est, le champ reste facultatif pour ne pas bloquer les applications
+  déjà installées ; les droits du réceptionnaire sur la destination en cours sont relus sous verrou
+  dans tous les cas. Une fois activé (après mise à jour des applications), un appel sans le champ
+  est refusé (422, `errors.destination_attendue_id`) : « La destination du transfert n'a pas été
+  transmise : mettez à jour l'application, puis rouvrez le transfert avant de réceptionner. »
+- Destination périmée : 422 avec le message de refus et `code` `transfert_destination_changee` ;
+  l'application relit alors le transfert (nouvelle destination affichée, saisie effacée par la
+  redirection à refaire). Elle relit aussi le transfert après un 403 (l'utilisateur n'est plus
+  réceptionnaire).
+- Tant que le réglage est inactif, chaque appel sans le champ écrit dans le journal Laravel un
+  avertissement « Réception API sans destination attendue (application pro non mise à jour) »
+  (transfert, utilisateur, route, `User-Agent`).
+
+### Activer le réglage
+
+Le réglage n'empêche rien tant qu'il est inactif : une ancienne application continue de
+réceptionner sans transmettre la destination affichée (les droits sur la destination en cours restent
+contrôlés). Une fois actif, elle ne peut plus réceptionner et reçoit le message « mettez à jour
+l'application ». Ordre à suivre, sans raccourci :
+
+1. Publier la version d'`elm-mobile-pro` qui envoie `destination_attendue_id`.
+2. Faire mettre à jour les téléphones des équipes qui réceptionnent.
+3. Vérifier qu'aucune ancienne version ne réceptionne plus : aucun avertissement « Réception API
+   sans destination attendue » dans le journal depuis plusieurs jours de réceptions normales
+   (`grep "Réception API sans destination attendue" storage/logs/laravel*.log`) ; pour chaque
+   utilisateur encore tracé, faire mettre à jour son téléphone.
+4. Passer `LOGISTIQUE_RECEPTION_API_DESTINATION_OBLIGATOIRE=true` dans le `.env` du serveur, puis
+   `php artisan config:cache`.
+5. Contrôler les premières réceptions par l'application (réceptions validées, aucun refus « mettez à
+   jour l'application » inattendu). Retour arrière : repasser le réglage à `false`, puis
+   `php artisan config:cache`.
+
 ## Après une redirection
 
 - La nouvelle destination voit le transfert dans ses Réceptions et peut le réceptionner.
@@ -129,4 +174,4 @@ autre utilisateur ou d'un autre type est introuvable (404).
 | Canal | Route |
 |---|---|
 | Web | `POST /backoffice/logistique/{transfert}/destination` (`logistique.destination.update`) : `destination_attendue_id`, `nouvelle_destination_id`, `motif`, `date_arrivee_prevue` facultative |
-| API | aucun point d'entrée de redirection à ce jour (lot 3 si nécessaire) |
+| API | aucun point d'entrée de redirection (hors périmètre du lot 3, à décider si le besoin apparaît) ; réception : voir « Réception par l'API » |

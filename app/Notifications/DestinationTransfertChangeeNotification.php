@@ -8,8 +8,8 @@ use Illuminate\Support\Str;
 /**
  * Changement de destination d'un transfert parti (ADR 0077), dans l'application et en push
  * (cf. ChangementDestinationTransfertService::notifier()). Le message dépend du destinataire :
- * l'ancienne destination n'a plus à réceptionner, la nouvelle doit réceptionner, les
- * administrateurs sont informés. Données figées au moment du changement : une redirection suivante
+ * l'ancienne destination n'a plus à réceptionner, la nouvelle doit réceptionner, le livreur livre
+ * ailleurs, les administrateurs sont informés. Données figées au moment du changement : une redirection suivante
  * produit une nouvelle notification, jamais une réécriture.
  */
 class DestinationTransfertChangeeNotification extends Notification
@@ -19,6 +19,9 @@ class DestinationTransfertChangeeNotification extends Notification
     public const NOUVELLE_DESTINATION = 'nouvelle_destination';
 
     public const ADMINISTRATEUR = 'administrateur';
+
+    /** Livreur de l'équipe affectée au transfert, s'il a un compte (ADR 0077, lot 3). */
+    public const LIVREUR = 'livreur';
 
     /**
      * @param  array<string, mixed>  $changement  cf. ChangementDestinationTransfertService::changer()
@@ -42,6 +45,10 @@ class DestinationTransfertChangeeNotification extends Notification
             self::NOUVELLE_DESTINATION => [
                 'Transfert à réceptionner',
                 "Réf. {$c['reference']} — ce transfert parti de {$c['site_source']} est désormais destiné à {$c['nouvelle_destination']} (au lieu de {$c['ancienne_destination']}). Motif : {$motif}",
+            ],
+            self::LIVREUR => [
+                'Destination de livraison modifiée',
+                "Réf. {$c['reference']} — livrez désormais à {$c['nouvelle_destination']} (et non plus à {$c['ancienne_destination']}). Motif : {$motif}",
             ],
             self::ANCIENNE_DESTINATION => [
                 'Transfert redirigé',

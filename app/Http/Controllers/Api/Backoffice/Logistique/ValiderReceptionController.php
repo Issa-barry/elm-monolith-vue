@@ -13,6 +13,7 @@ use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Logistique\DestinationAttendueReception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -30,17 +31,16 @@ class ValiderReceptionController extends Controller
             return response()->json(['message' => 'Seul un transfert en transit peut être réceptionné.'], 422);
         }
 
-        // Destination affichée à l'ouverture de la réception (ADR 0077) : refus si elle a changé.
-        $destinationAttendueId = $request->validate([
-            'destination_attendue_id' => ['sometimes', 'nullable', 'string'],
-        ])['destination_attendue_id'] ?? null;
+        // Destination affichée à l'ouverture de la réception (ADR 0077) : refus si elle a changé ;
+        // obligatoire une fois la transition des applications mobiles terminée.
+        $destinationAttendueId = DestinationAttendueReception::lire($request, $transfert);
 
         try {
             // Saisie déjà enregistrée par PUT /reception ; la destination vue et les droits du
             // réceptionnaire sont relus sous le verrou de la transition (ADR 0077).
             $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user);
         } catch (ValidationException $e) {
-            return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
+            return DestinationAttendueReception::refus($e);
         }
 
         TransfertActiviteService::log($transfert, 'reception_validee', [], $user->id);

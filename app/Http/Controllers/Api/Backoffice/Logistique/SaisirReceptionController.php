@@ -9,6 +9,7 @@ use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Logistique\DestinationAttendueReception;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class SaisirReceptionController extends Controller
         }
 
         $lignesData = collect($request->validated()['lignes'])->keyBy('id');
-        $destinationAttendueId = $request->validated()['destination_attendue_id'] ?? null;
+        $destinationAttendueId = DestinationAttendueReception::lire($request, $transfert);
 
         try {
             $enregistre = DB::transaction(function () use ($transfert, $lignesData, $destinationAttendueId, $request) {
@@ -53,7 +54,7 @@ class SaisirReceptionController extends Controller
                 return true;
             });
         } catch (ValidationException $e) {
-            return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
+            return DestinationAttendueReception::refus($e);
         }
 
         if (! $enregistre) {

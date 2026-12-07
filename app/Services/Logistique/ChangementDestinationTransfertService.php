@@ -2,11 +2,13 @@
 
 namespace App\Services\Logistique;
 
+use App\Models\EquipeLivraison;
 use App\Models\Site;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Notifications\DestinationTransfertChangeeNotification;
+use App\Services\Notification\BeneficiaireUserResolver;
 use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
 use App\Services\TransfertActiviteService;
@@ -111,6 +113,7 @@ class ChangementDestinationTransfertService
                 'ancienne_destination' => $ancienne?->nom ?? '—',
                 'nouvelle_destination_id' => $nouvelle->id,
                 'nouvelle_destination' => $nouvelle->nom,
+                'equipe_livraison_id' => $verrouille->equipe_livraison_id,
                 'motif' => $motif,
                 'auteur_id' => $auteur->id,
                 'auteur' => trim($auteur->prenom.' '.$auteur->nom) ?: null,
@@ -228,9 +231,9 @@ class ChangementDestinationTransfertService
 
     /**
      * Dans l'application et en push : la nouvelle destination doit réceptionner, l'ancienne n'a
-     * plus à le faire, les administrateurs sont informés. Chacun ne reçoit qu'un message (le plus
-     * opérationnel), l'auteur aucun. Un échec d'envoi ne remonte jamais : la redirection est déjà
-     * enregistrée.
+     * plus à le faire, le livreur de l'équipe affectée (s'il a un compte) livre ailleurs, les
+     * administrateurs sont informés. Chacun ne reçoit qu'un message (le plus opérationnel),
+     * l'auteur aucun. Un échec d'envoi ne remonte jamais : la redirection est déjà enregistrée.
      *
      * @param  array<string, mixed>  $changement
      */
@@ -247,12 +250,17 @@ class ChangementDestinationTransfertService
                 ->reject(fn (User $u) => $exclus->contains($u->id));
             $exclus = $exclus->merge($ancienne->pluck('id'));
 
+            $livreurs = self::livreursDeLEquipe($changement['equipe_livraison_id'] ?? null)
+                ->reject(fn (User $u) => $exclus->contains($u->id));
+            $exclus = $exclus->merge($livreurs->pluck('id'));
+
             $admins = self::administrateurs($changement['organization_id'])
                 ->reject(fn (User $u) => $exclus->contains($u->id));
 
             foreach ([
                 DestinationTransfertChangeeNotification::NOUVELLE_DESTINATION => $nouvelle,
                 DestinationTransfertChangeeNotification::ANCIENNE_DESTINATION => $ancienne,
+                DestinationTransfertChangeeNotification::LIVREUR => $livreurs,
                 DestinationTransfertChangeeNotification::ADMINISTRATEUR => $admins,
             ] as $destinataire => $utilisateurs) {
                 if ($utilisateurs->isEmpty()) {
@@ -279,6 +287,25 @@ class ChangementDestinationTransfertService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Livreurs de l'équipe affectée au transfert qui ont un compte, résolus comme pour « Transfert
+     * créé » (NotifierLivreursTransfertJob). Sans équipe ou sans compte : personne.
+     *
+     * @return Collection<int, User>
+     */
+    private static function livreursDeLEquipe(?string $equipeLivraisonId): Collection
+    {
+        if ($equipeLivraisonId === null) {
+            return collect();
+        }
+
+        return (EquipeLivraison::find($equipeLivraisonId)?->livreurs ?? collect())
+            ->map(fn ($livreur) => BeneficiaireUserResolver::resolve('livreur', $livreur->id))
+            ->filter(fn (?User $u) => $u !== null && $u->is_active !== false)
+            ->unique('id')
+            ->values();
     }
 
     /**
