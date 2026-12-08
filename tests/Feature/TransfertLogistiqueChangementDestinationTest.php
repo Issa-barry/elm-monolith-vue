@@ -8,6 +8,9 @@ use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
 use App\Features\ModuleFeature;
 use App\Jobs\DispatchPushNotificationsJob;
+use App\Models\EquipeLivraison;
+use App\Models\EquipeLivreur;
+use App\Models\Livreur;
 use App\Models\MouvementStock;
 use App\Models\Organization;
 use App\Models\Produit;
@@ -22,11 +25,13 @@ use App\Notifications\DestinationTransfertChangeeNotification;
 use App\Services\Logistique\ChangementDestinationTransfertService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\TransfertRetourService;
+use App\Support\Logistique\DestinationAttendueReception;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Laravel\Pennant\Feature;
@@ -709,7 +714,8 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $this->actingAs($agentLambanyi)
             ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $saisie + ['destination_attendue_id' => $this->destination->id])
             ->assertStatus(422)
-            ->assertJsonPath('message', TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE);
+            ->assertJsonPath('message', TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE)
+            ->assertJsonPath('code', DestinationAttendueReception::CODE_DESTINATION_CHANGEE);
         $this->assertNull($this->ligne($transfert)->quantite_recue);
 
         $this->actingAs($agentLambanyi)
@@ -718,12 +724,104 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $this->actingAs($agentLambanyi)
             ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['destination_attendue_id' => $this->destination->id])
             ->assertStatus(422)
-            ->assertJsonPath('message', TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE);
+            ->assertJsonPath('message', TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE)
+            ->assertJsonPath('code', DestinationAttendueReception::CODE_DESTINATION_CHANGEE);
         $this->actingAs($agentLambanyi)
             ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['destination_attendue_id' => $this->lambanyi->id])
             ->assertOk();
 
         $this->assertSame(30, $this->stock($this->lambanyi));
+    }
+
+    private function saisieApi(TransfertLogistique $transfert): array
+    {
+        return ['lignes' => [[
+            'id' => $this->ligne($transfert)->id,
+            'quantite_recue' => 30,
+            'ecart_type' => TypeEcartLogistique::CONFORME->value,
+        ]]];
+    }
+
+    public function test_api_reception_sans_destination_acceptee_tant_que_le_reglage_est_desactive(): void
+    {
+        config(['logistique.reception_api_destination_obligatoire' => false]);
+        $agentDestination = $this->makeUser('manager', $this->destination);
+        $transfert = $this->makeTransfertEnTransit(30);
+
+        $this->actingAs($agentDestination)
+            ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $this->saisieApi($transfert))
+            ->assertOk();
+        $this->actingAs($agentDestination)
+            ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert))
+            ->assertOk();
+
+        $this->assertSame(30, $this->stock($this->destination));
+    }
+
+    public function test_api_reception_sans_destination_refusee_une_fois_le_reglage_active(): void
+    {
+        config(['logistique.reception_api_destination_obligatoire' => true]);
+        $agentDestination = $this->makeUser('manager', $this->destination);
+        $transfert = $this->makeTransfertEnTransit(30);
+
+        $this->actingAs($agentDestination)
+            ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $this->saisieApi($transfert))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.destination_attendue_id.0', DestinationAttendueReception::MESSAGE_MANQUANTE);
+        $this->assertNull($this->ligne($transfert)->quantite_recue);
+
+        $this->actingAs($agentDestination)
+            ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $this->saisieApi($transfert) + ['destination_attendue_id' => $this->destination->id])
+            ->assertOk();
+
+        $this->actingAs($agentDestination)
+            ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.destination_attendue_id.0', DestinationAttendueReception::MESSAGE_MANQUANTE);
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertSame(0, $this->stock($this->destination));
+
+        $this->actingAs($agentDestination)
+            ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['destination_attendue_id' => $this->destination->id])
+            ->assertOk();
+        $this->assertSame(30, $this->stock($this->destination));
+    }
+
+    public function test_api_reception_sans_destination_tracee_pour_controler_les_anciennes_applications(): void
+    {
+        config(['logistique.reception_api_destination_obligatoire' => false]);
+        Log::spy();
+        $agentDestination = $this->makeUser('manager', $this->destination);
+        $transfert = $this->makeTransfertEnTransit(30);
+
+        $this->actingAs($agentDestination)
+            ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $this->saisieApi($transfert))
+            ->assertOk();
+        $this->actingAs($agentDestination)
+            ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['destination_attendue_id' => $this->destination->id])
+            ->assertOk();
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $contexte) => $message === DestinationAttendueReception::TRACE_ABSENCE
+            && $contexte['transfert_id'] === $transfert->id
+            && $contexte['user_id'] === $agentDestination->id
+            && $contexte['route'] === 'api.backoffice.logistique.transferts.reception');
+    }
+
+    public function test_api_reglage_active_destination_perimee_toujours_refusee(): void
+    {
+        config(['logistique.reception_api_destination_obligatoire' => true]);
+        $agentLambanyi = $this->makeUser('manager', $this->lambanyi);
+        $transfert = $this->makeTransfertEnTransit(30);
+        $this->changer($transfert);
+
+        $this->actingAs($agentLambanyi)
+            ->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), $this->saisieApi($transfert) + ['destination_attendue_id' => $this->destination->id])
+            ->assertStatus(422)
+            ->assertJsonPath('message', TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE);
+        $this->actingAs($agentLambanyi)
+            ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['destination_attendue_id' => $this->destination->id])
+            ->assertStatus(422);
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
     }
 
     // ── Permissions et organisations ──────────────────────────────────────────
@@ -862,6 +960,93 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             && $job->payload['title'] === 'Transfert redirigé');
         Bus::assertDispatched(DispatchPushNotificationsJob::class, fn (DispatchPushNotificationsJob $job) => $job->userIds === [$admin->id]
             && $job->payload['title'] === 'Changement de destination');
+    }
+
+    /** Équipe affectée au transfert : un livreur avec compte, un sans compte. */
+    private function affecterEquipe(TransfertLogistique $transfert, array $comptes): EquipeLivraison
+    {
+        $equipe = EquipeLivraison::create([
+            'organization_id' => $this->org->id,
+            'vehicule_id' => $this->vehicule->id,
+            'nom' => 'Équipe Matoto',
+            'is_active' => true,
+        ]);
+        foreach (array_values($comptes) as $ordre => $compte) {
+            $livreur = Livreur::factory()->create([
+                'organization_id' => $this->org->id,
+                'user_id' => $compte?->id,
+            ]);
+            EquipeLivreur::create(['equipe_id' => $equipe->id, 'livreur_id' => $livreur->id, 'role' => 'chauffeur', 'ordre' => $ordre + 1]);
+        }
+        $transfert->update(['equipe_livraison_id' => $equipe->id]);
+
+        return $equipe;
+    }
+
+    public function test_le_livreur_de_l_equipe_affectee_avec_compte_est_notifie(): void
+    {
+        Notification::fake();
+        $compteLivreur = User::factory()->create(['organization_id' => $this->org->id]);
+        $compteInactif = User::factory()->create(['organization_id' => $this->org->id, 'is_active' => false]);
+        $transfert = $this->makeTransfertEnTransit();
+        $this->affecterEquipe($transfert, [$compteLivreur, null, $compteInactif]);
+
+        $this->changer($transfert);
+
+        Notification::assertSentToTimes($compteLivreur, DestinationTransfertChangeeNotification::class, 1);
+        Notification::assertSentTo($compteLivreur, DestinationTransfertChangeeNotification::class, function (DestinationTransfertChangeeNotification $n, array $canaux, User $u) use ($transfert) {
+            $donnees = $n->toArray($u);
+
+            return $donnees['destinataire'] === DestinationTransfertChangeeNotification::LIVREUR
+                && $donnees['resource'] === ['type' => 'transfert_logistique', 'id' => $transfert->id]
+                && str_contains($donnees['message'], 'livrez désormais à Lambanyi (et non plus à Sonfonia)');
+        });
+        Notification::assertNotSentTo($compteInactif, DestinationTransfertChangeeNotification::class);
+        Bus::assertDispatched(DispatchPushNotificationsJob::class, fn (DispatchPushNotificationsJob $job) => $job->userIds === [$compteLivreur->id]
+            && $job->payload['title'] === 'Destination de livraison modifiée'
+            && $job->payload['data'] === ['type' => 'transfer.destination_changed', 'transfert_id' => $transfert->id]);
+    }
+
+    public function test_sans_equipe_ou_sans_compte_aucun_livreur_notifie(): void
+    {
+        Notification::fake();
+        $sansEquipe = $this->makeTransfertEnTransit();
+        $this->changer($sansEquipe);
+
+        $sansCompte = $this->makeTransfertEnTransit();
+        $this->affecterEquipe($sansCompte, [null]);
+        $this->changer($sansCompte);
+
+        Bus::assertNotDispatched(DispatchPushNotificationsJob::class, fn (DispatchPushNotificationsJob $job) => $job->payload['title'] === 'Destination de livraison modifiée');
+    }
+
+    public function test_un_livreur_deja_notifie_comme_agent_ou_auteur_ne_recoit_pas_de_second_message(): void
+    {
+        Notification::fake();
+        $agentLambanyiLivreur = $this->makeUser('manager', $this->lambanyi);
+        $transfert = $this->makeTransfertEnTransit();
+        $this->affecterEquipe($transfert, [$agentLambanyiLivreur, $this->agentSource]);
+
+        $this->changer($transfert);
+
+        Notification::assertSentToTimes($agentLambanyiLivreur, DestinationTransfertChangeeNotification::class, 1);
+        Notification::assertSentTo($agentLambanyiLivreur, DestinationTransfertChangeeNotification::class, fn (DestinationTransfertChangeeNotification $n, array $c, User $u) => $n->toArray($u)['destinataire'] === DestinationTransfertChangeeNotification::NOUVELLE_DESTINATION);
+        Notification::assertNotSentTo($this->agentSource, DestinationTransfertChangeeNotification::class);
+        Bus::assertNotDispatched(DispatchPushNotificationsJob::class, fn (DispatchPushNotificationsJob $job) => $job->payload['title'] === 'Destination de livraison modifiée');
+    }
+
+    public function test_le_livreur_retrouve_la_redirection_dans_ses_notifications_mobiles(): void
+    {
+        $compteLivreur = User::factory()->create(['organization_id' => $this->org->id]);
+        $transfert = $this->makeTransfertEnTransit();
+        $this->affecterEquipe($transfert, [$compteLivreur]);
+
+        $this->changer($transfert);
+
+        $this->actingAs($compteLivreur, 'sanctum')
+            ->getJson('/api/v1/mobile/notifications')
+            ->assertOk()
+            ->assertJsonFragment(['type' => 'transfer.destination_changed', 'titre' => 'Destination de livraison modifiée']);
     }
 
     public function test_messages_des_notifications(): void

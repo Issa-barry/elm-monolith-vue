@@ -44,8 +44,9 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
   L'invalidation la complète si elle manquait (réception antérieure au 07/12/2026 sans trace
   reprise), avec la date d'arrivée réelle qu'elle efface.
 - **TRF-STOCK-009** — La réception (web et API) relit sous le verrou du transfert la destination vue
-  par l'écran (`destination_attendue_id`, obligatoire sur le web, facultatif dans l'API jusqu'au
-  lot 3 de l'ADR 0077) et les droits du réceptionnaire
+  par l'écran (`destination_attendue_id`, obligatoire sur le web ; dans l'API, obligatoire quand le
+  réglage `LOGISTIQUE_RECEPTION_API_DESTINATION_OBLIGATOIRE` est actif, cf. ADR 0077) et les droits
+  du réceptionnaire
   sur la destination en cours : après une redirection, la réception ouverte par l'ancienne
   destination est refusée et rien n'entre en stock.
 
