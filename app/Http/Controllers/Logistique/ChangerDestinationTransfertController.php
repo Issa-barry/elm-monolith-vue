@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Logistique;
 
+use App\Enums\MotifChangementDestination;
 use App\Http\Controllers\Controller;
 use App\Models\TransfertLogistique;
 use App\Services\Logistique\ChangementDestinationTransfertService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ChangerDestinationTransfertController extends Controller
@@ -14,7 +16,8 @@ class ChangerDestinationTransfertController extends Controller
     /**
      * Changer la destination d'un transfert en chargement ou en livraison en cours (ADR 0077, cf.
      * ChangementDestinationTransfertService) : la nouvelle destination réceptionnera, l'ancienne
-     * ne le peut plus. Le motif, obligatoire, est revérifié par le service pour tout appelant.
+     * ne le peut plus. Motif choisi dans MotifChangementDestination ; commentaire obligatoire pour
+     * « Autre », revérifié par le service pour tout appelant.
      */
     public function __invoke(Request $request, TransfertLogistique $transfert_logistique): RedirectResponse
     {
@@ -23,13 +26,21 @@ class ChangerDestinationTransfertController extends Controller
         $data = $request->validate([
             'destination_attendue_id' => ['required', 'string'],
             'nouvelle_destination_id' => ['required', 'string'],
-            'motif' => ['required', 'string', 'max:'.ChangementDestinationTransfertService::MOTIF_LONGUEUR_MAX],
+            'motif' => ['required', Rule::enum(MotifChangementDestination::class)],
+            'commentaire' => [
+                'nullable',
+                'string',
+                'max:'.ChangementDestinationTransfertService::COMMENTAIRE_LONGUEUR_MAX,
+                'required_if:motif,'.MotifChangementDestination::AUTRE->value,
+            ],
             'date_arrivee_prevue' => ['nullable', 'date', 'after_or_equal:today'],
         ], [
             'destination_attendue_id.required' => 'Actualisez la page avant de changer la destination.',
             'nouvelle_destination_id.required' => 'Choisissez la nouvelle destination.',
-            'motif.required' => 'Le motif du changement de destination est obligatoire.',
-            'motif.max' => 'Le motif ne peut pas dépasser 1 000 caractères.',
+            'motif.required' => 'Choisissez le motif du changement.',
+            'motif.enum' => 'Le motif choisi n\'est pas valide.',
+            'commentaire.required_if' => ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_REQUIS,
+            'commentaire.max' => ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_TROP_LONG,
             'date_arrivee_prevue.date' => 'La date d\'arrivée prévue est invalide.',
             'date_arrivee_prevue.after_or_equal' => 'La date d\'arrivée prévue ne peut pas être antérieure à aujourd\'hui.',
         ]);
@@ -39,7 +50,8 @@ class ChangerDestinationTransfertController extends Controller
                 $transfert_logistique,
                 $data['destination_attendue_id'],
                 $data['nouvelle_destination_id'],
-                $data['motif'],
+                MotifChangementDestination::from($data['motif']),
+                $data['commentaire'] ?? null,
                 $data['date_arrivee_prevue'] ?? null,
                 $request->user(),
             );

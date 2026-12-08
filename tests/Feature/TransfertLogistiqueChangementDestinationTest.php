@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MotifChangementDestination;
 use App\Enums\MotifRetourTransfert;
 use App\Enums\SiteStatut;
 use App\Enums\StatutTransfert;
@@ -45,7 +46,8 @@ use Tests\TestCase;
 
 /**
  * Changement de destination d'un transfert parti (ADR 0077) : éligibilité (jamais après une
- * première réception, même invalidée), motif obligatoire, historique de chaque redirection, aucun
+ * première réception, même invalidée), motif choisi dans la liste (commentaire obligatoire pour
+ * « Autre »), historique de chaque redirection, aucun
  * mouvement de stock ni commission, réception commencée effacée, réception concurrente refusée,
  * permission dédiée, notifications.
  */
@@ -57,7 +59,7 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         'logistique.read', 'logistique.update', 'logistique.changer_destination', 'logistique.enregistrer_retour',
     ];
 
-    private const MOTIF = 'Besoin urgent à Lambanyi';
+    private const MOTIF = MotifChangementDestination::DEMANDE_SITE_DESTINATAIRE;
 
     private Organization $org;
 
@@ -190,7 +192,8 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
     private function changer(
         TransfertLogistique $transfert,
         ?Site $nouvelle = null,
-        ?string $motif = self::MOTIF,
+        MotifChangementDestination $motif = self::MOTIF,
+        ?string $commentaire = null,
         ?string $date = null,
         ?User $auteur = null,
         ?string $destinationAttendueId = null,
@@ -200,6 +203,7 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             $destinationAttendueId ?? $transfert->fresh()->site_destination_id,
             ($nouvelle ?? $this->lambanyi)->id,
             $motif,
+            $commentaire,
             $date,
             $auteur ?? $this->agentSource,
         );
@@ -224,7 +228,7 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             ->post("/backoffice/logistique/{$transfert->id}/destination", array_merge([
                 'destination_attendue_id' => $transfert->site_destination_id,
                 'nouvelle_destination_id' => $this->lambanyi->id,
-                'motif' => self::MOTIF,
+                'motif' => self::MOTIF->value,
             ], $donnees));
     }
 
@@ -411,45 +415,123 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
 
     // ── Motif ─────────────────────────────────────────────────────────────────
 
-    public static function motifsInvalides(): array
+    public function test_la_liste_propose_exactement_les_quatre_motifs_dans_l_ordre(): void
+    {
+        $this->assertSame([
+            ['value' => 'erreur_destination_initiale', 'label' => 'Erreur de destination initiale'],
+            ['value' => 'demande_site_destinataire', 'label' => 'Demande du site destinataire'],
+            ['value' => 'demande_direction', 'label' => 'Demande de la direction'],
+            ['value' => 'autre', 'label' => 'Autre'],
+        ], MotifChangementDestination::options());
+    }
+
+    public static function motifsSansCommentaireObligatoire(): array
+    {
+        return [
+            'erreur de destination initiale' => [MotifChangementDestination::ERREUR_DESTINATION_INITIALE],
+            'demande du site destinataire' => [MotifChangementDestination::DEMANDE_SITE_DESTINATAIRE],
+            'demande de la direction' => [MotifChangementDestination::DEMANDE_DIRECTION],
+        ];
+    }
+
+    #[DataProvider('motifsSansCommentaireObligatoire')]
+    public function test_le_commentaire_est_facultatif_hors_motif_autre(MotifChangementDestination $motif): void
+    {
+        $transfert = $this->makeTransfertEnTransit();
+
+        $this->postChangement($transfert, ['motif' => $motif->value])->assertSessionHasNoErrors();
+        $this->changer($transfert, $this->kipe, $motif, '  Précision libre  ');
+
+        $traces = $this->activites($transfert, 'destination_changee');
+        $sansCommentaire = $traces->firstWhere(fn ($a) => $a->details['nouvelle_destination_id'] === $this->lambanyi->id)->details;
+        $avecCommentaire = $traces->firstWhere(fn ($a) => $a->details['nouvelle_destination_id'] === $this->kipe->id)->details;
+
+        $this->assertSame($this->kipe->id, $transfert->fresh()->site_destination_id);
+        $this->assertSame($motif->label(), $sansCommentaire['motif']);
+        $this->assertSame($motif->value, $sansCommentaire['motif_code']);
+        $this->assertNull($sansCommentaire['commentaire']);
+        $this->assertSame('Précision libre', $avecCommentaire['commentaire']);
+    }
+
+    public function test_le_motif_autre_est_accepte_avec_un_commentaire(): void
+    {
+        $transfert = $this->makeTransfertEnTransit();
+
+        $this->postChangement($transfert, ['motif' => 'autre', 'commentaire' => '  Route coupée vers Sonfonia  '])
+            ->assertSessionHasNoErrors();
+
+        $details = $this->activites($transfert, 'destination_changee')->sole()->details;
+        $this->assertSame($this->lambanyi->id, $transfert->fresh()->site_destination_id);
+        $this->assertSame('Autre', $details['motif']);
+        $this->assertSame('autre', $details['motif_code']);
+        $this->assertSame('Route coupée vers Sonfonia', $details['commentaire']);
+    }
+
+    public static function commentairesAbsents(): array
     {
         return [
             'absent' => [null],
             'vide' => [''],
             'espaces' => ['   '],
             'blancs divers' => ["\n\t  "],
-            'trop long' => [str_repeat('a', 1001)],
         ];
     }
 
-    #[DataProvider('motifsInvalides')]
-    public function test_le_service_refuse_un_motif_invalide(?string $motif): void
+    #[DataProvider('commentairesAbsents')]
+    public function test_le_motif_autre_sans_commentaire_est_refuse_par_le_service(?string $commentaire): void
     {
         $transfert = $this->makeTransfertEnTransit();
 
-        $this->assertRefuse(fn () => $this->changer($transfert, motif: $motif), 'motif');
+        $this->assertRefuse(
+            fn () => $this->changer($transfert, motif: MotifChangementDestination::AUTRE, commentaire: $commentaire),
+            'commentaire',
+            ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_REQUIS,
+        );
         $this->assertSame($this->destination->id, $transfert->fresh()->site_destination_id);
+        $this->assertCount(0, $this->activites($transfert, 'destination_changee'));
     }
 
-    public function test_le_motif_est_enregistre_sans_ses_espaces_de_bord_jusqu_a_1000_caracteres(): void
+    public function test_le_commentaire_est_limite_a_1000_caracteres_sans_ses_espaces_de_bord(): void
     {
         $transfert = $this->makeTransfertEnTransit();
         $long = str_repeat('é', 1000);
 
-        $this->changer($transfert, motif: "  {$long}  ");
+        $this->assertRefuse(
+            fn () => $this->changer($transfert, motif: MotifChangementDestination::AUTRE, commentaire: str_repeat('a', 1001)),
+            'commentaire',
+            ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_TROP_LONG,
+        );
 
-        $this->assertSame($long, $this->activites($transfert, 'destination_changee')->first()->details['motif']);
+        $this->changer($transfert, motif: MotifChangementDestination::AUTRE, commentaire: "  {$long}  ");
+
+        $this->assertSame($long, $this->activites($transfert, 'destination_changee')->sole()->details['commentaire']);
     }
 
-    public function test_le_controleur_refuse_un_motif_vide_espaces_ou_trop_long(): void
+    public function test_le_controleur_refuse_un_motif_absent_ou_hors_liste(): void
     {
         $transfert = $this->makeTransfertEnTransit();
 
-        $this->postChangement($transfert, ['motif' => '   '])->assertSessionHasErrors('motif');
-        $this->postChangement($transfert, ['motif' => str_repeat('a', 1001)])->assertSessionHasErrors('motif');
-        $this->postChangement($transfert, ['motif' => null])->assertSessionHasErrors('motif');
+        $this->postChangement($transfert, ['motif' => null])->assertSessionHasErrors(['motif' => 'Choisissez le motif du changement.']);
+        $this->postChangement($transfert, ['motif' => 'Besoin urgent à Lambanyi'])->assertSessionHasErrors('motif');
+        $this->postChangement($transfert, ['motif' => 'AUTRE'])->assertSessionHasErrors('motif');
 
         $this->assertSame($this->destination->id, $transfert->fresh()->site_destination_id);
+        $this->assertCount(0, $this->activites($transfert, 'destination_changee'));
+    }
+
+    public function test_le_controleur_refuse_autre_sans_commentaire_et_un_commentaire_trop_long(): void
+    {
+        $transfert = $this->makeTransfertEnTransit();
+
+        $this->postChangement($transfert, ['motif' => 'autre'])
+            ->assertSessionHasErrors(['commentaire' => ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_REQUIS]);
+        $this->postChangement($transfert, ['motif' => 'autre', 'commentaire' => '   '])
+            ->assertSessionHasErrors(['commentaire' => ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_REQUIS]);
+        $this->postChangement($transfert, ['motif' => 'demande_direction', 'commentaire' => str_repeat('a', 1001)])
+            ->assertSessionHasErrors(['commentaire' => ChangementDestinationTransfertService::MESSAGE_COMMENTAIRE_TROP_LONG]);
+
+        $this->assertSame($this->destination->id, $transfert->fresh()->site_destination_id);
+        $this->assertCount(0, $this->activites($transfert, 'destination_changee'));
     }
 
     // ── Destination ───────────────────────────────────────────────────────────
@@ -509,10 +591,10 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $transfert = $this->makeTransfertEnTransit();
 
         Carbon::setTestNow('2026-12-07 09:15:00');
-        $this->changer($transfert, $this->lambanyi, 'Premier motif');
+        $this->changer($transfert, $this->lambanyi, MotifChangementDestination::ERREUR_DESTINATION_INITIALE);
         Carbon::setTestNow('2026-12-07 11:40:00');
         $admin = $this->makeUser('admin_entreprise', $this->siege);
-        $this->changer($transfert, $this->kipe, 'Second motif', auteur: $admin);
+        $this->changer($transfert, $this->kipe, MotifChangementDestination::AUTRE, 'Client absent à Lambanyi', auteur: $admin);
         Carbon::setTestNow();
 
         $this->lambanyi->update(['nom' => 'Lambanyi Nord']);
@@ -527,7 +609,9 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             'ancienne_destination' => 'Sonfonia',
             'nouvelle_destination_id' => $this->lambanyi->id,
             'nouvelle_destination' => 'Lambanyi',
-            'motif' => 'Premier motif',
+            'motif' => 'Erreur de destination initiale',
+            'motif_code' => 'erreur_destination_initiale',
+            'commentaire' => null,
             'statut' => 'transit',
             'statut_label' => 'Livraison en cours',
             'ancienne_date_arrivee_prevue' => today()->toDateString(),
@@ -537,7 +621,9 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $this->assertSame($admin->id, $traces[1]->user_id);
         $this->assertSame('Lambanyi', $traces[1]->details['ancienne_destination']);
         $this->assertSame('Kipé', $traces[1]->details['nouvelle_destination']);
-        $this->assertSame('Second motif', $traces[1]->details['motif']);
+        $this->assertSame('Autre', $traces[1]->details['motif']);
+        $this->assertSame('autre', $traces[1]->details['motif_code']);
+        $this->assertSame('Client absent à Lambanyi', $traces[1]->details['commentaire']);
         $this->assertSame('a changé la destination du transfert', $traces[1]->action_label);
     }
 
@@ -943,7 +1029,9 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $pour = fn (string $destinataire) => fn (DestinationTransfertChangeeNotification $n, array $canaux, User $u) => $canaux === ['database']
             && $n->toArray($u)['destinataire'] === $destinataire
             && $n->toArray($u)['resource'] === ['type' => 'transfert_logistique', 'id' => $transfert->id]
-            && $n->toArray($u)['motif'] === self::MOTIF;
+            && $n->toArray($u)['motif'] === self::MOTIF->label()
+            && $n->toArray($u)['motif_code'] === self::MOTIF->value
+            && $n->toArray($u)['commentaire'] === null;
 
         Notification::assertSentTo($agentNouvelle, DestinationTransfertChangeeNotification::class, $pour(DestinationTransfertChangeeNotification::NOUVELLE_DESTINATION));
         // Un administrateur rattaché à la nouvelle destination ne reçoit que le message à réceptionner.
@@ -1058,7 +1146,9 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             'site_source' => 'Matoto',
             'ancienne_destination' => 'Sonfonia',
             'nouvelle_destination' => 'Lambanyi',
-            'motif' => self::MOTIF,
+            'motif' => self::MOTIF->label(),
+            'motif_code' => self::MOTIF->value,
+            'commentaire' => null,
             'auteur' => 'Agent',
             'change_le' => now()->toIso8601String(),
         ];
@@ -1069,7 +1159,21 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
         $this->assertSame('transfert_destination_changee', $nouvelle['type']);
         $this->assertStringContainsString('désormais destiné à Lambanyi (au lieu de Sonfonia)', $nouvelle['message']);
         $this->assertStringContainsString("n'est plus destiné à Sonfonia : il est redirigé vers Lambanyi", $ancienne['message']);
-        $this->assertStringContainsString(self::MOTIF, $ancienne['message']);
+        $this->assertStringEndsWith('Motif : Demande du site destinataire', $ancienne['message']);
+
+        $avecCommentaire = array_merge($changement, [
+            'motif' => 'Autre',
+            'motif_code' => 'autre',
+            'commentaire' => 'Route coupée vers Sonfonia',
+        ]);
+        $admin = (new DestinationTransfertChangeeNotification($avecCommentaire, DestinationTransfertChangeeNotification::ADMINISTRATEUR))->toArray($this->agentSource);
+        $this->assertStringEndsWith('Motif : Autre — Route coupée vers Sonfonia', $admin['message']);
+        $this->assertSame('Route coupée vers Sonfonia', $admin['commentaire']);
+        $this->assertSame('autre', $admin['motif_code']);
+
+        $long = (new DestinationTransfertChangeeNotification(array_merge($avecCommentaire, ['commentaire' => str_repeat('x', 400)]), DestinationTransfertChangeeNotification::ADMINISTRATEUR))->toArray($this->agentSource);
+        $this->assertStringEndsWith('...', $long['message']);
+        $this->assertSame(400, mb_strlen($long['commentaire']));
     }
 
     public function test_une_redirection_refusee_ne_notifie_rien(): void

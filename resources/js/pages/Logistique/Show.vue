@@ -17,6 +17,7 @@ import {
 } from '@/lib/saisieQuantites';
 import ChangerDestinationDialog, {
     type DestinationPossible,
+    type MotifChangementDestination,
 } from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
@@ -229,6 +230,7 @@ const props = defineProps<{
     /** Changement de destination (ADR 0077) : statut, première réception, permission et périmètre. */
     can_changer_destination: boolean;
     destinations_possibles: DestinationPossible[];
+    motifs_changement_destination: MotifChangementDestination[];
     date_du_jour: string;
     activites: Activite[];
 }>();
@@ -2195,6 +2197,7 @@ function activiteDotClass(action: string): string {
             :date-arrivee-prevue="transfert.date_arrivee_prevue"
             :date-du-jour="date_du_jour"
             :destinations="destinations_possibles"
+            :motifs="motifs_changement_destination"
         />
 
         <!-- ══ Dialog : Valider la réception ══════════════════════════════════ -->
@@ -2455,6 +2458,16 @@ function activiteDotClass(action: string): string {
                                     </dt>
                                     <dd class="inline whitespace-pre-line">
                                         {{ activite.details.motif }}
+                                    </dd>
+                                </div>
+                                <div v-if="activite.details.commentaire">
+                                    <dt class="inline text-muted-foreground">
+                                        Commentaire :
+                                    </dt>
+                                    <dd
+                                        class="inline [overflow-wrap:anywhere] whitespace-pre-line"
+                                    >
+                                        {{ activite.details.commentaire }}
                                     </dd>
                                 </div>
                             </dl>

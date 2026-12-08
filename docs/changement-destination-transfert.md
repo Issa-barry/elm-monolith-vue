@@ -2,7 +2,8 @@
 
 > **Statut** : lots 1 (serveur), 2 (écran web, cloche) et 3 (API de réception, application pro,
 > notification du livreur) en place ·
-> **Dernière vérification** : 07/12/2026, d'après `ChangementDestinationTransfertService`,
+> **Dernière vérification** : 08/12/2026 (motif choisi dans une liste), d'après
+> `ChangementDestinationTransfertService`, `MotifChangementDestination`,
 > `tests/Feature/TransfertLogistiqueChangementDestinationTest.php`,
 > `tests/Feature/TransfertChangementDestinationConcurrenceTest.php`,
 > `tests/Feature/TransfertChangementDestinationEcranTest.php` — cf.
@@ -35,9 +36,20 @@ date d'arrivée réelle : le statut seul ne suffit pas).
   statut (actif, inactif, suspendu) : même règle qu'à la création d'un transfert (décision du
   07/12/2026). Il doit être différent du site source (faire revenir la marchandise est un
   [retour](retour-transfert.md)) et de la destination actuelle.
-- **CHG-DEST-002 — Motif obligatoire.** Texte libre, sans valeur par défaut, 1 000 caractères au plus
-  après retrait des espaces de début et de fin ; un motif fait d'espaces est refusé. Contrôlé par la
-  requête HTTP **et** par le service.
+- **CHG-DEST-002 — Motif obligatoire, choisi dans une liste** (depuis le 08/12/2026 ; auparavant
+  texte libre). Quatre motifs, sans valeur par défaut (`App\Enums\MotifChangementDestination`) :
+
+  | Code | Libellé | Commentaire |
+  |---|---|---|
+  | `erreur_destination_initiale` | Erreur de destination initiale | facultatif |
+  | `demande_site_destinataire` | Demande du site destinataire | facultatif |
+  | `demande_direction` | Demande de la direction | facultatif |
+  | `autre` | Autre | **obligatoire** |
+
+  Le commentaire explique la raison du changement : 1 000 caractères au plus après retrait des
+  espaces de début et de fin ; fait d'espaces, il est absent (donc refusé pour « Autre »). Un motif
+  hors liste (dont un ancien texte libre) est refusé. Contrôlé par la requête HTTP **et** par le
+  service.
 - **CHG-DEST-003 — Date d'arrivée prévue.** Facultative ; jamais antérieure à aujourd'hui ; absente,
   la date actuelle est conservée. Aucune autre date du transfert n'est modifiée.
 - **CHG-DEST-004 — Aucun stock, aucune commission.** Aucun mouvement n'est écrit : la sortie du
@@ -51,8 +63,10 @@ date d'arrivée réelle : le statut seul ne suffit pas).
   destination (saisie de l'API avant validation) sont effacées ; l'historique garde ce qui a été
   effacé.
 - **CHG-DEST-007 — Historique.** Chaque changement ajoute une activité `destination_changee`
-  (ancienne et nouvelle destination avec leurs noms du moment, motif, statut, ancienne et nouvelle
-  date d'arrivée prévue), avec son auteur et son heure. Aucune entrée n'est modifiée ni supprimée ;
+  (ancienne et nouvelle destination avec leurs noms du moment, libellé du motif figé dans `motif`,
+  son code dans `motif_code`, `commentaire` ou `null`, statut, ancienne et nouvelle date d'arrivée
+  prévue), avec son auteur et son heure. Les changements enregistrés avant le 08/12/2026 gardent
+  leur motif en texte libre, sans code ni commentaire. Aucune entrée n'est modifiée ni supprimée ;
   plusieurs redirections successives sont permises. Lisible par tout utilisateur qui peut ouvrir la
   fiche (`logistique.read`, même organisation).
 - **CHG-DEST-008 — Concurrence.** Changement, effacement de la réception commencée et historique
@@ -97,7 +111,9 @@ message (nouvelle destination, sinon ancienne, sinon livreur, sinon administrate
 reçoit pas. Livreurs : ceux de l'équipe affectée (`equipe_livraison_id`) dont le compte est retrouvé
 comme pour « Transfert créé » (`BeneficiaireUserResolver`) ; sans équipe affectée ou sans compte,
 aucun livreur n'est notifié. L'application livreur affiche la notification dans sa liste habituelle.
-Type API : `transfer.destination_changed`.
+Type API : `transfer.destination_changed`. Chaque message se termine par « Motif : <libellé> »,
+suivi de « — <commentaire> » s'il y en a un (150 caractères au plus pour cette partie) ; les données
+de la notification portent `motif` (libellé), `motif_code` et `commentaire`.
 
 Cloche du back-office web : section « Transferts redirigés » (5 plus récentes non lues, réservée aux
 détenteurs de `logistique.read`). Ouvrir une notification la marque lue, avec les autres
@@ -112,14 +128,18 @@ autre utilisateur ou d'un autre type est introuvable (404).
   annulé, retourné ni après une première réception, super administrateur compris.
 - Fenêtre : référence, site d'origine et destination actuelle en lecture seule ; nouvelle
   destination (sites non supprimés de l'organisation hors source et destination actuelle, statut
-  affiché s'il n'est pas actif), motif obligatoire (compteur sur 1 000), date d'arrivée prévue
-  facultative (date du jour du serveur comme minimum ; vide = date conservée). Deuxième étape de
+  affiché s'il n'est pas actif), motif obligatoire dans une liste déroulante (« Choisir un motif »),
+  commentaire toujours visible : « Commentaire (facultatif) », ou « Commentaire * » quand « Autre »
+  est choisi (compteur sur 1 000), date d'arrivée prévue facultative (date du jour du serveur comme
+  minimum ; vide = date conservée). La confirmation reprend le libellé du motif et le commentaire.
+  Deuxième étape de
   confirmation explicite, avec l'avertissement : la nouvelle destination devient responsable de la
   réception, l'ancienne perd son droit de réceptionner, chaque changement reste dans l'historique.
 - La fenêtre envoie toujours la destination affichée ; un refus du serveur (destination périmée,
   règle métier) la ramène à la saisie, valeurs conservées. Envoi unique, fermeture bloquée pendant
   l'enregistrement.
-- Historique de la fiche : ancienne → nouvelle destination, motif, auteur, date et heure, statut au
+- Historique de la fiche : ancienne → nouvelle destination, motif, commentaire s'il existe, auteur,
+  date et heure, statut au
   moment du changement, date d'arrivée prévue si elle a changé ; l'effacement d'une réception
   commencée a sa propre ligne.
 
@@ -173,5 +193,5 @@ l'application ». Ordre à suivre, sans raccourci :
 
 | Canal | Route |
 |---|---|
-| Web | `POST /backoffice/logistique/{transfert}/destination` (`logistique.destination.update`) : `destination_attendue_id`, `nouvelle_destination_id`, `motif`, `date_arrivee_prevue` facultative |
+| Web | `POST /backoffice/logistique/{transfert}/destination` (`logistique.destination.update`) : `destination_attendue_id`, `nouvelle_destination_id`, `motif` (code de la liste), `commentaire` (obligatoire si `motif=autre`), `date_arrivee_prevue` facultative |
 | API | aucun point d'entrée de redirection (hors périmètre du lot 3, à décider si le besoin apparaît) ; réception : voir « Réception par l'API » |

@@ -39,7 +39,8 @@ class DestinationTransfertChangeeNotification extends Notification
     public function toArray(object $notifiable): array
     {
         $c = $this->changement;
-        $motif = Str::limit($c['motif'], 150);
+        $commentaire = $c['commentaire'] ?? null;
+        $motif = Str::limit($commentaire === null ? $c['motif'] : "{$c['motif']} — {$commentaire}", 150);
 
         [$titre, $message] = match ($this->destinataire) {
             self::NOUVELLE_DESTINATION => [
@@ -74,6 +75,8 @@ class DestinationTransfertChangeeNotification extends Notification
             'ancienne_destination' => $c['ancienne_destination'],
             'nouvelle_destination' => $c['nouvelle_destination'],
             'motif' => $c['motif'],
+            'motif_code' => $c['motif_code'] ?? null,
+            'commentaire' => $commentaire,
             'auteur' => $c['auteur'],
             'change_le' => $c['change_le'],
         ];

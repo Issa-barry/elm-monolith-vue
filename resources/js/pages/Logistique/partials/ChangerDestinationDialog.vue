@@ -17,7 +17,14 @@ export interface DestinationPossible {
     statut_label: string | null;
 }
 
-const MOTIF_MAX = 1000;
+/** Motif proposé par le serveur (MotifChangementDestination). */
+export interface MotifChangementDestination {
+    value: string;
+    label: string;
+}
+
+const COMMENTAIRE_MAX = 1000;
+const MOTIF_AUTRE = 'autre';
 
 const props = defineProps<{
     visible: boolean;
@@ -31,6 +38,7 @@ const props = defineProps<{
     /** Date du jour selon le serveur (AAAA-MM-JJ), borne basse de la date d'arrivée prévue. */
     dateDuJour: string;
     destinations: DestinationPossible[];
+    motifs: MotifChangementDestination[];
 }>();
 
 const emit = defineEmits<{
@@ -41,19 +49,21 @@ const toast = useToast();
 const processing = ref(false);
 const etape = ref<'saisie' | 'confirmation'>('saisie');
 const nouvelleDestinationId = ref<string | null>(null);
-const motif = ref('');
+const motif = ref<string | null>(null);
+const commentaire = ref('');
 const dateArrivee = ref('');
 const erreurs = ref<Record<string, string>>({});
 const erreursGenerales = ref<string[]>([]);
 
-// Réinitialisé à chaque ouverture : jamais de motif prérempli (CHG-DEST-002).
+// Réinitialisé à chaque ouverture : jamais de motif présélectionné (CHG-DEST-002).
 watch(
     () => props.visible,
     (open) => {
         if (!open) return;
         etape.value = 'saisie';
         nouvelleDestinationId.value = null;
-        motif.value = '';
+        motif.value = null;
+        commentaire.value = '';
         dateArrivee.value = '';
         erreurs.value = {};
         erreursGenerales.value = [];
@@ -74,7 +84,22 @@ const nouvelleDestinationNom = computed(
             ?.nom ?? null,
 );
 
-const motifNettoye = computed(() => motif.value.trim());
+const motifLabel = computed(
+    () => props.motifs.find((m) => m.value === motif.value)?.label ?? null,
+);
+
+const commentaireRequis = computed(() => motif.value === MOTIF_AUTRE);
+
+const commentaireNettoye = computed(() => commentaire.value.trim());
+
+// Passer de « Autre » à un autre motif rend le commentaire facultatif : l'erreur ne vaut plus.
+watch(motif, () => {
+    if (!commentaireRequis.value && erreurs.value.commentaire) {
+        const reste = { ...erreurs.value };
+        delete reste.commentaire;
+        erreurs.value = reste;
+    }
+});
 
 function dateAffichee(iso: string): string {
     const [annee, mois, jour] = iso.split('-');
@@ -87,10 +112,13 @@ function controler(): Record<string, string> {
     if (!nouvelleDestinationId.value) {
         e.nouvelle_destination_id = 'Choisissez la nouvelle destination.';
     }
-    if (motifNettoye.value === '') {
-        e.motif = 'Le motif du changement est obligatoire.';
-    } else if (motifNettoye.value.length > MOTIF_MAX) {
-        e.motif = `Le motif ne peut pas dépasser ${MOTIF_MAX} caractères.`;
+    if (!motif.value) {
+        e.motif = 'Choisissez le motif du changement.';
+    }
+    if (commentaireRequis.value && commentaireNettoye.value === '') {
+        e.commentaire = 'Précisez la raison du changement de destination.';
+    } else if (commentaireNettoye.value.length > COMMENTAIRE_MAX) {
+        e.commentaire = 'Le commentaire ne peut pas dépasser 1 000 caractères.';
     }
     if (dateArrivee.value !== '' && dateArrivee.value < props.dateDuJour) {
         e.date_arrivee_prevue =
@@ -113,7 +141,12 @@ function onUpdateVisible(value: boolean): void {
     emit('update:visible', value);
 }
 
-const CHAMPS = ['nouvelle_destination_id', 'motif', 'date_arrivee_prevue'];
+const CHAMPS = [
+    'nouvelle_destination_id',
+    'motif',
+    'commentaire',
+    'date_arrivee_prevue',
+];
 
 function confirmer(): void {
     if (processing.value) return;
@@ -125,7 +158,8 @@ function confirmer(): void {
         {
             destination_attendue_id: props.destinationActuelleId,
             nouvelle_destination_id: nouvelleDestinationId.value,
-            motif: motifNettoye.value,
+            motif: motif.value,
+            commentaire: commentaireNettoye.value || null,
             date_arrivee_prevue: dateArrivee.value || null,
         },
         {
@@ -255,22 +289,60 @@ function confirmer(): void {
                         for="changer-destination-motif"
                         >Motif du changement *</label
                     >
-                    <Textarea
-                        id="changer-destination-motif"
+                    <Select
                         v-model="motif"
-                        rows="3"
-                        :maxlength="MOTIF_MAX"
+                        input-id="changer-destination-motif"
+                        :options="motifs"
+                        option-label="label"
+                        option-value="value"
+                        placeholder="Choisir un motif"
+                        append-to="self"
                         :disabled="processing"
                         :invalid="!!erreurs.motif"
                         class="w-full"
+                        data-testid="changer-destination-motif"
+                    />
+                    <p
+                        v-if="erreurs.motif"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ erreurs.motif }}
+                    </p>
+                </div>
+
+                <div>
+                    <label
+                        class="mb-1 block text-xs font-medium text-muted-foreground"
+                        for="changer-destination-commentaire"
+                        data-testid="changer-destination-commentaire-label"
+                        >Commentaire{{
+                            commentaireRequis ? ' *' : ' (facultatif)'
+                        }}</label
+                    >
+                    <Textarea
+                        id="changer-destination-commentaire"
+                        v-model="commentaire"
+                        rows="3"
+                        :maxlength="COMMENTAIRE_MAX"
+                        :placeholder="
+                            commentaireRequis
+                                ? 'Expliquez précisément la raison du changement'
+                                : ''
+                        "
+                        :disabled="processing"
+                        :invalid="!!erreurs.commentaire"
+                        class="w-full"
                     />
                     <div class="mt-1 flex justify-between gap-2 text-xs">
-                        <span v-if="erreurs.motif" class="text-destructive">{{
-                            erreurs.motif
-                        }}</span>
+                        <span
+                            v-if="erreurs.commentaire"
+                            class="text-destructive"
+                            >{{ erreurs.commentaire }}</span
+                        >
                         <span v-else />
                         <span class="text-muted-foreground tabular-nums"
-                            >{{ motifNettoye.length }} / {{ MOTIF_MAX }}</span
+                            >{{ commentaireNettoye.length }} /
+                            {{ COMMENTAIRE_MAX }}</span
                         >
                     </div>
                 </div>
@@ -314,8 +386,12 @@ function confirmer(): void {
             <dl class="mb-4 space-y-2 text-sm">
                 <div>
                     <dt class="text-xs text-muted-foreground">Motif</dt>
+                    <dd>{{ motifLabel }}</dd>
+                </div>
+                <div v-if="commentaireNettoye">
+                    <dt class="text-xs text-muted-foreground">Commentaire</dt>
                     <dd class="[overflow-wrap:anywhere] whitespace-pre-line">
-                        {{ motifNettoye }}
+                        {{ commentaireNettoye }}
                     </dd>
                 </div>
                 <div>
