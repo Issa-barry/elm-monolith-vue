@@ -348,9 +348,28 @@ class CommissionE2eFixturesController extends Controller
                 'statut' => StatutTransfert::CHARGEMENT,
                 'created_by' => $request->user()->id,
             ]);
+            // Seul un produit Fabricable ouvre droit à commission sur un transfert (ADR 0078) : jumeau
+            // Fabricable du produit de la fixture, même catégorie donc même barème.
+            $produitTransfere = Produit::create([
+                'organization_id' => $vehicule->organization_id,
+                'nom' => $variante->produit->nom.' (transfert)',
+                'produit_type_id' => ProduitType::where('organization_id', $vehicule->organization_id)->where('code', 'fabricable')->value('id'),
+                'categorie_id' => $variante->produit->categorie_id,
+                'statut' => 'actif',
+            ]);
+            $varianteTransferee = ProduitVariante::create([
+                'organization_id' => $vehicule->organization_id,
+                'produit_id' => $produitTransfere->id,
+                'is_default' => true,
+                'is_active' => true,
+                'prix_vente' => 2000,
+                'prix_usine' => 1500,
+                'prix_achat' => 1500,
+                'cout' => 1000,
+            ]);
             TransfertLigne::create([
                 'transfert_logistique_id' => $source->id,
-                'variante_id' => $variante->id,
+                'variante_id' => $varianteTransferee->id,
                 'quantite_demandee' => $quantite,
                 'quantite_chargee' => $quantite,
             ]);

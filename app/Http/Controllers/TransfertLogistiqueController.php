@@ -27,6 +27,7 @@ use App\Services\Commission\CommissionPartageLivraisonCategorieChecker;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\VehiculeCapaciteService;
+use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Periodes\Periode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -1017,7 +1018,11 @@ class TransfertLogistiqueController extends Controller
             return;
         }
 
-        $categorieIds = CommissionPartageLivraisonCategorieChecker::categorieIdsDepuisLignes($data['lignes'] ?? []);
+        // Seules les lignes Fabricable ouvrent droit à commission (ADR 0078) : le partage d'une
+        // catégorie de matériel n'est jamais exigé.
+        $categorieIds = CommissionPartageLivraisonCategorieChecker::categorieIdsDepuisLignes(
+            EligibiliteCommissionTransfert::lignesSaisiesEligibles($data['lignes'] ?? []),
+        );
 
         // Partage CONFORME exigé (somme exacte + chaque membre actif présent), plus seulement
         // existant — décision du 24/09/2026, même juge que la vente.

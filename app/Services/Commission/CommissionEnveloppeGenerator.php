@@ -34,6 +34,7 @@ use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
 use App\Services\PeriodeCalculatorService;
 use App\Services\PeriodePaiementService;
+use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Database\TransactionAnnulee;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
@@ -286,10 +287,16 @@ class CommissionEnveloppeGenerator
     /**
      * Site cible toujours le site SOURCE du transfert, jamais la destination, et toujours
      * explicite (jamais une stratégie d'ancrage implicite) — décision produit explicite.
+     *
+     * Seules les lignes de produits Fabricable entrent dans le calcul (ADR 0078) : les autres sont
+     * écartées ici, avant toute résolution de barème (règle globale comprise), pour tous les
+     * bénéficiaires, et transmises au contexte pour être tracées dans la tentative.
      */
     private static function contexteDepuisTransfertLogistique(TransfertLogistique $transfert, string $champQuantite): CommissionOperationContext
     {
-        $transfert->loadMissing(['lignes.variante.produit.categorie', 'vehicule.equipe.membres.livreur', 'vehicule.proprietaire', 'siteSource']);
+        $transfert->loadMissing(['lignes.variante.produit.categorie', 'lignes.variante.produit.produitType', 'vehicule.equipe.membres.livreur', 'vehicule.proprietaire', 'siteSource']);
+
+        ['eligibles' => $lignesEligibles, 'exclues' => $lignesExclues] = EligibiliteCommissionTransfert::repartir($transfert->lignes);
 
         $verbeEvenement = $champQuantite === 'quantite_recue' ? 'réceptionné' : 'chargé';
 
@@ -304,7 +311,7 @@ class CommissionEnveloppeGenerator
             earnedAt: $transfert->date_arrivee_reelle ? Carbon::instance($transfert->date_arrivee_reelle) : Carbon::today(),
             sourceLigneType: TransfertLigne::class,
             quantiteField: $champQuantite,
-            lignes: $transfert->lignes,
+            lignes: $lignesEligibles,
             // Toujours true : un TransfertLogistique exige structurellement un véhicule
             // (contrairement à une CommandeVente) — aucun équivalent de
             // commission_eligible_snapshot ici, comportement inchangé.
@@ -315,6 +322,9 @@ class CommissionEnveloppeGenerator
             notifVerbeEvenement: $verbeEvenement,
             notifUrlPath: '/backoffice/logistique/',
             notifActionLabel: 'Voir le transfert',
+            lignesExclues: $lignesExclues
+                ->map(fn (TransfertLigne $ligne) => EligibiliteCommissionTransfert::trace($ligne, $champQuantite))
+                ->all(),
         );
     }
 
@@ -403,7 +413,11 @@ class CommissionEnveloppeGenerator
                     'motif_erreur' => empty($erreursCibles) ? null : implode(' | ', $erreursCibles),
                     // `cibles` : une entrée structurée par cible en échec (code de motif, montant
                     // attendu, contexte de diagnostic) — lue par CommissionMonitoringService.
-                    'detail_erreur' => empty($erreursCibles) ? null : ['erreurs' => $erreursCibles, 'cibles' => $erreursDetaillees],
+                    // `lignes_exclues` : lignes écartées avant le calcul (ADR 0078), même en SUCCES.
+                    'detail_erreur' => self::detailTentative(
+                        empty($erreursCibles) ? [] : ['erreurs' => $erreursCibles, 'cibles' => $erreursDetaillees],
+                        $ctx,
+                    ),
                     'declenchee_par' => $declenchePar->value,
                     'created_by' => $declencheurUserId,
                 ]);
@@ -442,7 +456,10 @@ class CommissionEnveloppeGenerator
 
                 // Alerte régularisation : succès total mais 0 enveloppe (aucun barème nulle
                 // part, cas silencieux légitime), ou au moins une cible en erreur (PARTIEL/ERREUR).
-                if (! $auMoinsUneEnveloppe || ! empty($erreursCibles)) {
+                // Jamais pour une opération sans aucune ligne éligible (transfert de matériel seul,
+                // ADR 0078) : aucune commission n'y est due, ce n'est pas un oubli de barème.
+                $aucuneLigneEligible = $ctx->lignes->isEmpty() && ! empty($ctx->lignesExclues);
+                if ((! $auMoinsUneEnveloppe && ! $aucuneLigneEligible) || ! empty($erreursCibles)) {
                     $motif = empty($erreursCibles) ? null : implode(' | ', $erreursCibles);
                     DB::afterCommit(fn () => self::alerterCommissionManquante($ctx, $declencheurUserId, $motif, $declenchePar));
                 }
@@ -475,14 +492,14 @@ class CommissionEnveloppeGenerator
                     'processus_id' => $processus->id,
                     'statut' => CommissionGenerationStatut::ERREUR->value,
                     'motif_erreur' => $e->getMessage(),
-                    'detail_erreur' => ['erreurs' => [$e->getMessage()], 'cibles' => [[
+                    'detail_erreur' => self::detailTentative(['erreurs' => [$e->getMessage()], 'cibles' => [[
                         'cible' => null,
                         'cle' => null,
                         'code' => CommissionMotifNonGeneration::ERREUR_TECHNIQUE->value,
                         'message' => $e->getMessage(),
                         'montant_attendu' => null,
                         'contexte' => [],
-                    ]]],
+                    ]]], $ctx),
                     'declenchee_par' => $declenchePar->value,
                     'created_by' => $declencheurUserId,
                 ]);
@@ -495,6 +512,22 @@ class CommissionEnveloppeGenerator
                 // reste "à régulariser", jamais rollbackée.
             }
         });
+    }
+
+    /**
+     * Détail enregistré sur la tentative : erreurs par cible éventuelles et lignes écartées avant
+     * le calcul (ADR 0078). Null quand il n'y a ni l'un ni l'autre, comme avant.
+     *
+     * @param  array<string, mixed>  $erreurs
+     * @return array<string, mixed>|null
+     */
+    private static function detailTentative(array $erreurs, CommissionOperationContext $ctx): ?array
+    {
+        if (! empty($ctx->lignesExclues)) {
+            $erreurs['lignes_exclues'] = $ctx->lignesExclues;
+        }
+
+        return $erreurs === [] ? null : $erreurs;
     }
 
     /**

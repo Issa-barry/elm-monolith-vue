@@ -131,7 +131,7 @@ class ReceptionValidationAdminTest extends TestCase
         $this->categorie = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Eau 19L']);
         $this->produit = $this->makeProduitAvecVariante(
             $this->org,
-            ['nom' => 'Eau 19L', 'categorie_id' => $this->categorie->id],
+            ['nom' => 'Eau 19L', 'type' => 'fabricable', 'categorie_id' => $this->categorie->id],
             ['prix_vente' => 5000],
         );
     }

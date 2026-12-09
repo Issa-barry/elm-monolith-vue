@@ -252,7 +252,7 @@ class CommissionGenereeNotificationTest extends TestCase
             'effective_from' => now()->subDay(),
         ]);
 
-        $produit = $this->makeProduitAvecVariante($org, ['nom' => 'Eau 19L '.uniqid(), 'categorie_id' => $categorie->id], ['prix_vente' => 5000]);
+        $produit = $this->makeProduitAvecVariante($org, ['nom' => 'Eau 19L '.uniqid(), 'type' => 'fabricable', 'categorie_id' => $categorie->id], ['prix_vente' => 5000]);
         $variante = $produit->variantePrincipale()->first();
         $this->seedVarianteStockSuffisant($variante, $siteSource);
 

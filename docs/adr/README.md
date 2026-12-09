@@ -99,5 +99,6 @@ amende ou remplace.
 | [0075](0075-report-des-retenues-de-paie.md) | Report des retenues supérieures au salaire | 2026-12-01 | Règles validées, codé, désactivé par défaut |
 | [0076](0076-libelle-unique-et-reference-des-types-de-depense.md) | Libellé unique et référence des types de dépense | 2026-12-03 | Accepté |
 | [0077](0077-changement-de-destination-d-un-transfert.md) | Changement de destination d'un transfert logistique | 2026-12-07 | Accepté (lot 1 serveur livré) |
+| [0078](0078-commission-des-transferts-reservee-aux-produits-fabricables.md) | Commission des transferts réservée aux produits Fabricable | 2026-12-08 | Accepté (codé) |
 
-Dernier numéro attribué : **0077**. Le prochain ADR sera le **0078**.
+Dernier numéro attribué : **0078**. Le prochain ADR sera le **0079**.

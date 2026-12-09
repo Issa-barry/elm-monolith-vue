@@ -92,7 +92,7 @@ class TransfertLogistiquePartageLivraisonRequisTest extends TestCase
     {
         return $this->makeProduitAvecVariante(
             $this->org,
-            ['nom' => $nom, 'categorie_id' => ($categorie ?? $this->categorie)->id],
+            ['nom' => $nom, 'type' => 'fabricable', 'categorie_id' => ($categorie ?? $this->categorie)->id],
         );
     }
 

@@ -126,7 +126,7 @@ class CommissionMoteurGeneriqueMultiProcessusTest extends TestCase
         $this->categorie = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Sachets', 'statut' => 'actif']);
         $this->produit = $this->makeProduitAvecVariante(
             $this->org,
-            ['nom' => 'Pack 500ml', 'categorie_id' => $this->categorie->id],
+            ['nom' => 'Pack 500ml', 'type' => 'fabricable', 'categorie_id' => $this->categorie->id],
             ['prix_vente' => 2000, 'prix_usine' => 1500],
         );
 

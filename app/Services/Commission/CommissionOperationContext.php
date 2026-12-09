@@ -51,5 +51,9 @@ final class CommissionOperationContext
         public readonly string $notifVerbeEvenement = 'encaissée',
         public readonly string $notifUrlPath = '/backoffice/ventes/',
         public readonly string $notifActionLabel = 'Voir la commande',
+        // Lignes écartées avant le calcul (transfert : produit non Fabricable, ADR 0078), tracées
+        // dans la tentative ; toujours vide pour une vente.
+        /** @var list<array<string, mixed>> */
+        public readonly array $lignesExclues = [],
     ) {}
 }
