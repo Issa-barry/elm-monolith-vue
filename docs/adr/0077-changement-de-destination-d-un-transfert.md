@@ -39,9 +39,9 @@ arrivé), et les droits du réceptionnaire étaient vérifiés avant le verrou d
    pas de partage entre plusieurs sites ; un retour revient toujours au site source.
 5. **Réception commencée (M2)** : les quantités reçues saisies par l'ancienne destination sont
    effacées, et l'effacement est tracé (`reception_saisie_effacee`).
-6. **Motif obligatoire**, texte libre, 1 000 caractères au plus, espaces de bord retirés, contrôlé par
-   la requête et par le service. **Date d'arrivée prévue (M5)** facultative, jamais antérieure à
-   aujourd'hui.
+6. **Motif obligatoire**, contrôlé par la requête et par le service — choisi dans une liste depuis
+   l'amendement du 08/12/2026 (voir « Amendements ») ; texte libre auparavant. **Date d'arrivée
+   prévue (M5)** facultative, jamais antérieure à aujourd'hui.
 7. **Historique (M7)** : une activité `destination_changee` par changement, dans la même transaction,
    noms des sites figés ; affichée dans l'historique existant de la fiche, sans bloc dédié.
 8. **Concurrence** : changement sous le verrou du transfert, refusé si la destination affichée
@@ -110,3 +110,19 @@ arrivé), et les droits du réceptionnaire étaient vérifiés avant le verrou d
     personne. Un livreur déjà notifié comme agent d'une destination ne reçoit que ce message-là.
   - Hors périmètre : la redirection depuis l'API ou le mobile (aucun point d'entrée ; à décider si
     le besoin apparaît).
+
+## Amendements
+
+### 08/12/2026 — Motif choisi dans une liste (décision du propriétaire du produit)
+
+- Le motif en texte libre est remplacé par une liste fermée (`App\Enums\MotifChangementDestination`) :
+  Erreur de destination initiale, Demande du site destinataire, Demande de la direction, Autre.
+  Aucune valeur par défaut.
+- Un commentaire, toujours proposé, est **obligatoire pour « Autre »** et facultatif pour les trois
+  autres motifs ; 1 000 caractères au plus, espaces de bord retirés. Même modèle que le retour de
+  transfert (`MotifRetourTransfert`, ADR 0029).
+- Historique `destination_changee` : `motif` garde le **libellé** figé (les anciennes entrées en
+  texte libre et l'application pro restent lisibles sans reprise), complété par `motif_code` et
+  `commentaire`. Les notifications ajoutent le commentaire au motif.
+- Aucune migration : les changements déjà enregistrés gardent leur texte libre. Aucune autre règle
+  de l'ADR ne change.

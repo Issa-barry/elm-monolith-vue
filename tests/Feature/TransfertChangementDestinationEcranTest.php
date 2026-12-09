@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MotifChangementDestination;
 use App\Enums\SiteStatut;
 use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
@@ -18,6 +19,7 @@ use App\Models\Vehicule;
 use App\Notifications\DestinationTransfertChangeeNotification;
 use App\Notifications\EcartReceptionTransfertNotification;
 use App\Services\Logistique\ChangementDestinationTransfertService;
+use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -42,7 +44,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
 
     private const PERMISSIONS = ['logistique.read', 'logistique.update', 'logistique.changer_destination'];
 
-    private const MOTIF = 'Route coupée vers Sonfonia';
+    private const MOTIF = MotifChangementDestination::DEMANDE_DIRECTION;
 
     private Organization $org;
 
@@ -150,7 +152,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
             ->post("/backoffice/logistique/{$transfert->id}/destination", array_merge([
                 'destination_attendue_id' => $transfert->site_destination_id,
                 'nouvelle_destination_id' => $this->lambanyi->id,
-                'motif' => self::MOTIF,
+                'motif' => self::MOTIF->value,
             ], $donnees));
     }
 
@@ -168,7 +170,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
 
     private function rediriger(TransfertLogistique $transfert): void
     {
-        ChangementDestinationTransfertService::changer($transfert, $this->sonfonia->id, $this->lambanyi->id, self::MOTIF, null, $this->agentSource);
+        ChangementDestinationTransfertService::changer($transfert, $this->sonfonia->id, $this->lambanyi->id, self::MOTIF, null, null, $this->agentSource);
     }
 
     // ── 1-3. Bouton : statut, première réception, permission, périmètre ───────
@@ -185,6 +187,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
             ->component('Logistique/Show')
             ->where('can_changer_destination', true)
             ->where('date_du_jour', now()->toDateString())
+            ->where('motifs_changement_destination', MotifChangementDestination::options())
             ->where('transfert.site_destination_id', $this->sonfonia->id)
             ->where('destinations_possibles', [
                 ['id' => $inactif->id, 'nom' => 'Kaloum', 'statut_label' => SiteStatut::INACTIVE->label()],
@@ -215,7 +218,8 @@ class TransfertChangementDestinationEcranTest extends TestCase
     {
         $this->fiche($this->makeTransfert($statut))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('can_changer_destination', false)
-            ->where('destinations_possibles', []));
+            ->where('destinations_possibles', [])
+            ->where('motifs_changement_destination', []));
     }
 
     public function test_aucun_bouton_apres_une_premiere_reception_invalidee(): void
@@ -298,8 +302,10 @@ class TransfertChangementDestinationEcranTest extends TestCase
     {
         return [
             'motif absent' => [['motif' => ''], 'motif'],
-            'motif fait d\'espaces' => [['motif' => '     '], 'motif'],
-            'motif trop long' => [['motif' => str_repeat('a', 1001)], 'motif'],
+            'motif en texte libre' => [['motif' => 'Route coupée vers Sonfonia'], 'motif'],
+            'autre sans commentaire' => [['motif' => 'autre'], 'commentaire'],
+            'autre avec un commentaire fait d\'espaces' => [['motif' => 'autre', 'commentaire' => '     '], 'commentaire'],
+            'commentaire trop long' => [['commentaire' => str_repeat('a', 1001)], 'commentaire'],
             'destination absente' => [['nouvelle_destination_id' => ''], 'nouvelle_destination_id'],
             'date passée' => [['date_arrivee_prevue' => '2020-01-01'], 'date_arrivee_prevue'],
             'destination affichée absente' => [['destination_attendue_id' => ''], 'destination_attendue_id'],
@@ -333,7 +339,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
     public function test_la_redirection_apparait_dans_l_historique_de_la_fiche(): void
     {
         $transfert = $this->makeTransfertEnTransit();
-        $this->postChangement($transfert)->assertSessionHasNoErrors();
+        $this->postChangement($transfert, ['motif' => 'autre', 'commentaire' => 'Route coupée vers Sonfonia'])->assertSessionHasNoErrors();
 
         $this->fiche($transfert)->assertInertia(fn (Assert $page) => $page
             ->where('activites', fn ($activites) => collect($activites)->contains(fn ($a) => $a['action'] === 'destination_changee'
@@ -341,9 +347,28 @@ class TransfertChangementDestinationEcranTest extends TestCase
                 && $a['user_nom'] === trim($this->agentSource->prenom.' '.$this->agentSource->nom)
                 && $a['details']['ancienne_destination'] === 'Sonfonia'
                 && $a['details']['nouvelle_destination'] === 'Lambanyi'
-                && $a['details']['motif'] === self::MOTIF
+                && $a['details']['motif'] === 'Autre'
+                && $a['details']['motif_code'] === 'autre'
+                && $a['details']['commentaire'] === 'Route coupée vers Sonfonia'
                 && $a['details']['statut_label'] === StatutTransfert::TRANSIT->label()
                 && preg_match('#^\d{2}/\d{2}/\d{4} \d{2}:\d{2}$#', $a['created_at']) === 1)));
+    }
+
+    public function test_un_ancien_changement_en_texte_libre_reste_lisible_dans_l_historique(): void
+    {
+        $transfert = $this->makeTransfertEnTransit();
+        // Changement enregistré avant la liste des motifs (08/12/2026) : ni code ni commentaire.
+        TransfertActiviteService::log($transfert, 'destination_changee', [
+            'ancienne_destination' => 'Sonfonia',
+            'nouvelle_destination' => 'Lambanyi',
+            'motif' => 'Besoin urgent à Lambanyi',
+            'statut_label' => StatutTransfert::TRANSIT->label(),
+        ], $this->agentSource->id);
+
+        $this->fiche($transfert)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('activites', fn ($activites) => collect($activites)->contains(fn ($a) => $a['action'] === 'destination_changee'
+                && $a['details']['motif'] === 'Besoin urgent à Lambanyi'
+                && ! array_key_exists('commentaire', $a['details']))));
     }
 
     // ── 9-11. Cloche ──────────────────────────────────────────────────────────
@@ -386,8 +411,8 @@ class TransfertChangementDestinationEcranTest extends TestCase
         $this->postChangement($transfert)->assertSessionHasNoErrors();
         $this->postChangement($autre)->assertSessionHasNoErrors();
         // Seconde redirection du premier transfert : Lambanyi → Siège → Lambanyi.
-        ChangementDestinationTransfertService::changer($transfert->fresh(), $this->lambanyi->id, $this->siege->id, self::MOTIF, null, $this->agentSource);
-        ChangementDestinationTransfertService::changer($transfert->fresh(), $this->siege->id, $this->lambanyi->id, self::MOTIF, null, $this->agentSource);
+        ChangementDestinationTransfertService::changer($transfert->fresh(), $this->lambanyi->id, $this->siege->id, self::MOTIF, null, null, $this->agentSource);
+        ChangementDestinationTransfertService::changer($transfert->fresh(), $this->siege->id, $this->lambanyi->id, self::MOTIF, null, null, $this->agentSource);
 
         $notifications = $agentLambanyi->unreadNotifications()->where('type', DestinationTransfertChangeeNotification::class)->get();
         $this->assertCount(4, $notifications);

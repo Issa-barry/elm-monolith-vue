@@ -2,6 +2,7 @@
 
 namespace App\Services\Logistique;
 
+use App\Enums\MotifChangementDestination;
 use App\Models\EquipeLivraison;
 use App\Models\Site;
 use App\Models\TransfertLigne;
@@ -37,30 +38,36 @@ use Throwable;
  */
 class ChangementDestinationTransfertService
 {
-    public const MOTIF_LONGUEUR_MAX = 1000;
+    public const COMMENTAIRE_LONGUEUR_MAX = 1000;
 
     public const CATEGORIE_NOTIFICATION = 'livraisons';
 
     public const MESSAGE_DESTINATION_CHANGEE = 'La destination de ce transfert a changé entre-temps : rien n\'a été enregistré. Actualisez la page.';
 
+    public const MESSAGE_COMMENTAIRE_REQUIS = 'Précisez la raison du changement de destination.';
+
+    public const MESSAGE_COMMENTAIRE_TROP_LONG = 'Le commentaire ne peut pas dépasser 1 000 caractères.';
+
     /**
      * @param  string  $destinationAttendueId  destination affichée quand l'utilisateur a ouvert le changement
+     * @param  ?string  $commentaire  obligatoire pour le motif « Autre », facultatif sinon
      * @param  ?string  $dateArriveePrevue  nouvelle date d'arrivée prévue (Y-m-d), facultative
      *
-     * @throws ValidationException si le motif, la date, le site ou l'état du transfert ne le permettent pas
+     * @throws ValidationException si le commentaire, la date, le site ou l'état du transfert ne le permettent pas
      */
     public static function changer(
         TransfertLogistique $transfert,
         string $destinationAttendueId,
         string $nouvelleDestinationId,
-        ?string $motif,
+        MotifChangementDestination $motif,
+        ?string $commentaire,
         ?string $dateArriveePrevue,
         User $auteur,
     ): TransfertLogistique {
-        $motif = self::motifValide($motif);
+        $commentaire = self::commentaireValide($motif, $commentaire);
         $date = self::dateArriveeValide($dateArriveePrevue);
 
-        $resultat = DB::transaction(function () use ($transfert, $destinationAttendueId, $nouvelleDestinationId, $motif, $date, $auteur) {
+        $resultat = DB::transaction(function () use ($transfert, $destinationAttendueId, $nouvelleDestinationId, $motif, $commentaire, $date, $auteur) {
             $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
 
             if ($verrouille->site_destination_id !== $destinationAttendueId) {
@@ -90,7 +97,9 @@ class ChangementDestinationTransfertService
                 'ancienne_destination' => $ancienne?->nom,
                 'nouvelle_destination_id' => $nouvelle->id,
                 'nouvelle_destination' => $nouvelle->nom,
-                'motif' => $motif,
+                'motif' => $motif->label(),
+                'motif_code' => $motif->value,
+                'commentaire' => $commentaire,
                 'statut' => $statut->value,
                 'statut_label' => $statut->label(),
                 'ancienne_date_arrivee_prevue' => $ancienneDateArrivee,
@@ -114,7 +123,9 @@ class ChangementDestinationTransfertService
                 'nouvelle_destination_id' => $nouvelle->id,
                 'nouvelle_destination' => $nouvelle->nom,
                 'equipe_livraison_id' => $verrouille->equipe_livraison_id,
-                'motif' => $motif,
+                'motif' => $motif->label(),
+                'motif_code' => $motif->value,
+                'commentaire' => $commentaire,
                 'auteur_id' => $auteur->id,
                 'auteur' => trim($auteur->prenom.' '.$auteur->nom) ?: null,
                 'change_le' => now()->toIso8601String(),
@@ -132,24 +143,26 @@ class ChangementDestinationTransfertService
     }
 
     /**
-     * Motif libre, obligatoire, espaces de début et de fin retirés : un motif fait d'espaces seuls
-     * est un motif absent. Contrôlé ici pour tout appelant, en plus de la validation HTTP.
+     * Commentaire du motif, espaces de début et de fin retirés : fait d'espaces seuls, il est absent.
+     * Obligatoire pour « Autre », facultatif sinon. Contrôlé ici pour tout appelant, en plus de la
+     * validation HTTP.
      *
      * @throws ValidationException
      */
-    public static function motifValide(?string $motif): string
+    public static function commentaireValide(MotifChangementDestination $motif, ?string $commentaire): ?string
     {
-        $motif = trim((string) $motif);
+        $commentaire = trim((string) $commentaire);
+        $commentaire = $commentaire === '' ? null : $commentaire;
 
-        if ($motif === '') {
-            self::refuser('motif', 'Le motif du changement de destination est obligatoire.');
+        if ($commentaire === null && $motif->exigeCommentaire()) {
+            self::refuser('commentaire', self::MESSAGE_COMMENTAIRE_REQUIS);
         }
 
-        if (mb_strlen($motif) > self::MOTIF_LONGUEUR_MAX) {
-            self::refuser('motif', 'Le motif ne peut pas dépasser 1 000 caractères.');
+        if ($commentaire !== null && mb_strlen($commentaire) > self::COMMENTAIRE_LONGUEUR_MAX) {
+            self::refuser('commentaire', self::MESSAGE_COMMENTAIRE_TROP_LONG);
         }
 
-        return $motif;
+        return $commentaire;
     }
 
     /** @throws ValidationException */

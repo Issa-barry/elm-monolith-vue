@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MotifChangementDestination;
 use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
 use App\Jobs\DispatchPushNotificationsJob;
@@ -51,7 +52,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
 
     private const B = 'mysql_testing_2';
 
-    private const MOTIF = 'Redirection concurrente';
+    private const MOTIF = MotifChangementDestination::DEMANDE_DIRECTION;
 
     private ?string $defautPrecedent = null;
 
@@ -254,6 +255,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
             $destinationAttendueId ?? $transfert->site_destination_id,
             $nouvelle->id,
             self::MOTIF,
+            null,
             null,
             $this->agentSource,
         );

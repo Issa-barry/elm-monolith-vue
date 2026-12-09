@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MotifChangementDestination;
 use App\Enums\MotifRetourTransfert;
 use App\Enums\ProduitStatut;
 use App\Enums\SiteStatut;
@@ -510,6 +511,7 @@ class TransfertLogistiqueController extends Controller
             'can_changer_destination' => $peutChangerDestination = $transfert_logistique->isRedirigeable()
                 && $user->can('changerDestination', $transfert_logistique),
             'destinations_possibles' => $peutChangerDestination ? $this->destinationsPossibles($transfert_logistique) : [],
+            'motifs_changement_destination' => $peutChangerDestination ? MotifChangementDestination::options() : [],
             // Borne basse de la date d'arrivée prévue, selon l'horloge du serveur (CHG-DEST-003).
             'date_du_jour' => now()->toDateString(),
             'activites' => $transfert_logistique->activites->map(fn ($a) => [
