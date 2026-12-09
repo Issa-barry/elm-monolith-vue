@@ -23,7 +23,7 @@ class CommissionsParrainController extends Controller
     {
         $parrain = $this->parrainDuCompte($request);
         $filtres = $request->filtres();
-        $parts = $espace->partsFiltrees($parrain, $filtres);
+        $parts = $espace->partsFiltrees($parrain, $filtres, $request->periode());
 
         return CommissionParrainResource::collection(
             $espace->pourListe(clone $parts)->paginate($request->perPage())->withQueryString(),

@@ -51,6 +51,8 @@ interface Cas {
     champQuantite: string;
     champType: string;
     champMotif: string;
+    /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
+    envoiEnPlus?: Record<string, unknown>;
 }
 
 const CAS: Cas[] = [
@@ -77,6 +79,7 @@ const CAS: Cas[] = [
         composant: ReceptionTransfertDialog,
         props: {
             transfertId: 1,
+            destinationAttendueId: 'site-sonfonia',
             // 12 chargés, 2 déjà revenus au site source : 10 attendus.
             lignes: [
                 {
@@ -95,6 +98,7 @@ const CAS: Cas[] = [
         champQuantite: 'quantite_recue',
         champType: 'ecart_type',
         champMotif: 'ecart_motif',
+        envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
 ];
 
@@ -168,6 +172,7 @@ describe.each(CAS)('$nom', (cas) => {
 
         expect(router.post).toHaveBeenCalledTimes(1);
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
             lignes: [
                 {
                     id: 'l1',
@@ -185,6 +190,7 @@ describe.each(CAS)('$nom', (cas) => {
         await valider(wrapper, cas);
 
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
             lignes: [
                 {
                     id: 'l1',

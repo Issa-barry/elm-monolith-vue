@@ -146,6 +146,25 @@ return Inertia::render('Module/Index', [
 
 Ils envoient la clé ou les deux dates, jamais de bornes calculées (`config/clientActivity.ts`).
 
+**API de l'espace client et de l'espace parrain** (lot API, 03/12/2026) : toutes les FormRequest
+(`activite`, `commandes/mine`, `commissions`, `depenses/mine`, `parrain/commissions`,
+`parrain/paiements`) valident avec `Periode::regles()` et résolvent la période par
+`Periode::depuisRequete()` ; les contrôleurs filtrent avec `appliquer()`. `periode` est désormais
+accepté sur `commandes/mine` et les deux listes du parrain. La période comptable P1/P2 reste calculée
+par `PeriodeComptableFiltre` et s'applique avec la même règle SQL (`enPeriode()`, `Periode::entre()`).
+Sur l'activité, une période rapide en cours s'arrête à l'instant présent (`arreteeA()`).
+
+**Compatibilité des contrats publiés (temporaire)** — à retirer quand le front Nuxt aura migré :
+
+| Ancien usage | Traitement | Où |
+| --- | --- | --- |
+| `date_fin` seule | Acceptée : toutes les opérations jusqu'à cette date (`contratPublie: true`, qui n'accepte aussi que les clés officielles, jamais les anciennes clés du back-office) | API espace client et parrain, pages client Inertia (gains, solde d'un véhicule) |
+| `period` = `7j`, `30j`, `ce_mois`, `mois_passe`, `custom` | Résolu à l'identique par `Periode::depuisPeriodHistorique()` (7 ou 30 derniers jours, du 1er à aujourd'hui, mois précédent, dates libres) ; exclut `periode` | `GET /v1/mobile/dashboard` et tableau de bord client Inertia (liens existants) |
+| Aucun filtre de période sur le tableau de bord | `period=ce_mois` (du 1er à aujourd'hui), défaut publié | idem |
+
+Le tableau de bord client Inertia envoie désormais `periode` (choix du serveur, `page.props.periodes`).
+Ne jamais utiliser `contratPublie` ni `period` pour un nouvel écran.
+
 ## 4. Registre et contrôles CI
 
 | Contrôle | Où | Bloque |
@@ -154,9 +173,13 @@ Ils envoient la clé ou les deux dates, jamais de bornes calculées (`config/cli
 | Architecture | `tests/Unit/Architecture/PeriodesArchitectureTest.php` | `startOfMonth`, `subMonth`, `whereDate`… dans un contrôleur ; lecture directe de `date_debut`/`date_fin` dans `app/Http` ; exception devenue inutile |
 | Front | `scripts/check-ui-standards.mjs` (`npm run lint:standards`, job CI `quality`) | champ `type: 'date-range'` ; liste de périodes codée en dur (`value: 'ce_mois'`, `value: 'last_week'`…) |
 | Moteur | `tests/Unit/Periodes/PeriodeTest.php` | bornes, changements de mois et d'année, année bissextile, semaine, dates identiques, alias, validation, SQL |
+| Contrats publiés | `tests/Unit/Periodes/PeriodeContratsPubliesTest.php` | date de fin seule, clés officielles seulement, ancien `period`, période arrêtée à maintenant, bornes d'une période métier |
 
 Ajouter un écran : utiliser `Periode::depuisRequeteValidee`, l'inscrire dans `REGISTRE` (ou
 `REGISTRE_SANS_DATES`), déclarer le champ `period` côté front.
+
+**Packings** (03/12/2026, ancienne dérogation levée) : la liste est filtrée par le serveur (statut, recherche, période sur la
+date du packing, `colonneDate: true`) et inscrite au registre ; plus aucun filtrage dans le navigateur.
 
 ## 5. Dérogations
 
@@ -167,8 +190,6 @@ Ajouter un écran : utiliser `Periode::depuisRequeteValidee`, l'inscrire dans `R
 | Journal financier, Remises agences, Financement agence | Mois comptable (`annee`, `mois`) | définitive |
 | Situation de trésorerie | Date de situation unique, pas une période | définitive |
 | Réceptions fournisseurs | File des réceptions à faire, pas un historique | à revoir si demandé |
-| Packings | Liste filtrée côté navigateur (statut seul) | à migrer avec un filtrage serveur |
-| API espace client et parrain (`/v1/mobile/*`, `/v1/parrain/*`), pages client Inertia (`period` historique) | Contrat publié au front Nuxt ; travail ADR 0055 non commité sur les mêmes fichiers (décision du 04/11/2026) | lot API : `Periode::regles()` dans les FormRequest, `periode` sur `commandes/mine` et les endpoints parrain |
 
 Côté front, une dérogation se déclare avec un commentaire `periode-standard-ignore: <raison>` (raison
 obligatoire). Côté backend, elle s'inscrit dans les listes d'exceptions de `PeriodesArchitectureTest`,

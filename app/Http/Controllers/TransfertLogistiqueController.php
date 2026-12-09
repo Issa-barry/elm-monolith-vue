@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MotifChangementDestination;
 use App\Enums\MotifRetourTransfert;
 use App\Enums\ProduitStatut;
+use App\Enums\SiteStatut;
 use App\Enums\StatutCommission;
 use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
@@ -504,6 +506,14 @@ class TransfertLogistiqueController extends Controller
             // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut.
             'can_enregistrer_retour' => $transfert_logistique->isRetournable() && $user->can('enregistrerRetour', $transfert_logistique),
             'motifs_retour' => MotifRetourTransfert::options(),
+            // Changement de destination (ADR 0077). État revérifié ici : Gate::before laisse passer
+            // le super admin quel que soit le statut.
+            'can_changer_destination' => $peutChangerDestination = $transfert_logistique->isRedirigeable()
+                && $user->can('changerDestination', $transfert_logistique),
+            'destinations_possibles' => $peutChangerDestination ? $this->destinationsPossibles($transfert_logistique) : [],
+            'motifs_changement_destination' => $peutChangerDestination ? MotifChangementDestination::options() : [],
+            // Borne basse de la date d'arrivée prévue, selon l'horloge du serveur (CHG-DEST-003).
+            'date_du_jour' => now()->toDateString(),
             'activites' => $transfert_logistique->activites->map(fn ($a) => [
                 'id' => $a->id,
                 'action' => $a->action,
@@ -671,6 +681,8 @@ class TransfertLogistiqueController extends Controller
             'reference' => $t->reference,
             'site_source_nom' => $t->siteSource?->nom,
             'site_destination_nom' => $t->siteDestination?->nom,
+            // Destination vue par la liste, renvoyée à la réception (ADR 0077).
+            'site_destination_id' => $t->site_destination_id,
             'vehicule_nom' => $t->vehicule?->nom_vehicule,
             'immatriculation' => $t->vehicule?->immatriculation,
             'equipe_nom' => $t->equipeLivraison?->nom,
@@ -709,6 +721,29 @@ class TransfertLogistiqueController extends Controller
                 ])->values()->all()
                 : [],
         ];
+    }
+
+    /**
+     * Choix proposés par la fenêtre « Changer la destination » (ADR 0077, CHG-DEST-001) : sites non
+     * supprimés de l'organisation, quel que soit leur statut, hors site source et destination
+     * actuelle. Simple confort d'affichage : le service refait le contrôle sous verrou.
+     *
+     * @return list<array{id: string, nom: string, statut_label: string|null}>
+     */
+    private function destinationsPossibles(TransfertLogistique $transfert): array
+    {
+        return Site::where('organization_id', $transfert->organization_id)
+            ->whereKeyNot(array_filter([$transfert->site_source_id, $transfert->site_destination_id]))
+            ->orderBy('nom')
+            ->get(['id', 'nom', 'statut'])
+            ->map(fn (Site $s) => [
+                'id' => $s->id,
+                'nom' => $s->nom,
+                // Statut affiché seulement s'il n'est pas actif : le site reste un choix valide.
+                'statut_label' => $s->statut !== null && $s->statut !== SiteStatut::ACTIVE ? $s->statut->label() : null,
+            ])
+            ->values()
+            ->all();
     }
 
     private function mapTransfertDetail(TransfertLogistique $t): array

@@ -7,6 +7,8 @@ use App\Enums\PackingStatut;
 use App\Models\Packing;
 use App\Models\Parametre;
 use App\Models\Prestataire;
+use App\Support\Periodes\Periode;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -38,13 +40,25 @@ class PackingController extends Controller
         ];
     }
 
-    public function index(): Response
+    /** Liste filtrée par le serveur (A2, ADR 0057) : statut, recherche, période sur la date du packing. */
+    public function index(Request $request): Response
     {
         $this->authorize('viewAny', Packing::class);
+
+        $validated = $request->validate([
+            'statut' => ['nullable', Rule::in(PackingStatut::values())],
+            'recherche' => ['nullable', 'string', 'max:100'],
+        ]);
+        $periode = Periode::depuisRequeteValidee($request);
+        $statut = $validated['statut'] ?? null;
+        $recherche = trim((string) ($validated['recherche'] ?? ''));
 
         $packings = Packing::with('prestataire')
             ->withSum('versements', 'montant')
             ->where('organization_id', auth()->user()->organization_id)
+            ->when($statut !== null, fn (Builder $q) => $q->where('statut', $statut))
+            ->when($recherche !== '', fn (Builder $q) => $this->rechercher($q, $recherche))
+            ->tap(fn (Builder $q) => $periode->appliquer($q, 'date', colonneDate: true))
             ->orderByDesc('date')
             ->orderByDesc('id')
             ->get()
@@ -52,7 +66,27 @@ class PackingController extends Controller
 
         return Inertia::render('Packings/Index', [
             'packings' => $packings,
+            'statut_options' => PackingStatut::options(),
+            'filters' => [
+                'statut' => $statut,
+                'recherche' => $recherche !== '' ? $recherche : null,
+                ...$periode->valeursFiltre(),
+            ],
         ]);
+    }
+
+    /** Référence du packing ou nom du prestataire (personne ou entreprise). */
+    private function rechercher(Builder $query, string $recherche): void
+    {
+        $motif = '%'.$recherche.'%';
+
+        $query->where(fn (Builder $q) => $q
+            ->where('reference', 'like', $motif)
+            ->orWhereHas('prestataire', fn (Builder $p) => $p
+                ->whereHas('personne', fn (Builder $personne) => $personne
+                    ->where('nom', 'like', $motif)
+                    ->orWhere('prenom', 'like', $motif))
+                ->orWhereHas('entrepriseTierce', fn (Builder $e) => $e->where('raison_sociale', 'like', $motif))));
     }
 
     public function create(): Response

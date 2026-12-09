@@ -410,6 +410,7 @@ class TransfertLogistiqueRetourTest extends TestCase
         $ligne = $this->ligne($transfert);
 
         $this->actingAs($admin)->post("/backoffice/logistique/{$transfert->id}/statut/avancer", [
+            'destination_attendue_id' => $this->destination->id,
             'lignes' => [[
                 'id' => $ligne->id,
                 'quantite_chargee' => 50,

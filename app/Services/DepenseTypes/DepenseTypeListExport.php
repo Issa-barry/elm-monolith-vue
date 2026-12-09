@@ -31,12 +31,13 @@ class DepenseTypeListExport implements FromCollection, WithHeadings, WithMapping
 
     public function headings(): array
     {
-        return ['Libellé', 'Concerné', 'Commentaire requis', 'Justificatif requis', 'Statut'];
+        return ['Réf.', 'Libellé', 'Concerné', 'Commentaire requis', 'Justificatif requis', 'Statut'];
     }
 
     public function map($type): array
     {
         return [
+            $type->reference,
             $type->libelle,
             $type->categorie->label(),
             $type->commentaire_obligatoire ? 'Oui' : 'Non',
