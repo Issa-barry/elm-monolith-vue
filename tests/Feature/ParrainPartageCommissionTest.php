@@ -107,7 +107,7 @@ class ParrainPartageCommissionTest extends TestCase
         $this->categorie = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Sachet d\'eau', 'statut' => 'actif']);
         $this->produit = $this->makeProduitAvecVariante(
             $this->org,
-            ['nom' => 'Pack de 25 Sachets', 'categorie_id' => $this->categorie->id],
+            ['nom' => 'Pack de 25 Sachets', 'type' => 'fabricable', 'categorie_id' => $this->categorie->id],
             ['prix_vente' => 2000, 'prix_usine' => 1500],
         );
 

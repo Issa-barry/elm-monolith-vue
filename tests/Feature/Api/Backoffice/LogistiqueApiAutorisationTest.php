@@ -92,7 +92,7 @@ class LogistiqueApiAutorisationTest extends TestCase
         ]);
         $this->vehicule->update(['equipe_livraison_id' => $this->equipe->id]);
         $this->categorie = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Eau']);
-        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau', 'categorie_id' => $this->categorie->id], ['prix_vente' => 5000]);
+        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau', 'type' => 'fabricable', 'categorie_id' => $this->categorie->id], ['prix_vente' => 5000]);
     }
 
     /** @return array<string, array{0: string, 1: string}> */

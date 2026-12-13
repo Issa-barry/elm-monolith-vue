@@ -174,6 +174,20 @@ même principe de barème dynamique au transfert logistique interne.
 - **COMM-023** (27/10/2026) — La commission Livreurs d'une vente va à l'**équipe qui a chargé**,
   figée sur la commande (`commandes_ventes.equipe_livraison_id`), même si l'équipe du véhicule est
   remplacée ou supprimée avant le calcul. Cf. section « Équipe figée au chargement » plus bas.
+- **COMM-024** (08/12/2026, [ADR 0078](adr/0078-commission-des-transferts-reservee-aux-produits-fabricables.md))
+  — Sur un **transfert logistique**, seules les lignes de produits **Fabricable** ouvrent droit à
+  commission, pour **tous** les bénéficiaires (propriétaire, équipe de livraison et parrain, site,
+  consultant). Les autres lignes (matériel, service, achat/vente, matière de production) sont
+  écartées **avant le calcul**, même face à une règle globale
+  (`App\Support\Commission\EligibiliteCommissionTransfert`).
+  - Transfert mixte : commission sur les lignes Fabricable seulement, calcul inchangé.
+  - Lignes écartées tracées dans la tentative (`detail_erreur.lignes_exclues`, motif « produit non
+    Fabricable »), qui reste en succès.
+  - Transfert sans aucune ligne Fabricable : aucune enveloppe, aucune alerte « commission
+    manquante », aucune anomalie au monitoring. Un transfert Fabricable sans barème reste signalé.
+  - Le partage des livreurs n'est exigé à la création que pour les catégories des lignes Fabricable.
+  - Non rétroactive : les enveloppes déjà générées ne sont ni recalculées ni annulées. Les ventes
+    (distribution client et transfert grossiste compris) ne sont pas concernées.
 
 ## Modèle
 
