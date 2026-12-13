@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type {
+    AnomaliesRavitaillement,
+    DetailAnomaliesRavitaillement,
     FrequenceRavitaillement,
     HistoriqueCarburantPneus,
     IntervallesRavitaillement,
@@ -11,6 +13,7 @@ import DepensesBarresWidget from '../depenses/DepensesBarresWidget.vue';
 import type { CarteIndicateur, LigneIndicateurs } from '../shared/indicateurs';
 import LignesIndicateursApollo from '../shared/LignesIndicateursApollo.vue';
 import { nombreTexte, pluriel } from '../vehicules/nombres';
+import CarburantPneusAnomaliesWidget from './CarburantPneusAnomaliesWidget.vue';
 import CarburantPneusEvolutionWidget from './CarburantPneusEvolutionWidget.vue';
 import CarburantPneusFrequenceWidget from './CarburantPneusFrequenceWidget.vue';
 import CarburantPneusHistoriqueWidget from './CarburantPneusHistoriqueWidget.vue';
@@ -28,6 +31,9 @@ const props = defineProps<{
     /** Fréquence de ravitaillement du véhicule choisi : carburant véhicules seulement. */
     frequence?: FrequenceRavitaillement | null;
     frequenceIntervalles?: IntervallesRavitaillement | null;
+    /** Anomalies de ravitaillement, tous véhicules : carburant véhicules seulement. */
+    anomalies?: AnomaliesRavitaillement | null;
+    anomaliesDetail?: DetailAnomaliesRavitaillement | null;
 }>();
 
 function typesComptes(types: string[]): string {
@@ -152,6 +158,12 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
                 qualificatif="validées"
             />
         </div>
+        <CarburantPneusAnomaliesWidget
+            v-if="anomalies"
+            :anomalies="anomalies"
+            :detail="anomaliesDetail ?? null"
+            :url="url"
+        />
         <div v-if="section.vehicules !== null" class="col-span-12">
             <CarburantPneusVehiculesWidget
                 :vehicules="section.vehicules"
