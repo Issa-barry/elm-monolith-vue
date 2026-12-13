@@ -131,10 +131,12 @@ autre utilisateur ou d'un autre type est introuvable (404).
   affiché s'il n'est pas actif), motif obligatoire dans une liste déroulante (« Choisir un motif »),
   commentaire toujours visible : « Commentaire (facultatif) », ou « Commentaire * » quand « Autre »
   est choisi (compteur sur 1 000), date d'arrivée prévue facultative (date du jour du serveur comme
-  minimum ; vide = date conservée). La confirmation reprend le libellé du motif et le commentaire.
-  Deuxième étape de
-  confirmation explicite, avec l'avertissement : la nouvelle destination devient responsable de la
-  réception, l'ancienne perd son droit de réceptionner, chaque changement reste dans l'historique.
+  minimum ; vide = date conservée).
+- Deuxième étape de confirmation explicite (« Continuer ») : elle reprend la nouvelle destination,
+  le libellé du motif, le commentaire et la date, avec l'avertissement « Avant de confirmer » : la
+  nouvelle destination devient responsable de la réception, l'ancienne perd son droit de
+  réceptionner, chaque changement reste dans l'historique. L'avertissement n'apparaît qu'à cette
+  étape, jamais pendant la saisie (13/12/2026).
 - La fenêtre envoie toujours la destination affichée ; un refus du serveur (destination périmée,
   règle métier) la ramène à la saisie, valeurs conservées. Envoi unique, fermeture bloquée pendant
   l'enregistrement.

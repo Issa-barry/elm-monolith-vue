@@ -131,7 +131,7 @@ function donneesEnvoyees(): Record<string, unknown> {
 describe('ChangerDestinationDialog', () => {
     beforeEach(() => vi.mocked(router.post).mockReset());
 
-    it("affiche le transfert en lecture seule, l'avertissement, et s'ouvre sans motif présélectionné", () => {
+    it("affiche le transfert en lecture seule, sans l'avertissement, et s'ouvre sans motif présélectionné", () => {
         const wrapper = monter();
 
         expect(wrapper.text()).toContain('TRF-071226-001');
@@ -140,8 +140,8 @@ describe('ChangerDestinationDialog', () => {
         expect(
             wrapper
                 .find('[data-testid="changer-destination-avertissement"]')
-                .text(),
-        ).toContain('perd son droit de réceptionner');
+                .exists(),
+        ).toBe(false);
         expect(site(wrapper).props('modelValue')).toBeNull();
         expect(motif(wrapper).props('modelValue')).toBeNull();
         expect(wrapper.findComponent(CommentaireStub).props('modelValue')).toBe(
@@ -281,6 +281,40 @@ describe('ChangerDestinationDialog', () => {
         expect(wrapper.text()).toContain('Demande du site destinataire');
         expect(wrapper.text()).toContain('Stock bas à Lambanyi');
         expect(wrapper.text()).not.toContain('demande_site_destinataire');
+    });
+
+    it("n'affiche l'avertissement qu'à la confirmation, et le retire au retour à la saisie", async () => {
+        const wrapper = monter();
+        const avertissement = () =>
+            wrapper.find('[data-testid="changer-destination-avertissement"]');
+        await remplir(wrapper);
+
+        await cliquer(wrapper, 'Continuer');
+        expect(avertissement().text()).toContain('Avant de confirmer');
+        expect(avertissement().text()).toContain(
+            'La nouvelle destination devient responsable de la réception.',
+        );
+        expect(avertissement().text()).toContain(
+            'perd son droit de réceptionner',
+        );
+        expect(avertissement().text()).toContain(
+            "enregistré définitivement dans l'historique",
+        );
+
+        await cliquer(wrapper, 'Modifier');
+        expect(avertissement().exists()).toBe(false);
+    });
+
+    it("ne montre pas l'avertissement quand la saisie est refusée", async () => {
+        const wrapper = monter();
+
+        await cliquer(wrapper, 'Continuer');
+
+        expect(
+            wrapper
+                .find('[data-testid="changer-destination-avertissement"]')
+                .exists(),
+        ).toBe(false);
     });
 
     it('envoie la nouvelle date prévue quand elle est saisie', async () => {
