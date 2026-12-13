@@ -749,8 +749,8 @@ const categorieColors: Record<string, string> = {
                             >Commande obligatoire</Label
                         >
                         <p class="text-xs text-muted-foreground">
-                            Rattachement à une vente ou un transfert logistique
-                            du véhicule, ou exception motivée (carburant).
+                            Rattachement obligatoire à une vente ou un transfert
+                            logistique du véhicule (carburant).
                         </p>
                     </div>
                 </div>

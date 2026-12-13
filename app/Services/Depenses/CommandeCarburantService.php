@@ -28,9 +28,14 @@ use Illuminate\Support\Collection;
  * dépense non rejetée ni annulée la détient, brouillon compris ; la dépense en cours de
  * modification ne se bloque pas elle-même. verrouillerUnicite() repose ce contrôle sous verrou de
  * la commande, dans la transaction d'enregistrement, contre deux saisies simultanées.
+ *
+ * Fréquence (DEPCARB-009) : une commande trop proche du plein précédent ou suivant du véhicule est
+ * refusée (FrequenceCarburantService) ; listée, elle reste visible mais non sélectionnable.
  */
 final class CommandeCarburantService
 {
+    public function __construct(private readonly FrequenceCarburantService $frequence) {}
+
     /**
      * @return array{candidats: list<array<string, mixed>>, message: ?string}
      */
@@ -49,7 +54,8 @@ final class CommandeCarburantService
                 ->orWhere('site_destination_id', $siteId)))
             ->get();
 
-        $candidats = $this->serialiser($ventes, $transferts, $exceptDepenseId);
+        $blocages = $this->frequence->blocages($orgId, $vehiculeId, $ventes->concat($transferts), $exceptDepenseId);
+        $candidats = $this->serialiser($ventes, $transferts, $exceptDepenseId, $blocages);
 
         return [
             'candidats' => $candidats,
@@ -69,7 +75,8 @@ final class CommandeCarburantService
         }
 
         return $this->motifRefus($commande, $vehiculeId, $dateDepense->toDateString(), $siteId)
-            ?? $this->motifDejaRattachee($commandeVenteId, $transfertLogistiqueId, $exceptDepenseId, false);
+            ?? $this->motifDejaRattachee($commandeVenteId, $transfertLogistiqueId, $exceptDepenseId, false)
+            ?? $this->frequence->verifier($orgId, $vehiculeId, $commande, $exceptDepenseId);
     }
 
     /**
@@ -217,9 +224,10 @@ final class CommandeCarburantService
     /**
      * @param  Collection<int, CommandeVente>  $ventes
      * @param  Collection<int, TransfertLogistique>  $transferts
+     * @param  array<string, string>  $blocages  motif de fréquence par `vente:<id>` / `transfert:<id>`
      * @return list<array<string, mixed>>
      */
-    private function serialiser(Collection $ventes, Collection $transferts, ?string $exceptDepenseId): array
+    private function serialiser(Collection $ventes, Collection $transferts, ?string $exceptDepenseId, array $blocages): array
     {
         $ventes->load('client');
         $transferts->load(['siteSource:id,nom', 'siteDestination:id,nom']);
@@ -245,6 +253,7 @@ final class CommandeCarburantService
             'statut_label' => $c->statut?->label(),
             'detail' => $c->client?->nom_complet ?? 'Vente directe',
             'depenses_liees' => (int) ($lieesVentes[$c->id] ?? 0),
+            'blocage_frequence' => isset($blocages['vente:'.$c->id]) ? ucfirst($blocages['vente:'.$c->id]) : null,
         ])->concat($transferts->map(fn (TransfertLogistique $t) => [
             'type' => 'transfert',
             'id' => $t->id,
@@ -256,6 +265,7 @@ final class CommandeCarburantService
             'statut_label' => $t->statut?->label(),
             'detail' => ($t->siteSource?->nom ?? '—').' → '.($t->siteDestination?->nom ?? '—'),
             'depenses_liees' => (int) ($lieesTransferts[$t->id] ?? 0),
+            'blocage_frequence' => isset($blocages['transfert:'.$t->id]) ? ucfirst($blocages['transfert:'.$t->id]) : null,
         ]));
 
         return $lignes->sortByDesc(fn (array $l) => $l['date'].$l['reference'])->values()->all();

@@ -16,7 +16,8 @@ import { computed, nextTick, ref, watch } from 'vue';
  * dépense — par référence, code abrégé `JJ-NNN` ou client. La commande est obligatoire, sans
  * exception (décision du 17/10/2026) ; le serveur revérifie le rattachement à l'enregistrement.
  * Une commande déjà rattachée à une autre dépense est affichée mais non sélectionnable (unicité,
- * DEPCARB-004).
+ * DEPCARB-004), de même qu'une commande trop proche d'un autre plein du véhicule (fréquence,
+ * DEPCARB-009) : le motif envoyé par le serveur est affiché sous la commande.
  */
 export interface CommandeCandidate {
     type: 'vente' | 'transfert';
@@ -30,6 +31,8 @@ export interface CommandeCandidate {
     detail?: string;
     /** Autres dépenses détenant déjà la commande (hors dépense en cours de modification). */
     depenses_liees?: number;
+    /** Motif du refus si la commande est trop proche d'un autre plein du véhicule. */
+    blocage_frequence?: string | null;
 }
 
 const props = defineProps<{
@@ -143,7 +146,8 @@ watch(
     { immediate: true },
 );
 
-const estDisponible = (c: CommandeCandidate) => !c.depenses_liees;
+const estDisponible = (c: CommandeCandidate) =>
+    !c.depenses_liees && !c.blocage_frequence;
 
 function choisir(c: CommandeCandidate) {
     if (!estDisponible(c)) return;
@@ -323,10 +327,17 @@ function formatDate(iso?: string) {
                                 >
                             </span>
                             <span
-                                v-if="!estDisponible(c)"
+                                v-if="c.depenses_liees"
                                 class="text-xs text-muted-foreground"
                             >
                                 Déjà rattachée à une autre dépense de carburant.
+                            </span>
+                            <span
+                                v-else-if="c.blocage_frequence"
+                                class="text-xs text-muted-foreground"
+                                data-testid="commande-carburant-blocage-frequence"
+                            >
+                                {{ c.blocage_frequence }}
                             </span>
                         </button>
                     </template>

@@ -10,6 +10,7 @@ use App\Http\Controllers\Settings\Communications\EditCommunicationRuleController
 use App\Http\Controllers\Settings\Communications\UpdateCommunicationRuleController;
 use App\Http\Controllers\Settings\Depenses\EditDepenseParametrageController;
 use App\Http\Controllers\Settings\Depenses\UpdateDepenseParametrageController;
+use App\Http\Controllers\Settings\Depenses\UpdateFrequenceCarburantParametrageController;
 use App\Http\Controllers\Settings\Logistique\EditLogistiqueParametrageController;
 use App\Http\Controllers\Settings\Logistique\UpdateLogistiqueParametrageController;
 use App\Http\Controllers\Settings\Logistique\UpdateSiteLogistiqueParametrageController;
@@ -106,6 +107,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('settings/depenses', EditDepenseParametrageController::class)->name('settings.depenses');
     Route::put('settings/depenses/droits', UpdateDepenseParametrageController::class)->name('settings.depenses.droits');
+    Route::put('settings/depenses/frequence-carburant', UpdateFrequenceCarburantParametrageController::class)->name('settings.depenses.frequence-carburant');
 
     Route::get('settings/achats', EditAchatParametrageController::class)->name('settings.achats');
     Route::put('settings/achats/validation', UpdateAchatParametrageController::class)->name('settings.achats.validation');

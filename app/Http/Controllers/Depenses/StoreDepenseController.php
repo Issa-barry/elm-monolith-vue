@@ -9,6 +9,7 @@ use App\Models\Depense;
 use App\Models\DepenseType;
 use App\Services\AuditLogService;
 use App\Services\Depenses\CommandeCarburantService;
+use App\Services\Depenses\FrequenceCarburantService;
 use App\Services\DroitCreationDepenseService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,7 @@ class StoreDepenseController extends Controller
         private readonly AuditLogService $audit,
         private readonly DroitCreationDepenseService $droitCreationDepense,
         private readonly CommandeCarburantService $commandeCarburant,
+        private readonly FrequenceCarburantService $frequenceCarburant,
     ) {}
 
     public function __invoke(StoreDepenseRequest $request): RedirectResponse
@@ -50,7 +52,9 @@ class StoreDepenseController extends Controller
 
         $depense = DB::transaction(function () use ($request, $orgId, $type, $rattachement) {
             // Unicité de la commande (ADR 0031, DEPCARB-004), reposée sous verrou.
-            $erreur = $this->commandeCarburant->verrouillerUnicite($rattachement['commande_vente_id'], $rattachement['transfert_logistique_id']);
+            // Puis fréquence des pleins du véhicule (DEPCARB-009), sous verrou du véhicule.
+            $erreur = $this->commandeCarburant->verrouillerUnicite($rattachement['commande_vente_id'], $rattachement['transfert_logistique_id'])
+                ?? $this->frequenceCarburant->verrouillerEtVerifier($orgId, $request->beneficiaire_id, $rattachement['commande_vente_id'], $rattachement['transfert_logistique_id']);
             if ($erreur !== null) {
                 throw ValidationException::withMessages(['commande' => ucfirst($erreur)]);
             }
