@@ -154,7 +154,9 @@ accepté sur `commandes/mine` et les deux listes du parrain. La période comptab
 par `PeriodeComptableFiltre` et s'applique avec la même règle SQL (`enPeriode()`, `Periode::entre()`).
 Sur l'activité, une période rapide en cours s'arrête à l'instant présent (`arreteeA()`).
 
-**Compatibilité des contrats publiés (temporaire)** — à retirer quand le front Nuxt aura migré :
+**Compatibilité des contrats publiés (temporaire)** — le front Nuxt n'utilise plus ces anciens usages
+(corrigé le 04/12/2026 dans `elm-vitrine-nuxt`) ; la compatibilité se retire une fois cette version de
+Nuxt en production, les anciennes versions déployées pouvant encore les envoyer :
 
 | Ancien usage | Traitement | Où |
 | --- | --- | --- |
