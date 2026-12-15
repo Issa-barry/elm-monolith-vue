@@ -49,6 +49,7 @@ use App\Services\Commission\PartageParrainService;
 use App\Services\CommissionEnveloppePartAllocationService;
 use App\Services\Comptabilite\PlanComptableBootstrapService;
 use App\Services\PeriodeCalculatorService;
+use App\Services\PeriodeComptableService;
 use App\Services\PeriodePaiementService;
 use App\Services\PeriodeValidationService;
 use App\Services\Tresorerie\ObligationsAgenceService;
@@ -545,7 +546,7 @@ class ParrainFichePaiementTest extends TestCase
     public function test_la_page_fiches_parrains_liste_la_fiche(): void
     {
         $this->vendre(100);
-        $this->periode(TypePeriodePaiement::PARRAIN);
+        $periode = $this->periode(TypePeriodePaiement::PARRAIN);
 
         $this->actingAs($this->user)
             ->get(route('comptabilite.fiches.parrains'))
@@ -554,6 +555,10 @@ class ParrainFichePaiementTest extends TestCase
                 ->component('Comptabilite/Fiches/Index')
                 ->where('type', 'parrain')
                 ->where('fiches.data.0.beneficiaire_type', 'parrain')
+                // Filtre Période : libellé des commissions, pas la référence PAY-….
+                ->where('periodes.0.id', $periode->id)
+                ->where('periodes.0.reference', $periode->reference)
+                ->where('periodes.0.label', PeriodeComptableService::labelForCode(PeriodeComptableService::codeForLivreur(Carbon::today())))
             );
     }
 }

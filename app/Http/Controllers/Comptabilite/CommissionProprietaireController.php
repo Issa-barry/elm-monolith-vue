@@ -348,7 +348,7 @@ class CommissionProprietaireController extends Controller
             'filtre_site_ids' => $filtreSiteIds,
             'filtre_processus' => $filtreProcessus,
             'processus_options' => CommissionProcessusFilter::options(),
-            'selected_periodes' => $filtrePeriodes,
+            'selected_periodes' => CommissionPeriodeFilter::selection($request->input('periode', [])),
             'periodes_disponibles' => $periodesDisponibles,
             'periode_courante' => $periodeCourante,
             'periode_affichee' => $periodeAffichee ? [
