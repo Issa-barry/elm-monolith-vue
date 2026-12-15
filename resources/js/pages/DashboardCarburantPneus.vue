@@ -66,7 +66,7 @@ const onglets = [
 function ongletClass(o: CleSectionCarburantPneus): string {
     return onglet.value === o
         ? 'bg-primary text-primary-foreground'
-        : 'text-muted-foreground hover:bg-muted';
+        : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground';
 }
 
 const section = computed(() => props[onglet.value]);
@@ -120,11 +120,10 @@ const breadcrumbs: BreadcrumbItem[] = [
                     class="flex min-w-0 items-center gap-1.5"
                     data-testid="dashboard-carburant-pneus-contexte"
                 >
-                    <p
-                        class="text-sm font-medium"
-                        data-testid="dashboard-carburant-pneus-periode"
-                    >
-                        {{ periode.libelle }}
+                    <p class="text-sm font-medium">
+                        <span data-testid="dashboard-carburant-pneus-periode">
+                            {{ periode.libelle }}</span
+                        >
                         <span
                             class="text-muted-foreground"
                             data-testid="dashboard-carburant-pneus-agences"
@@ -190,14 +189,14 @@ const breadcrumbs: BreadcrumbItem[] = [
             </div>
 
             <nav
-                class="flex gap-2 overflow-x-auto rounded-xl border bg-card p-1.5"
+                class="flex gap-2 overflow-x-auto"
                 aria-label="Sections du tableau de bord"
             >
                 <button
                     v-for="o in onglets"
                     :key="o.key"
                     type="button"
-                    class="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors"
+                    class="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                     :class="ongletClass(o.key)"
                     :aria-current="onglet === o.key ? 'page' : undefined"
                     :data-testid="`onglet-${o.key}`"
@@ -210,7 +209,7 @@ const breadcrumbs: BreadcrumbItem[] = [
 
             <p
                 v-if="vehicule !== null && !section.par_vehicule"
-                class="-mt-1 text-[13px] text-[var(--p-text-muted-color)]"
+                class="-mt-2 text-sm text-[var(--p-text-muted-color)]"
                 data-testid="filtre-vehicule-sans-objet"
             >
                 Le filtre véhicule ne s’applique pas au groupe électrogène.
