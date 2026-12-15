@@ -1,7 +1,7 @@
 # ADR 0031 — Rattachement d'une dépense de carburant à sa commande
 
 - **Date** : 2026-10-16
-- **Statut** : accepté et livré le 2026-10-16, amendé le 2026-10-17 (exception retirée, filtre jour + agence, champ de recherche, unicité de la commande)
+- **Statut** : accepté et livré le 2026-10-16, amendé le 2026-10-17 (exception retirée, filtre jour + agence, champ de recherche, unicité de la commande) ; complété le 2026-12-13 par l'[ADR 0080](0080-nombre-de-commandes-entre-deux-pleins.md) (nombre de commandes entre deux pleins)
 - **Périmètre** : Dépenses (saisie, modification, soumission, liste, détail) et types de dépense
 - **Doc métier** : [depenses-carburant-commande.md](../depenses-carburant-commande.md)
 

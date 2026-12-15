@@ -1,7 +1,7 @@
 # Validation des dépenses
 
 Qui peut valider une dépense soumise, sur quel périmètre d'agences, et jusqu'à quel montant.
-Configuré dans **Paramètres → Validation des dépenses** (`settings/DepenseParametrage.vue`),
+Configuré dans **Paramètres → Dépenses** (`settings/DepenseParametrage.vue`),
 une ligne par `(organization_id, role_name)` dans la table `droit_creation_depenses` (nom
 historique — cette table porte aussi le droit de création de dépense, hors périmètre de ce doc).
 

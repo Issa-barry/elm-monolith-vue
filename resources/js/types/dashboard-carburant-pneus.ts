@@ -138,3 +138,74 @@ export interface IntervallesRavitaillement {
     par_page: number;
     total: number;
 }
+
+/** Classe d'un plein hors conformité (docs/anomalies-ravitaillement.md). */
+export type ClasseAnomalieRavitaillement =
+    | 'averee'
+    | 'potentielle'
+    | 'indeterminee';
+
+/** Raison d'un plein indéterminé. */
+export type MotifIndetermine =
+    | 'sans_commande'
+    | 'precedent_sans_commande'
+    | 'annulation_apres';
+
+/**
+ * Carte « Anomalies de ravitaillement » : pleins faits avant le seuil de commandes depuis le plein
+ * précédent (compteur partagé DEPCARB-009). Sans les droits D3, l'état seul.
+ */
+export type AnomaliesRavitaillement =
+    | { etat: 'droits' }
+    | {
+          etat: 'ok';
+          seuil: number;
+          /** Faux : seuil actuel appliqué à tout l'historique. */
+          seuil_historise: boolean;
+          controle_actif: boolean;
+          /** Date d'activation du contrôle de saisie (Y-m-d), null s'il est désactivé. */
+          controle_depuis: string | null;
+          /** Véhicules distincts avec au moins une anomalie avérée ou potentielle. */
+          vehicules: number;
+          pleins_sous_seuil: number;
+          averees: number;
+          potentielles: number;
+          indeterminees: number;
+          /** Pleins dont le compte est établi : dénominateur de la part sous le seuil. */
+          evaluables: number;
+          pleins: number;
+          agences: { label: string; nombre: number }[];
+          /** Périmètre limité : des véhicules sortant du périmètre ne sont pas analysés. */
+          vehicules_exclus: boolean;
+      };
+
+export interface LigneAnomalieRavitaillement {
+    depense_id: string;
+    date: string;
+    montant: number;
+    statut: string;
+    statut_label: string;
+    vehicule: {
+        id: string;
+        nom: string;
+        immatriculation: string | null;
+        supprime: boolean;
+    } | null;
+    agence: string;
+    /** Référence de la commande rattachée (VTE, DST, TRF). */
+    reference: string | null;
+    /** Commandes depuis le plein précédent ; null s'il n'a pas pu être établi. */
+    compte: number | null;
+    seuil: number;
+    /** Commandes manquantes (anomalies seulement). */
+    ecart: number | null;
+    classe: ClasseAnomalieRavitaillement;
+    motif: MotifIndetermine | null;
+}
+
+export interface DetailAnomaliesRavitaillement {
+    lignes: LigneAnomalieRavitaillement[];
+    page: number;
+    par_page: number;
+    total: number;
+}

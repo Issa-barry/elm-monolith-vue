@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Depense;
 use App\Services\AuditLogService;
 use App\Services\Depenses\CommandeCarburantService;
+use App\Services\Depenses\FrequenceCarburantService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +17,7 @@ class SoumettreDepenseController extends Controller
     public function __construct(
         private readonly AuditLogService $audit,
         private readonly CommandeCarburantService $commandeCarburant,
+        private readonly FrequenceCarburantService $frequenceCarburant,
     ) {}
 
     public function __invoke(Depense $depense): RedirectResponse
@@ -36,9 +38,11 @@ class SoumettreDepenseController extends Controller
         }
 
         // Unicité (DEPCARB-004) : une dépense rejetée ou annulée a libéré sa commande ; si une autre
-        // dépense l'a prise entre-temps, celle-ci ne peut pas repartir en validation avec elle.
+        // dépense l'a prise entre-temps, celle-ci ne peut pas repartir en validation avec elle. Même
+        // reprise pour la fréquence des pleins du véhicule (DEPCARB-009).
         $erreur = DB::transaction(function () use ($depense) {
-            $erreur = $this->commandeCarburant->verrouillerUnicite($depense->commande_vente_id, $depense->transfert_logistique_id, $depense->id);
+            $erreur = $this->commandeCarburant->verrouillerUnicite($depense->commande_vente_id, $depense->transfert_logistique_id, $depense->id)
+                ?? $this->frequenceCarburant->verrouillerEtVerifier($depense->organization_id, $depense->beneficiaire_id, $depense->commande_vente_id, $depense->transfert_logistique_id, $depense->id);
             if ($erreur === null) {
                 $depense->update(['statut' => StatutDepense::SOUMIS]);
             }

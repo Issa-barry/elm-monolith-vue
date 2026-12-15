@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
@@ -10,6 +12,8 @@ import {
     CheckCheck,
     ChevronDown,
     ChevronUp,
+    Fuel,
+    Loader2,
     Lock,
     Minus,
     Save,
@@ -33,9 +37,16 @@ interface RoleConfig {
     plafond_validation: number | null;
 }
 
+interface FrequenceCarburant {
+    actif: boolean;
+    commandes_entre_pleins: number;
+    max: number;
+}
+
 const props = defineProps<{
     config: RoleConfig[];
     sites: SiteItem[];
+    frequence_carburant: FrequenceCarburant;
 }>();
 
 const toast = useToast();
@@ -236,17 +247,57 @@ function saveDroits() {
         },
     );
 }
+
+// ── Fréquence des pleins des véhicules (DEPCARB-009) ──────────────────────────
+
+const frequenceForm = ref({
+    actif: props.frequence_carburant.actif,
+    commandes_entre_pleins: props.frequence_carburant.commandes_entre_pleins,
+});
+const savingFrequence = ref(false);
+const erreurFrequence = ref<string | null>(null);
+
+function onCommandesInput(e: Event) {
+    const raw = (e.target as HTMLInputElement).value.replace(/\D/g, '');
+    frequenceForm.value.commandes_entre_pleins = raw ? parseInt(raw, 10) : 0;
+}
+
+function pluriel(n: number, mot: string): string {
+    return `${n} ${mot}${n > 1 ? 's' : ''}`;
+}
+
+function saveFrequence() {
+    savingFrequence.value = true;
+    erreurFrequence.value = null;
+    router.put('/settings/depenses/frequence-carburant', frequenceForm.value, {
+        preserveScroll: true,
+        onSuccess: () => {
+            toast.add({
+                severity: 'success',
+                summary: 'Fréquence des pleins mise à jour',
+                life: 3000,
+            });
+        },
+        onError: (errors) => {
+            erreurFrequence.value =
+                errors.commandes_entre_pleins ??
+                Object.values(errors)[0] ??
+                'Le réglage n’a pas pu être enregistré.';
+        },
+        onFinish: () => (savingFrequence.value = false),
+    });
+}
 </script>
 
 <template>
-    <Head title="Validation des dépenses" />
+    <Head title="Dépenses" />
 
     <AppLayout>
         <SettingsLayout :wide="true">
             <div class="space-y-6">
                 <HeadingSmall
-                    title="Validation des dépenses"
-                    description="Qui peut créer et valider les dépenses, et sur quel périmètre d'agences."
+                    title="Dépenses"
+                    description="Qui peut créer et valider les dépenses, sur quel périmètre d'agences, et à quelle fréquence un véhicule peut prendre du carburant."
                 />
 
                 <div
@@ -785,6 +836,128 @@ function saveDroits() {
                             ><Shield class="h-3 w-3 text-blue-500" /> Admin —
                             accès automatique</span
                         >
+                    </div>
+                </div>
+
+                <div
+                    class="overflow-hidden rounded-xl border bg-card shadow-sm"
+                    data-testid="frequence-carburant"
+                >
+                    <div
+                        class="flex items-center gap-2 border-b bg-muted/30 px-6 py-3"
+                    >
+                        <Fuel class="h-4 w-4 text-muted-foreground" />
+                        <p class="text-sm font-medium">
+                            Fréquence des pleins des véhicules
+                        </p>
+                    </div>
+
+                    <div class="space-y-4 px-6 py-4">
+                        <div class="flex items-start gap-3">
+                            <Checkbox
+                                id="frequence-actif"
+                                :model-value="frequenceForm.actif"
+                                :disabled="savingFrequence"
+                                @update:model-value="
+                                    frequenceForm.actif = $event === true
+                                "
+                            />
+                            <div>
+                                <Label
+                                    for="frequence-actif"
+                                    class="cursor-pointer text-sm font-medium"
+                                    >Contrôler le nombre de commandes entre deux
+                                    pleins</Label
+                                >
+                                <p class="mt-0.5 text-xs text-muted-foreground">
+                                    Le premier plein d'un véhicule est permis
+                                    dès sa première commande. Ensuite, une
+                                    nouvelle dépense de carburant n'est permise
+                                    qu'après le nombre de commandes ci-dessous
+                                    (ventes, distributions et transferts du
+                                    véhicule, toutes agences, hors brouillons et
+                                    annulés).
+                                </p>
+                            </div>
+                        </div>
+
+                        <div
+                            class="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4"
+                        >
+                            <div class="min-w-0 flex-1">
+                                <Label
+                                    for="frequence-commandes"
+                                    class="text-sm font-medium"
+                                    :class="
+                                        frequenceForm.actif
+                                            ? 'text-foreground'
+                                            : 'text-muted-foreground'
+                                    "
+                                    >Nombre de commandes entre deux
+                                    pleins</Label
+                                >
+                                <p
+                                    v-if="
+                                        frequenceForm.commandes_entre_pleins > 0
+                                    "
+                                    class="mt-0.5 text-xs text-muted-foreground"
+                                    data-testid="frequence-exemple"
+                                >
+                                    Exemple : plein sur la commande 1, prochain
+                                    plein permis sur la commande
+                                    {{
+                                        1 +
+                                        frequenceForm.commandes_entre_pleins
+                                    }}, soit
+                                    {{
+                                        pluriel(
+                                            frequenceForm.commandes_entre_pleins,
+                                            'nouvelle commande',
+                                        )
+                                    }}
+                                    après le dernier plein.
+                                </p>
+                            </div>
+                            <input
+                                id="frequence-commandes"
+                                type="text"
+                                inputmode="numeric"
+                                :value="
+                                    frequenceForm.commandes_entre_pleins || ''
+                                "
+                                :disabled="
+                                    !frequenceForm.actif || savingFrequence
+                                "
+                                :aria-invalid="!!erreurFrequence"
+                                class="w-24 rounded-md border bg-background px-3 py-2 text-right text-lg font-bold tabular-nums shadow-sm focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                @input="onCommandesInput"
+                            />
+                        </div>
+
+                        <p
+                            v-if="erreurFrequence"
+                            class="text-xs text-destructive"
+                            data-testid="frequence-erreur"
+                        >
+                            {{ erreurFrequence }}
+                        </p>
+
+                        <div class="flex justify-end">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :disabled="savingFrequence"
+                                data-testid="frequence-enregistrer"
+                                @click="saveFrequence"
+                            >
+                                <Loader2
+                                    v-if="savingFrequence"
+                                    class="h-4 w-4 animate-spin"
+                                />
+                                <Save v-else class="h-4 w-4" />
+                                Enregistrer
+                            </Button>
+                        </div>
                     </div>
                 </div>
             </div>

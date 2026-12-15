@@ -52,6 +52,8 @@ const SectionStub = defineComponent({
         'url',
         'frequence',
         'frequenceIntervalles',
+        'anomalies',
+        'anomaliesDetail',
     ],
     setup: (props) => () =>
         h('div', { 'data-testid': 'section' }, props.section.cle),
@@ -103,6 +105,8 @@ function monter(props: Record<string, unknown> = {}) {
             historique_pneus: historique,
             frequence: null,
             frequence_intervalles: null,
+            anomalies: { etat: 'droits' },
+            anomalies_detail: null,
             ...props,
         },
         global: {
@@ -200,6 +204,20 @@ describe('DashboardCarburantPneus', () => {
         await wrapper.find('[data-testid="onglet-pneus"]').trigger('click');
 
         expect(wrapper.findComponent(SectionStub).props('frequence')).toBe(
+            null,
+        );
+    });
+
+    it('ne transmet les anomalies de ravitaillement qu’à la section Carburant véhicules', async () => {
+        const wrapper = monter();
+
+        expect(wrapper.findComponent(SectionStub).props('anomalies')).toEqual({
+            etat: 'droits',
+        });
+
+        await wrapper.find('[data-testid="onglet-groupe"]').trigger('click');
+
+        expect(wrapper.findComponent(SectionStub).props('anomalies')).toBe(
             null,
         );
     });

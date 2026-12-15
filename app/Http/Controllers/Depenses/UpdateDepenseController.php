@@ -10,6 +10,7 @@ use App\Models\Depense;
 use App\Models\DepenseType;
 use App\Services\AuditLogService;
 use App\Services\Depenses\CommandeCarburantService;
+use App\Services\Depenses\FrequenceCarburantService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +20,7 @@ class UpdateDepenseController extends Controller
     public function __construct(
         private readonly AuditLogService $audit,
         private readonly CommandeCarburantService $commandeCarburant,
+        private readonly FrequenceCarburantService $frequenceCarburant,
     ) {}
 
     public function __invoke(UpdateDepenseRequest $request, Depense $depense): RedirectResponse
@@ -48,9 +50,11 @@ class UpdateDepenseController extends Controller
 
         $rattachement = $request->rattachementCommandeAttributs();
 
-        DB::transaction(function () use ($request, $depense, $type, $rattachement) {
+        DB::transaction(function () use ($request, $depense, $type, $rattachement, $orgId, $shouldSubmit) {
             // Unicité de la commande (ADR 0031, DEPCARB-004), reposée sous verrou.
-            $erreur = $this->commandeCarburant->verrouillerUnicite($rattachement['commande_vente_id'], $rattachement['transfert_logistique_id'], $depense->id);
+            // Puis fréquence des pleins du véhicule (DEPCARB-009), sous verrou du véhicule.
+            $erreur = $this->commandeCarburant->verrouillerUnicite($rattachement['commande_vente_id'], $rattachement['transfert_logistique_id'], $depense->id)
+                ?? $this->frequenceCarburant->verrouillerEtVerifier($orgId, $request->beneficiaire_id, $rattachement['commande_vente_id'], $rattachement['transfert_logistique_id'], $depense->id);
             if ($erreur !== null) {
                 throw ValidationException::withMessages(['commande' => ucfirst($erreur)]);
             }
@@ -64,6 +68,9 @@ class UpdateDepenseController extends Controller
                 'montant' => $request->montant,
                 'date_depense' => $request->date_depense,
                 'commentaire' => $request->commentaire,
+                // Soumise sous le même verrou : une dépense rejetée ou annulée ne détient ni sa
+                // commande ni sa place de plein avant d'être soumise (DEPCARB-004, DEPCARB-009).
+                ...($shouldSubmit ? ['statut' => StatutDepense::SOUMIS] : []),
             ]);
         });
 
@@ -75,7 +82,6 @@ class UpdateDepenseController extends Controller
         ]);
 
         if ($shouldSubmit) {
-            $depense->update(['statut' => StatutDepense::SOUMIS]);
             $this->audit->record($depense, AuditEvent::SUBMITTED, $user, null, null, [
                 'module' => 'depenses',
                 'site_id' => $depense->site_id,

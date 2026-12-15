@@ -79,7 +79,7 @@ const sidebarNavGroups = computed((): SidebarNavGroup[] => {
     if (can('parametres.update')) {
         gestionItems.push(
             { title: 'Produits', href: '/settings/produits' },
-            { title: 'Validation des dépenses', href: '/settings/depenses' },
+            { title: 'Dépenses', href: '/settings/depenses' },
             ...(((page.props as any).module_flags?.achats as
                 | boolean
                 | undefined) !== false

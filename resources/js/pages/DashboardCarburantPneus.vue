@@ -9,7 +9,9 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { parametresPeriode } from '@/lib/periodes';
 import { type BreadcrumbItem } from '@/types';
 import type {
+    AnomaliesRavitaillement,
     CleSectionCarburantPneus,
+    DetailAnomaliesRavitaillement,
     FrequenceRavitaillement,
     HistoriqueCarburantPneus,
     IntervallesRavitaillement,
@@ -42,6 +44,9 @@ const props = defineProps<{
     /** Fréquence de ravitaillement du véhicule choisi ; null sans véhicule. */
     frequence: FrequenceRavitaillement | null;
     frequence_intervalles: IntervallesRavitaillement | null;
+    /** Anomalies de ravitaillement, tous véhicules (onglet Carburant véhicules). */
+    anomalies: AnomaliesRavitaillement;
+    anomalies_detail: DetailAnomaliesRavitaillement | null;
 }>();
 
 const URL = '/backoffice/tableau-de-bord/carburant-pneus';
@@ -219,6 +224,10 @@ const breadcrumbs: BreadcrumbItem[] = [
                 :frequence="section.cle === 'carburant' ? frequence : null"
                 :frequence-intervalles="
                     section.cle === 'carburant' ? frequence_intervalles : null
+                "
+                :anomalies="section.cle === 'carburant' ? anomalies : null"
+                :anomalies-detail="
+                    section.cle === 'carburant' ? anomalies_detail : null
                 "
             />
         </div>

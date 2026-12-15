@@ -104,6 +104,7 @@ Chaque document technique indique en tête son **statut** :
 - [Dépense de carburant : commande de référence](depenses-carburant-commande.md)
 - [Tableau de bord des dépenses](tableau-de-bord-depenses.md)
 - [Tableau de bord carburant et pneus (Stat-Carburant & Pneus)](tableau-de-bord-carburant-pneus.md)
+- [Anomalies de ravitaillement (règle des commandes entre deux pleins)](anomalies-ravitaillement.md)
 
 **Trésorerie et comptabilité**
 

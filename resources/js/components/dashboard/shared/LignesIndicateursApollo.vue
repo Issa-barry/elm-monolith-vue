@@ -18,6 +18,7 @@ defineProps<{
 const COULEUR_DETAIL: Record<TonIndicateur, string> = {
     neutre: 'text-[var(--p-text-muted-color)]',
     avertissement: 'text-amber-600 dark:text-amber-400',
+    danger: 'text-red-600 dark:text-red-400',
 };
 </script>
 

@@ -13,11 +13,12 @@ aucune donnée nouvelle à la saisie** : la V1 n'utilise que les montants exista
 | Contrôleur | `app/Http/Controllers/Divers/IndexDashboardCarburantPneusController.php` |
 | Agrégations | `app/Services/Depenses/TableauDeBordCarburantPneusService.php` |
 | Fréquence de ravitaillement | `app/Services/Depenses/FrequenceRavitaillementService.php` ; définition des rotations partagée avec Stat-Véhicules : `app/Support/Vehicules/RotationsVehicule.php` |
+| Anomalies de ravitaillement | `app/Services/Depenses/AnomaliesRavitaillementService.php` ; compteur et règle partagés avec le contrôle de saisie (DEPCARB-009, ADR 0080) : `app/Support/Depenses/CompteurCommandesRavitaillement.php`, `RegleRavitaillement.php` |
 | Types suivis (codes exacts) | `app/Support/Depenses/SuiviCarburantPneus.php` |
 | Page | `resources/js/pages/DashboardCarburantPneus.vue` |
 | Sections, graphiques, tableaux | `resources/js/components/dashboard/carburant-pneus/` ; cartes : `shared/LignesIndicateursApollo.vue` ; agences : `depenses/DepensesBarresWidget.vue` |
 | Filtres | `SelecteurPeriode.vue`, `SelecteurAgence.vue`, `resources/js/components/filters/SelecteurVehicule.vue` |
-| Tests | `tests/Feature/DashboardCarburantPneusTest.php`, `tests/Feature/FrequenceRavitaillementTest.php`, `tests/Feature/TableauxDeBordActivationTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/carburant-pneus/__tests__/`, `resources/js/pages/__tests__/DashboardCarburantPneus.spec.ts`, `resources/js/components/__tests__/AppSidebarTableauDeBord.spec.ts` |
+| Tests | `tests/Feature/DashboardCarburantPneusTest.php`, `tests/Feature/FrequenceRavitaillementTest.php`, `tests/Feature/AnomaliesRavitaillementTest.php`, `tests/Feature/TableauxDeBordActivationTest.php`, `tests/Feature/Periodes/RegistreFiltresPeriodeTest.php`, `resources/js/components/dashboard/carburant-pneus/__tests__/`, `resources/js/pages/__tests__/DashboardCarburantPneus.spec.ts`, `resources/js/components/__tests__/AppSidebarTableauDeBord.spec.ts` |
 
 ## Types de dépense suivis (décision V1 du 02/12/2026)
 
@@ -167,6 +168,26 @@ signalement), du plus récent au plus ancien, **20 par page, paginé par le serv
   affichés et signalés au-delà de 7 jours. La médiane (4 en production) est plus représentative que
   la moyenne (6,4).
 
+## Anomalies de ravitaillement (13/12/2026)
+
+Carte de **conformité** de l'onglet Carburant véhicules, pour tous les véhicules : pleins faits avant
+le nombre de commandes requis depuis le plein précédent (règle DEPCARB-009, seuil de Paramètres →
+Dépenses). Règles, classes et décisions : [anomalies-ravitaillement.md](anomalies-ravitaillement.md).
+
+- Le compte vient **uniquement** du compteur partagé (rang de la commande rattachée à chaque plein,
+  ADR 0031), jamais de la convention du jour de la fréquence ; pleins d'un même jour évalués un par
+  un ; compteur toutes agences confondues.
+- Classes : anomalie **avérée** (saisie après l'activation du contrôle, rouge), **écart potentiel**
+  (avant, ambre), **indéterminé** (gris, compté à part : plein ou plein précédent sans commande, vente
+  annulée après le plein).
+- Indicateur principal : **véhicules distincts** ; part des pleins sous le seuil rapportée aux
+  **pleins évaluables**, jamais à tous les pleins.
+- Filtres : période (date du plein), agence (de la dépense), véhicule. Droits D3 comme la fréquence ;
+  périmètre limité : véhicule exclu si un plein ou une commande utilisés sortent du périmètre, avec
+  une mention sans chiffre.
+- Propriétés Inertia `anomalies` et `anomalies_detail` (paginé par `page_anomalies`), une seule
+  évaluation par requête.
+
 ## Performances
 
 Chaque section et chaque historique est une propriété Inertia calculée à la demande. Par section :
@@ -195,3 +216,11 @@ MySQL 8.4 sur 60 000 dépenses, 50 000 ventes et 6 000 transferts : aucun parcou
   prix par pneu ; kilométrage et consommation avec Stat-Véhicules (lot V4).
 - Sens métier des dépenses `carburant_2` (non rattachées à un véhicule) : à confirmer avant toute
   explication des intervalles longs.
+- **Performance des anomalies sur longue période** (sujet ouvert le 13/12/2026) : « Cette année »
+  prend 5,7 s (administrateur) et 5,2 s (agent limité) sur environ 2,5 fois une année de production,
+  contre 1,3 s pour « Ce mois ». Piste : index composite (véhicule, date de création) sur les ventes et
+  les transferts, à décider après mesure de son coût sur les écritures et les autres requêtes ; pas de
+  migration pour l'instant (décision du 13/12/2026).
+- **Seuil historisé** : évaluer chaque plein avec le seuil en vigueur à sa date (chantier du
+  paramétrage DEPCARB-009) ; d'ici là, le seuil actuel est appliqué à tout l'historique et la carte le
+  signale.
