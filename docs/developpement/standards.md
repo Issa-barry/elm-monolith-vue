@@ -130,6 +130,12 @@ standard `trigger-only` et son chemin est ajouté à `LIST_PAGE_ACTIONS_REQUIRED
 `scripts/check-ui-standards.mjs` (liste qui ne fait que s'allonger : une page n'en est jamais
 retirée). Seules les pages de cette liste sont contrôlées par `list-page-actions`.
 
+**Exception (07/12/2026, décision du propriétaire du produit)** : `Logistique/Index.vue` a reçu une
+modification minimale (transmettre `destination_attendue_id` à la fenêtre de réception,
+[ADR 0077](../adr/0077-changement-de-destination-d-un-transfert.md)) sans passer au standard
+`trigger-only`. Sa refonte d'en-tête reste un chantier UX distinct ; la page n'est pas ajoutée à
+`LIST_PAGE_ACTIONS_REQUIRED` tant qu'elle n'est pas migrée.
+
 Référence complète du composant : [filters.md](../filters.md).
 
 ### A3. Visibilité des actions selon les permissions

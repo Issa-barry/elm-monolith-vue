@@ -6,24 +6,22 @@ use App\Enums\ActiviteCompte;
 use App\Enums\StatutCommission;
 use App\Support\Periodes\Periode;
 use App\Support\Periodes\PeriodeComptableFiltre;
-use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
  * Filtres de `GET /v1/mobile/commissions` (ADR 0054). Mêmes périodes que l'accueil : période rapide
- * (`periode`, période entière), période comptable (annee/mois/quinzaine) ou dates libres, exclusives
- * entre elles (422 sinon).
+ * (`periode`, période entière), période comptable (annee/mois/quinzaine) ou dates libres (Y-m-d ; une date
+ * de fin seule reste acceptée, contrat publié avant le standard), exclusives entre elles (422 sinon).
+ * Toutes résolues par Periode (ADR 0057).
  */
 class CommissionsMineRequest extends FormRequest
 {
     public function rules(): array
     {
         return [
-            'periode' => ['nullable', Rule::in(DashboardMineRequest::PERIODES), 'prohibits:date_debut,date_fin'],
+            ...Periode::regles(Periode::STANDARD, contratPublie: true),
             ...PeriodeComptableFiltre::regles(['periode', 'date_debut', 'date_fin']),
-            'date_debut' => ['nullable', 'date'],
-            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
             'vehicule_id' => ['nullable', 'string'],
             'activite' => ['nullable', Rule::in(ActiviteCompte::values())],
             'statut' => ['nullable', Rule::in(array_column(StatutCommission::cases(), 'value'))],
@@ -33,24 +31,23 @@ class CommissionsMineRequest extends FormRequest
         ];
     }
 
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return Periode::messages();
+    }
+
+    /** Période comptable, période rapide ou dates libres, résolue par le moteur commun. */
+    public function periode(): Periode
+    {
+        return PeriodeComptableFiltre::depuisRequete($this)?->enPeriode()
+            ?? Periode::depuisRequete($this, cles: Periode::STANDARD, contratPublie: true);
+    }
+
     /** @return array{0: ?string, 1: ?string} Dates incluses (Y-m-d), nulles = sans borne. */
     public function bornes(): array
     {
-        $periodeComptable = PeriodeComptableFiltre::depuisRequete($this);
-
-        if ($periodeComptable !== null) {
-            return [$periodeComptable->debut->toDateString(), $periodeComptable->fin->toDateString()];
-        }
-
-        $cle = $this->input('periode');
-
-        if ($cle !== null) {
-            $periode = Periode::rapide($cle, CarbonImmutable::now());
-
-            return [$periode?->debut?->toDateString(), $periode?->fin?->toDateString()];
-        }
-
-        return [$this->input('date_debut'), $this->input('date_fin')];
+        return $this->periode()->datesIncluses();
     }
 
     public function activite(): ?ActiviteCompte

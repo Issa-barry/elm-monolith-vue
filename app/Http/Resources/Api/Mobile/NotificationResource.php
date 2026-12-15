@@ -40,6 +40,7 @@ class NotificationResource extends JsonResource
         'transfert_cree' => 'transfer.created',
         'transfert_receptionne' => 'transfer.received',
         'transfert_ecart_reception' => 'transfer.reception_discrepancy',
+        'transfert_destination_changee' => 'transfer.destination_changed',
         'stock_alerte' => 'stock.alert',
     ];
 

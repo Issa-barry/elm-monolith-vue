@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Database\Query\Builder;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Contracts\Validation\DataAwareRule;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\Request;
@@ -94,15 +95,24 @@ final class Periode
     private const ALIAS_DATES = ['date_debut' => 'date_from', 'date_fin' => 'date_to'];
 
     /**
-     * @param  ?CarbonImmutable  $debut  début du premier jour (inclus)
+     * Ancien paramètre `period` du tableau de bord de l'espace client (`GET /v1/mobile/dashboard`,
+     * encore envoyé par le front Nuxt). Accepté le temps que le front passe à `periode` ; ne plus le
+     * produire. Voir depuisPeriodHistorique().
+     */
+    public const PERIOD_HISTORIQUE = ['7j', '30j', 'ce_mois', 'mois_passe', 'custom'];
+
+    /**
+     * @param  ?CarbonImmutable  $debut  début du premier jour (inclus) ; null = sans borne de début
      * @param  ?CarbonImmutable  $fin  fin du dernier jour (inclus) ; voir finExclue() pour les requêtes
      * @param  bool  $finOuverte  dates libres sans `date_fin` : la fin suit le jour courant
+     * @param  bool  $finALaSeconde  fin à un instant précis (arreteeA()), pas en fin de journée
      */
     private function __construct(
         public readonly string $cle,
         public readonly ?CarbonImmutable $debut,
         public readonly ?CarbonImmutable $fin,
         public readonly bool $finOuverte = false,
+        private readonly bool $finALaSeconde = false,
     ) {}
 
     /**
@@ -110,16 +120,18 @@ final class Periode
      * puis les résout. Point d'entrée des écrans et des exports.
      *
      * @param  list<string>|null  $cles  choix proposés par l'écran (null = STANDARD)
+     * @param  bool  $contratPublie  voir regles()
      */
     public static function depuisRequeteValidee(
         Request $request,
         string $defaut = self::TOUT,
         ?array $cles = null,
         string $parametre = 'periode',
+        bool $contratPublie = false,
     ): self {
-        self::valider($request, $cles, $parametre);
+        self::valider($request, $cles, $parametre, $contratPublie);
 
-        return self::depuisRequete($request, null, $parametre, $defaut, $cles);
+        return self::depuisRequete($request, null, $parametre, $defaut, $cles, $contratPublie);
     }
 
     /**
@@ -127,6 +139,7 @@ final class Periode
      * derrière une validation (FormRequest, depuisRequeteValidee) ou dans les tests.
      *
      * @param  list<string>|null  $cles  choix proposés par l'écran (null = toutes les clés connues)
+     * @param  bool  $contratPublie  voir regles()
      */
     public static function depuisRequete(
         Request $request,
@@ -134,13 +147,16 @@ final class Periode
         string $parametre = 'periode',
         string $defaut = self::TOUT,
         ?array $cles = null,
+        bool $contratPublie = false,
     ): self {
         $maintenant ??= CarbonImmutable::now();
         $du = self::lireDate($request, 'date_debut');
         $au = self::lireDate($request, 'date_fin');
         $datesPermises = self::datesPermises($cles);
 
-        if ($datesPermises && (self::rempli($du) || self::rempli($au))) {
+        if ($datesPermises && $contratPublie && ! self::rempli($du) && self::rempli($au)) {
+            $periode = self::jusquAu($au);
+        } elseif ($datesPermises && (self::rempli($du) || self::rempli($au))) {
             $periode = self::personnalisee($du, $au, $maintenant);
         } else {
             $cle = self::normaliserCle((string) $request->query($parametre, $defaut));
@@ -156,13 +172,18 @@ final class Periode
      * date de fin exige une date de début ; une date de début seule va jusqu'à aujourd'hui (donc pas
      * dans le futur). Les anciennes clés (ALIAS) restent acceptées.
      *
+     * `$contratPublie` : contrats publiés avant le standard (API de l'espace client et de l'espace
+     * parrain, pages client Inertia). Seules les clés officielles sont acceptées (jamais les anciennes
+     * clés du back-office, ALIAS), et une date de fin seule reste acceptée (toutes les opérations
+     * jusqu'à cette date) le temps que les fronts s'adaptent ; ne pas l'activer pour un nouvel écran.
+     *
      * @param  list<string>|null  $cles
      * @return array<string, array<int, mixed>>
      */
-    public static function regles(?array $cles = null, string $parametre = 'periode'): array
+    public static function regles(?array $cles = null, string $parametre = 'periode', bool $contratPublie = false): array
     {
         $cles ??= self::STANDARD;
-        $acceptees = self::clesAcceptees($cles);
+        $acceptees = $contratPublie ? array_values(array_diff($cles, self::CHOIX_DATES)) : self::clesAcceptees($cles);
 
         // Écran sans dates libres : des dates sont refusées, jamais ignorées.
         if (! self::datesPermises($cles)) {
@@ -175,7 +196,12 @@ final class Periode
 
         return [
             $parametre => ['nullable', 'string', Rule::in($acceptees), 'prohibits:date_debut,date_fin'],
-            'date_debut' => ['nullable', 'date_format:Y-m-d', 'required_with:date_fin', self::debutSansFinPasDansLeFutur()],
+            'date_debut' => [
+                'nullable',
+                'date_format:Y-m-d',
+                ...($contratPublie ? [] : ['required_with:date_fin']),
+                self::debutSansFinPasDansLeFutur(),
+            ],
             'date_fin' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_debut'],
         ];
     }
@@ -211,11 +237,46 @@ final class Periode
     }
 
     /** @param  list<string>|null  $cles */
-    public static function valider(Request $request, ?array $cles = null, string $parametre = 'periode'): void
+    public static function valider(Request $request, ?array $cles = null, string $parametre = 'periode', bool $contratPublie = false): void
     {
         self::normaliserRequete($request, $parametre);
 
-        Validator::make($request->query(), self::regles($cles, $parametre), self::messages($parametre))->validate();
+        Validator::make($request->query(), self::regles($cles, $parametre, $contratPublie), self::messages($parametre))->validate();
+    }
+
+    /**
+     * Bornes d'une période métier déjà calculée par son propre service (période comptable P1/P2 de
+     * l'espace client, PeriodeComptableFiltre) : appliquées aux requêtes avec la même règle SQL.
+     */
+    public static function entre(CarbonImmutable $debut, CarbonImmutable $fin): self
+    {
+        return new self(self::PERSONNALISEE, $debut->startOfDay(), $fin->endOfDay());
+    }
+
+    /**
+     * Ancien paramètre `period` (PERIOD_HISTORIQUE), résolu à l'identique de l'ancien calcul de
+     * ClientEarningsService : `7j` et `30j` = les 7 ou 30 derniers jours jusqu'à aujourd'hui,
+     * `ce_mois` = du 1er à aujourd'hui (clé `ce_mois`), `mois_passe` = mois précédent, `custom` = dates libres
+     * (chacune facultative ; aucune = toutes les périodes). Valeur inconnue (refusée par la
+     * validation) : toutes les périodes.
+     */
+    public static function depuisPeriodHistorique(string $period, ?string $du, ?string $au, ?CarbonImmutable $maintenant = null): self
+    {
+        $maintenant ??= CarbonImmutable::now();
+        $aujourdhui = $maintenant->endOfDay();
+
+        return match ($period) {
+            '7j' => new self(self::PERSONNALISEE, $maintenant->subDays(6)->startOfDay(), $aujourdhui),
+            '30j' => new self(self::PERSONNALISEE, $maintenant->subDays(29)->startOfDay(), $aujourdhui),
+            'ce_mois' => new self('ce_mois', $maintenant->startOfMonth(), $aujourdhui),
+            'mois_passe' => self::rapide('mois_precedent', $maintenant) ?? self::tout(),
+            'custom' => match (true) {
+                self::rempli($du) => self::personnalisee($du, $au, $maintenant) ?? self::tout(),
+                self::rempli($au) => self::jusquAu($au) ?? self::tout(),
+                default => self::tout(),
+            },
+            default => self::tout(),
+        };
     }
 
     public static function rapide(string $cle, CarbonImmutable $maintenant): ?self
@@ -254,24 +315,65 @@ final class Periode
     /** Lendemain du dernier jour à 00:00 : borne exclue des requêtes (insensible aux microsecondes). */
     public function finExclue(): ?CarbonImmutable
     {
+        if ($this->finALaSeconde) {
+            return $this->fin?->addSecond()->startOfSecond();
+        }
+
         return $this->fin?->startOfDay()->addDay();
+    }
+
+    /**
+     * La même période, arrêtée à `$instant` s'il tombe avant sa fin (à la seconde) : une période en
+     * cours ne montre aucune opération datée après maintenant (liste « Commandes » de l'espace client).
+     */
+    public function arreteeA(CarbonImmutable $instant): self
+    {
+        if ($this->fin === null || $this->fin->lessThanOrEqualTo($instant)) {
+            return $this;
+        }
+
+        return new self($this->cle, $this->debut, $instant, $this->finOuverte, true);
+    }
+
+    /** Au moins une borne : faux seulement pour « Toutes les périodes ». */
+    public function estLimitee(): bool
+    {
+        return $this->debut !== null || $this->fin !== null;
+    }
+
+    /**
+     * Dates incluses (Y-m-d) pour les services qui filtrent encore sur des dates en texte
+     * (ClientEarningsService, CommissionsCompteController). Fin ouverte (date de début seule) : null,
+     * comme avant le standard.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public function datesIncluses(): array
+    {
+        return [$this->debut?->toDateString(), $this->finOuverte ? null : $this->fin?->toDateString()];
     }
 
     /**
      * Restreint `$colonne` à la période en bornes semi-ouvertes (début inclus, lendemain exclu), sans
      * fonction SQL sur la colonne pour garder son index. Sans effet pour « Toutes les périodes ».
+     * `$colonne` peut être une expression (DB::raw('COALESCE(validated_at, created_at)')).
      *
      * @param  bool  $colonneDate  colonne de type DATE (ex. date_depense) : comparée en Y-m-d
      */
-    public function appliquer(Builder $query, string $colonne, bool $colonneDate = false): Builder
+    public function appliquer(Builder $query, string|Expression $colonne, bool $colonneDate = false): Builder
     {
-        if (! $this->estBornee()) {
-            return $query;
+        $format = fn (CarbonImmutable $date) => $colonneDate ? $date->toDateString() : $date->toDateTimeString();
+
+        if ($this->debut !== null) {
+            $query->where($colonne, '>=', $format($this->debut));
         }
 
-        return $colonneDate
-            ? $query->where($colonne, '>=', $this->debut->toDateString())->where($colonne, '<', $this->finExclue()->toDateString())
-            : $query->where($colonne, '>=', $this->debut->toDateTimeString())->where($colonne, '<', $this->finExclue()->toDateTimeString());
+        if ($this->fin !== null) {
+            // Une colonne DATE garde le jour entier, même pour une fin à la seconde.
+            $query->where($colonne, '<', $format($colonneDate ? $this->fin->startOfDay()->addDay() : $this->finExclue()));
+        }
+
+        return $query;
     }
 
     /**
@@ -315,11 +417,13 @@ final class Periode
     /** Même règle que appliquer(), pour des lignes déjà chargées en PHP. */
     public function contient(?CarbonInterface $date): bool
     {
-        if (! $this->estBornee()) {
+        if (! $this->estLimitee()) {
             return true;
         }
 
-        return $date !== null && $date->greaterThanOrEqualTo($this->debut) && $date->lessThan($this->finExclue());
+        return $date !== null
+            && ($this->debut === null || $date->greaterThanOrEqualTo($this->debut))
+            && ($this->fin === null || $date->lessThan($this->finExclue()));
     }
 
     /**
@@ -359,6 +463,10 @@ final class Periode
     /** Libellé lisible (exports) : « Aujourd'hui (26/09/2026) », « Du 01/09/2026 au 26/09/2026 ». */
     public function libelle(): string
     {
+        if ($this->debut === null && $this->fin !== null) {
+            return "Jusqu'au ".$this->fin->format('d/m/Y');
+        }
+
         if (! $this->estBornee()) {
             return self::LIBELLES[self::TOUT];
         }
@@ -421,6 +529,14 @@ final class Periode
     private static function tout(): self
     {
         return new self(self::TOUT, null, null);
+    }
+
+    /** Date de fin seule (contrats publiés, voir regles()) : sans borne de début. */
+    private static function jusquAu(mixed $au): ?self
+    {
+        $fin = self::date($au);
+
+        return $fin === null ? null : new self(self::PERSONNALISEE, null, $fin->endOfDay());
     }
 
     private static function personnalisee(mixed $du, mixed $au, CarbonImmutable $maintenant): ?self

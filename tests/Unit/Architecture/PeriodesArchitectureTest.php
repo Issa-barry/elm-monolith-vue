@@ -24,9 +24,6 @@ class PeriodesArchitectureTest extends TestCase
 
     /** @var array<string, string> fichier => raison */
     private const EXCEPTIONS_CALCUL = [
-        'app/Http/Controllers/Api/Client/Commandes/IndexCommandeController.php' => 'API espace client : migration avec le lot API (décision du 04/11/2026).',
-        'app/Http/Controllers/Api/Client/DepensesController.php' => 'API espace client : migration avec le lot API (décision du 04/11/2026).',
-        'app/Http/Controllers/Api/Parrain/PaiementsParrainController.php' => 'API espace parrain : migration avec le lot API (décision du 04/11/2026).',
         'app/Http/Controllers/Comptabilite/CommissionProprietaireController.php' => 'Période métier : parcours des mois pour les codes de quinzaine P1/P2.',
         'app/Http/Controllers/Comptabilite/JournalFinancierController.php' => 'Période métier : mois comptable (annee/mois).',
         'app/Http/Controllers/Comptabilite/PaiementPeriodeController.php' => 'Période métier : périodes de paiement (annee/mois/quinzaine).',
@@ -35,17 +32,12 @@ class PeriodesArchitectureTest extends TestCase
         'app/Http/Controllers/Testing/CommissionE2eFixturesController.php' => 'Jeu de données des tests E2E, pas un filtre.',
     ];
 
-    /** @var array<string, string> fichier => raison */
-    private const EXCEPTIONS_LECTURE = [
-        'app/Http/Controllers/Client/EarningsClientDashboardController.php' => 'Param `period` historique de ClientEarningsService, partagé avec l\'API : lot API.',
-        'app/Http/Controllers/Client/VehicleBalanceClientDashboardController.php' => 'Param `period` historique de ClientEarningsService, partagé avec l\'API : lot API.',
-        'app/Http/Requests/Api/Client/ActiviteMineRequest.php' => 'API espace client (contrat publié) : lot API.',
-        'app/Http/Requests/Api/Client/CommandesMineRequest.php' => 'API espace client (contrat publié) : lot API.',
-        'app/Http/Requests/Api/Client/CommissionsMineRequest.php' => 'API espace client (contrat publié) : lot API.',
-        'app/Http/Requests/Api/Client/DepensesMineRequest.php' => 'API espace client (contrat publié) : lot API.',
-        'app/Http/Requests/Api/Parrain/CommissionsParrainRequest.php' => 'API espace parrain (contrat publié) : lot API.',
-        'app/Http/Requests/Api/Parrain/PaiementsParrainRequest.php' => 'API espace parrain (contrat publié) : lot API.',
-    ];
+    /**
+     * Aucune exception depuis le lot API de l'espace client et de l'espace parrain (03/12/2026).
+     *
+     * @var array<string, string> fichier => raison
+     */
+    private const EXCEPTIONS_LECTURE = [];
 
     public function test_aucun_controleur_ne_calcule_ses_propres_bornes_de_periode(): void
     {

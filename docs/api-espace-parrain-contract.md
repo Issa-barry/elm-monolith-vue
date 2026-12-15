@@ -77,7 +77,8 @@ confirmé, PARRAIN-022) : à afficher « À définir », pas « 0 GNF ». Pas de
 |---|---|
 | `vehicule_id` | Véhicule de l'opération. Sans part de ce parrain, la liste est vide |
 | `statut` | `creee`, `impaye`, `partiel` ou `paye` |
-| `date_debut`, `date_fin` | Date de l'opération, `AAAA-MM-JJ` |
+| `periode` | Période rapide sur la date de gain (voir « Filtres de période » du [contrat espace client](api-espace-client-contract.md)). Exclut les dates (422) |
+| `date_debut`, `date_fin` | Date de l'opération, `AAAA-MM-JJ` ; une date de fin seule reste acceptée (compatibilité) |
 | `per_page`, `page` | 20 par défaut, 100 au plus |
 
 ```json
@@ -90,7 +91,7 @@ confirmé, PARRAIN-022) : à afficher « À définir », pas « 0 GNF ». Pas de
   }],
   "links": {}, "meta": { "current_page": 1, "last_page": 1, "per_page": 20, "total": 1 },
   "resume": { "total_genere": 20000, "en_attente_periode": 0, "payable": 15000, "deja_paye": 5000, "reste_a_payer": 15000 },
-  "filters": { "vehicule_id": null, "statut": null, "date_debut": null, "date_fin": null }
+  "filters": { "vehicule_id": null, "statut": null, "periode": "tout", "date_debut": null, "date_fin": null }
 }
 ```
 
@@ -103,7 +104,7 @@ confirmé, PARRAIN-022) : à afficher « À définir », pas « 0 GNF ». Pas de
 
 ### `GET /api/v1/mobile/parrain/paiements`
 
-Paramètres : `date_debut`, `date_fin` (date du paiement), `per_page`, `page`.
+Paramètres : `periode` ou `date_debut`, `date_fin` (date du paiement, mêmes règles que les commissions), `per_page`, `page`.
 
 ```json
 {
@@ -111,7 +112,7 @@ Paramètres : `date_debut`, `date_fin` (date du paiement), `per_page`, `page`.
     "id": "01J…", "date": "2026-10-16", "montant": 5000, "mode_paiement": "especes", "mode_paiement_label": "Espèces",
     "reference_paiement": null, "fiche_reference": "FP-000123", "periode_reference": "PAY-202610-P1-PAR"
   }],
-  "links": {}, "meta": {}, "filters": { "date_debut": null, "date_fin": null }
+  "links": {}, "meta": {}, "filters": { "periode": "tout", "date_debut": null, "date_fin": null }
 }
 ```
 

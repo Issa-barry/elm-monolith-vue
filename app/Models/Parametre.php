@@ -8,6 +8,7 @@ use App\Enums\ModeConfirmationAnnulationExceptionnelle;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 class Parametre extends Model
@@ -41,6 +42,8 @@ class Parametre extends Model
 
     public const GROUPE_THEME = 'theme';
 
+    public const GROUPE_DEPENSES = 'depenses';
+
     // ── Bornes système (indépendantes de l'organisation, non contournables) ────
     public const MAX_PHOTOS_PRODUIT_SYSTEME = 50;
 
@@ -70,6 +73,22 @@ class Parametre extends Model
     public const CLE_VENTES_CONTROLE_IMPAYES_ACTIF = 'ventes_controle_impayes_actif';
 
     public const CLE_VENTES_SEUIL_IMPAYES_MAX = 'ventes_seuil_impayes_max';
+
+    /**
+     * Fréquence des pleins (DEPCARB-009, cf. FrequenceCarburantService) : nombre de commandes qu'un
+     * véhicule doit faire entre deux dépenses de carburant. Défaut ACTIF à 3 (décision du 13/12/2026).
+     * Édités depuis Paramètres → Dépenses seulement (groupe exclu de l'écran générique).
+     */
+    public const CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_ACTIF = 'depenses_controle_frequence_carburant_actif';
+
+    public const CLE_DEPENSES_COMMANDES_ENTRE_PLEINS = 'depenses_commandes_entre_pleins';
+
+    /** Date et heure réelles de la dernière activation du contrôle (vide quand il est désactivé). */
+    public const CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_DEPUIS = 'depenses_controle_frequence_carburant_depuis';
+
+    public const COMMANDES_ENTRE_PLEINS_DEFAUT = 3;
+
+    public const COMMANDES_ENTRE_PLEINS_MAX = 50;
 
     /**
      * Politique globale d'organisation (DSI, 23/08/2026) : autoriser ou non le PDV et les
@@ -235,6 +254,9 @@ class Parametre extends Model
             self::CLE_VENTES_AUTORISER_SAISIE_DESSOUS_QTE_MAX,
             self::CLE_VENTES_CONTROLE_IMPAYES_ACTIF,
             self::CLE_VENTES_SEUIL_IMPAYES_MAX,
+            self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_ACTIF,
+            self::CLE_DEPENSES_COMMANDES_ENTRE_PLEINS,
+            self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_DEPUIS,
             self::CLE_VENTES_AUTORISER_STOCK_NEGATIF,
             self::CLE_DECLENCHEUR_COMMISSION_VENTE,
             self::CLE_DECLENCHEUR_COMMISSION_LOGISTIQUE,
@@ -354,6 +376,81 @@ class Parametre extends Model
             ],
         );
         Cache::forget(self::cacheKey($orgId, self::CLE_VENTES_SEUIL_IMPAYES_MAX));
+    }
+
+    /** Défaut actif : une organisation qui n'a jamais réglé ce paramètre a le contrôle à 3 commandes. */
+    public static function isDepensesControleFrequenceCarburantActif(string $orgId): bool
+    {
+        return (bool) self::get($orgId, self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_ACTIF, true);
+    }
+
+    public static function getDepensesCommandesEntrePleins(string $orgId): int
+    {
+        $valeur = (int) self::get($orgId, self::CLE_DEPENSES_COMMANDES_ENTRE_PLEINS, self::COMMANDES_ENTRE_PLEINS_DEFAUT);
+
+        return max(1, min(self::COMMANDES_ENTRE_PLEINS_MAX, $valeur));
+    }
+
+    /**
+     * Activation réelle du contrôle : écrite à chaque passage de désactivé à actif (et par la migration
+     * du 13/12/2026 pour les organisations existantes). Sans ligne, une organisation créée depuis a le
+     * contrôle actif par défaut depuis sa création.
+     */
+    public static function getDepensesControleFrequenceCarburantDepuis(string $orgId): ?Carbon
+    {
+        if (! self::isDepensesControleFrequenceCarburantActif($orgId)) {
+            return null;
+        }
+
+        $depuis = self::get($orgId, self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_DEPUIS);
+        if (is_string($depuis) && $depuis !== '') {
+            return Carbon::parse($depuis);
+        }
+
+        return Organization::whereKey($orgId)->value('created_at');
+    }
+
+    public static function setDepensesFrequenceCarburant(string $orgId, bool $actif, int $commandesEntrePleins): void
+    {
+        $etaitActif = self::isDepensesControleFrequenceCarburantActif($orgId);
+        $depuis = self::getDepensesControleFrequenceCarburantDepuis($orgId);
+
+        static::updateOrCreate(
+            ['organization_id' => $orgId, 'cle' => self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_DEPUIS],
+            [
+                'valeur' => match (true) {
+                    ! $actif => null,
+                    $etaitActif && $depuis !== null => $depuis->toDateTimeString(),
+                    default => now()->toDateTimeString(),
+                },
+                'type' => self::TYPE_STRING,
+                'groupe' => self::GROUPE_DEPENSES,
+                'description' => 'Activation du controle du nombre de commandes entre deux pleins',
+            ],
+        );
+        Cache::forget(self::cacheKey($orgId, self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_DEPUIS));
+
+        static::updateOrCreate(
+            ['organization_id' => $orgId, 'cle' => self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_ACTIF],
+            [
+                'valeur' => $actif ? '1' : '0',
+                'type' => self::TYPE_BOOLEAN,
+                'groupe' => self::GROUPE_DEPENSES,
+                'description' => 'Controler le nombre de commandes entre deux pleins d\'un vehicule',
+            ],
+        );
+        Cache::forget(self::cacheKey($orgId, self::CLE_DEPENSES_CONTROLE_FREQUENCE_CARBURANT_ACTIF));
+
+        static::updateOrCreate(
+            ['organization_id' => $orgId, 'cle' => self::CLE_DEPENSES_COMMANDES_ENTRE_PLEINS],
+            [
+                'valeur' => (string) $commandesEntrePleins,
+                'type' => self::TYPE_INTEGER,
+                'groupe' => self::GROUPE_DEPENSES,
+                'description' => 'Nombre de commandes entre deux pleins d\'un vehicule',
+            ],
+        );
+        Cache::forget(self::cacheKey($orgId, self::CLE_DEPENSES_COMMANDES_ENTRE_PLEINS));
     }
 
     /**

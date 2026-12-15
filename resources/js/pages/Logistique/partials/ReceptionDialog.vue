@@ -53,6 +53,11 @@ interface ReceptionLigne {
 const props = defineProps<{
     visible: boolean;
     transfertId: number;
+    /**
+     * Destination affichée à l'ouverture (ADR 0077), toujours envoyée : le serveur refuse la
+     * réception si le transfert a été redirigé entre-temps.
+     */
+    destinationAttendueId: string | number | null;
     lignes: LigneProp[];
     typesEcart: TypeEcartOption[];
 }>();
@@ -126,6 +131,7 @@ function submit() {
     router.post(
         `/backoffice/logistique/${props.transfertId}/statut/avancer`,
         {
+            destination_attendue_id: props.destinationAttendueId,
             lignes: receptionLignes.value.map((l) => ({
                 id: l.id,
                 quantite_recue: l.quantite_recue,

@@ -203,7 +203,11 @@ class TransfertEcartReceptionNotificationTest extends TestCase
         })->all();
 
         return $this->actingAs($par ?? $this->receptionnaire)
-            ->post("/backoffice/logistique/{$transfert->id}/statut/avancer", ['lignes' => $lignes]);
+            // Destination affichée envoyée comme le fait l'écran (obligatoire à la réception, ADR 0077).
+            ->post("/backoffice/logistique/{$transfert->id}/statut/avancer", [
+                'destination_attendue_id' => $transfert->fresh()->site_destination_id,
+                'lignes' => $lignes,
+            ]);
     }
 
     private function signalements(): Collection

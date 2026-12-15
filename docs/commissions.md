@@ -174,6 +174,20 @@ même principe de barème dynamique au transfert logistique interne.
 - **COMM-023** (27/10/2026) — La commission Livreurs d'une vente va à l'**équipe qui a chargé**,
   figée sur la commande (`commandes_ventes.equipe_livraison_id`), même si l'équipe du véhicule est
   remplacée ou supprimée avant le calcul. Cf. section « Équipe figée au chargement » plus bas.
+- **COMM-024** (08/12/2026, [ADR 0078](adr/0078-commission-des-transferts-reservee-aux-produits-fabricables.md))
+  — Sur un **transfert logistique**, seules les lignes de produits **Fabricable** ouvrent droit à
+  commission, pour **tous** les bénéficiaires (propriétaire, équipe de livraison et parrain, site,
+  consultant). Les autres lignes (matériel, service, achat/vente, matière de production) sont
+  écartées **avant le calcul**, même face à une règle globale
+  (`App\Support\Commission\EligibiliteCommissionTransfert`).
+  - Transfert mixte : commission sur les lignes Fabricable seulement, calcul inchangé.
+  - Lignes écartées tracées dans la tentative (`detail_erreur.lignes_exclues`, motif « produit non
+    Fabricable »), qui reste en succès.
+  - Transfert sans aucune ligne Fabricable : aucune enveloppe, aucune alerte « commission
+    manquante », aucune anomalie au monitoring. Un transfert Fabricable sans barème reste signalé.
+  - Le partage des livreurs n'est exigé à la création que pour les catégories des lignes Fabricable.
+  - Non rétroactive : les enveloppes déjà générées ne sont ni recalculées ni annulées. Les ventes
+    (distribution client et transfert grossiste compris) ne sont pas concernées.
 
 ## Modèle
 
@@ -586,6 +600,24 @@ vue « Impayé » même avec d'autres commissions validées non payées.
 - La recherche serveur (`?search=`) ne fait plus correspondre toutes les lignes quand le texte
   ne contient aucun chiffre (même garde que l'export).
 - Test : `tests/Feature/Comptabilite/CommissionVenteFiltreStatutMontantsTest.php`.
+
+### Commissions des livreurs — le filtre Agence ne filtre pas les dépenses (04/12/2026)
+
+**Constat** (agence Cba, P2 novembre 2026) : filtrés sur une agence, les exports Excel et PDF et la
+fiche détail ne déduisaient que les dépenses **saisies par cette agence** (`depenses.site_id`).
+Les dépenses d'un livreur de Cba saisies à Matoto disparaissaient : colonne Dépenses vide, net et
+reste à payer surévalués (export : 130 000 GNF de dépenses contre 3 460 000 GNF à l'écran).
+
+**Règle** : une agence peut saisir la dépense d'un livreur rattaché à une autre ; la dépense compte
+pour l'agence de rattachement du livreur. Le filtre Agence choisit les **livreurs** (agence de
+paiement, site du véhicule — ADR 0020), jamais leurs dépenses : toutes les dépenses validées du
+livreur sur les périodes retenues sont déduites, quelle que soit l'agence de saisie. Écran, exports
+Excel/PDF, fiche détail (montant et liste « Dépenses ») et fiche de paie
+(`PeriodeCalculatorService::calculerLivreurs()`) appliquent la même règle. Les fonctions de calcul
+(`CommissionVenteCalculatorService::fraisDepenses*`, `PerimetreParDefautLivreurs::fraisDepenses()`)
+n'acceptent plus de filtre d'agence.
+
+Test : `CommissionExportVenteTest::export_vente_filtre_agence_deduit_les_depenses_saisies_par_une_autre_agence`.
 
 **Calcul de l'écran (22/11/2026, performance)** : l'écran ne charge plus chaque commission avec sa
 vente ou son transfert et son véhicule. Les montants et compartiments de chaque livreur sont

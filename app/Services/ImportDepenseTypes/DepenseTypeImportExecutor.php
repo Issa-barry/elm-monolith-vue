@@ -3,6 +3,7 @@
 namespace App\Services\ImportDepenseTypes;
 
 use App\Models\DepenseType;
+use App\Support\Depenses\RegistreTypesDepense;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -35,12 +36,15 @@ class DepenseTypeImportExecutor
         $compteurs = ['crees' => 0];
 
         DB::transaction(function () use ($lignes, $orgId, &$compteurs) {
+            // Code et référence calculés d'après l'existant : créations de l'organisation sérialisées.
+            RegistreTypesDepense::verrouiller($orgId);
+
             foreach ($lignes as $ligne) {
                 $data = $ligne['data'];
 
                 DepenseType::create([
                     'organization_id' => $orgId,
-                    'code' => $data['code'],
+                    'code' => RegistreTypesDepense::genererCode($data['libelle'], $orgId),
                     'libelle' => $data['libelle'],
                     'description' => $data['description'],
                     'categorie' => $data['categorie'],

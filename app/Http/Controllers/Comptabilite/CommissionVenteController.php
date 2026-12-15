@@ -446,11 +446,12 @@ class CommissionVenteController extends Controller
             ->reject(fn (CommissionEnveloppePart $p) => $p->statut === StatutCommission::ANNULEE)
             ->values();
 
+        // Le filtre Agence choisit les commissions, jamais les dépenses : une dépense saisie par
+        // une autre agence est déduite comme sur la liste et la fiche de paie.
         $fraisDepenses = CommissionVenteCalculatorService::fraisDepenseLivreur(
             $orgId,
             $livreurId,
             $periodeFilter !== '' ? $periodeFilter : null,
-            $siteIds,
         );
 
         // $resume porte désormais sur TOUTES les parts filtrées actives (CREEE incluse) — même
@@ -596,10 +597,6 @@ class CommissionVenteController extends Controller
             $expensesQuery->whereBetween('date_depense', [$debut->toDateString(), $fin->toDateString().' 23:59:59']);
         }
 
-        if (! empty($siteIds)) {
-            $expensesQuery->whereIn('site_id', $siteIds);
-        }
-
         $expenses = $expensesQuery
             ->orderByDesc('date_depense')
             ->get()
@@ -685,32 +682,23 @@ class CommissionVenteController extends Controller
      * commissions retenues, comme sur la fiche de paie — jamais une dépense d'une période dont
      * aucune commission n'est affichée.
      *
+     * Le filtre Agence choisit les livreurs (agence de paiement), jamais leurs dépenses : une
+     * dépense saisie par une autre agence est déduite comme sur l'écran et la fiche de paie.
+     *
      * @param  Collection<string, Collection<int, CommissionEnveloppePart>>  $partsParLivreur
      * @param  array<int, string>  $filtrePeriodes
      * @param  array<int, string>  $filtreStatuts
-     * @param  array<int, string>|null  $siteIds
      * @return array<string, float>
      */
-    private static function fraisDepenses(string $orgId, Collection $partsParLivreur, array $filtrePeriodes, array $filtreStatuts, ?array $siteIds = null, ?PerimetreParDefautLivreurs $perimetreDefaut = null): array
+    private static function fraisDepenses(string $orgId, Collection $partsParLivreur, array $filtrePeriodes, array $filtreStatuts, ?PerimetreParDefautLivreurs $perimetreDefaut = null): array
     {
-        if ($filtreStatuts === [] && $perimetreDefaut !== null) {
-            return $perimetreDefaut->fraisDepenses(
-                $orgId,
-                $partsParLivreur->keys()->map(fn ($id) => (string) $id)->all(),
-                $siteIds,
-            );
-        }
+        $livreurIds = $partsParLivreur->keys()->map(fn ($id) => (string) $id)->all();
 
-        if ($filtreStatuts === []) {
-            return CommissionVenteCalculatorService::fraisDepensesParLivreur(
-                $orgId,
-                $partsParLivreur->keys()->map(fn ($id) => (string) $id)->all(),
-                $filtrePeriodes,
-                $siteIds,
-            );
-        }
-
-        return CommissionVenteCalculatorService::fraisDepensesSurPeriodesDesParts($orgId, $partsParLivreur, $siteIds);
+        return match (true) {
+            $filtreStatuts !== [] => CommissionVenteCalculatorService::fraisDepensesSurPeriodesDesParts($orgId, $partsParLivreur),
+            $perimetreDefaut !== null => $perimetreDefaut->fraisDepenses($orgId, $livreurIds),
+            default => CommissionVenteCalculatorService::fraisDepensesParLivreur($orgId, $livreurIds, $filtrePeriodes),
+        };
     }
 
     /**
@@ -827,7 +815,6 @@ class CommissionVenteController extends Controller
             $parts->groupBy('beneficiaire_id'),
             $filtrePeriodes,
             $filtreStatuts,
-            ! empty($filtreSiteIds) ? $filtreSiteIds : null,
             $perimetreDefaut,
         );
         $rows = $this->buildExportRows($parts, $filtrePeriodes, $search, $fraisDepensesParLivreur);
@@ -885,7 +872,6 @@ class CommissionVenteController extends Controller
             $parts->groupBy('beneficiaire_id'),
             $filtrePeriodes,
             $filtreStatuts,
-            ! empty($filtreSiteIds) ? $filtreSiteIds : null,
             $perimetreDefaut,
         );
         $rows = $this->buildExportRows($parts, $filtrePeriodes, $search, $fraisDepensesParLivreur);

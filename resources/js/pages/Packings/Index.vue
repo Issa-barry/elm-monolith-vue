@@ -2,6 +2,7 @@
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,16 +24,13 @@ import {
     MoreVertical,
     Pencil,
     Plus,
-    Search,
     Trash2,
     XCircle,
 } from 'lucide-vue-next';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
-import Dropdown from 'primevue/dropdown';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 interface Packing {
@@ -55,7 +53,11 @@ interface Packing {
     can_cancel: boolean;
 }
 
-const props = defineProps<{ packings: Packing[] }>();
+const props = defineProps<{
+    packings: Packing[];
+    statut_options: { value: string; label: string }[];
+    filters: Record<string, string | null>;
+}>();
 
 const { can } = usePermissions();
 const confirm = useConfirm();
@@ -65,34 +67,24 @@ const { onRowClick, bodyRowPt } = useClickableTableRow<Packing>(
     (packing) => `/backoffice/packings/${packing.id}`,
 );
 
-const search = ref('');
-const statutFilter = ref<string>('tous');
-
-const statutOptions = [
-    { value: 'tous', label: 'Tous' },
-    { value: 'impayee', label: 'Impayée' },
-    { value: 'partielle', label: 'Partielle' },
-    { value: 'payee', label: 'Payée' },
-    { value: 'annulee', label: 'Annulée' },
+// Ordre A2 : Statut → Recherche → Période. Filtrage par le serveur (URL), jamais dans le
+// navigateur ; les choix de période viennent du serveur (ADR 0057).
+const filterFields: FilterField[] = [
+    {
+        key: 'statut',
+        label: 'Statut',
+        type: 'select',
+        options: props.statut_options,
+        placeholder: 'Tous statuts',
+    },
+    {
+        key: 'recherche',
+        label: 'Recherche',
+        type: 'text',
+        placeholder: 'Référence ou prestataire',
+    },
+    { key: 'periode', label: 'Période', type: 'period', defaultValue: 'tout' },
 ];
-
-const baseFiltered = computed(() => {
-    if (statutFilter.value === 'tous') return props.packings;
-    return props.packings.filter((p) => p.statut === statutFilter.value);
-});
-
-const mobileFiltered = computed(() => {
-    const q = search.value.trim().toLowerCase();
-    if (!q) return baseFiltered.value;
-    return baseFiltered.value.filter(
-        (p) =>
-            p.reference.toLowerCase().includes(q) ||
-            (p.prestataire_nom ?? '').toLowerCase().includes(q) ||
-            p.statut_label.toLowerCase().includes(q),
-    );
-});
-
-const desktopFiltered = computed(() => mobileFiltered.value);
 
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Tableau de bord', href: '/backoffice/dashboard' },
@@ -205,36 +197,21 @@ function confirmDelete(packing: Packing) {
                 <div v-else class="h-8 w-[72px]" />
             </div>
 
-            <!-- Search -->
-            <div class="px-3 py-2">
-                <div class="relative">
-                    <Search
-                        class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <input
-                        v-model="search"
-                        type="search"
-                        placeholder="Rechercher un packing..."
-                        class="w-full rounded-lg border bg-background py-2 pr-3 pl-9 text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                </div>
-            </div>
-
-            <!-- Filtre statut mobile -->
-            <div class="px-3 pb-2">
-                <Dropdown
-                    v-model="statutFilter"
-                    :options="statutOptions"
-                    option-label="label"
-                    option-value="value"
-                    class="w-full"
+            <!-- Filtres (mêmes champs que l'ordinateur, appliqués par le serveur) -->
+            <div class="flex justify-end px-3 py-2">
+                <DataFilters
+                    trigger-only
+                    url="/backoffice/packings"
+                    :values="filters"
+                    :fields="filterFields"
+                    :result-count="packings.length"
                 />
             </div>
 
             <!-- Card list -->
             <div class="divide-y">
                 <div
-                    v-for="p in mobileFiltered"
+                    v-for="p in packings"
                     :key="p.id"
                     class="flex items-center gap-3.5 px-4 py-3.5 transition-colors active:bg-muted/40"
                 >
@@ -343,7 +320,7 @@ function confirmDelete(packing: Packing) {
 
             <!-- Empty state -->
             <div
-                v-if="mobileFiltered.length === 0"
+                v-if="packings.length === 0"
                 class="flex flex-col items-center gap-3 py-16 text-muted-foreground"
             >
                 <Layers class="h-12 w-12 opacity-30" />
@@ -372,55 +349,35 @@ function confirmDelete(packing: Packing) {
                         {{ packings.length }} packing{{
                             packings.length !== 1 ? 's' : ''
                         }}
-                        enregistré{{ packings.length !== 1 ? 's' : '' }}
+                        affiché{{ packings.length !== 1 ? 's' : '' }}
                     </p>
                 </div>
 
-                <Link
-                    v-if="can('packings.create')"
-                    href="/backoffice/packings/create"
-                >
-                    <Button>
-                        <Plus class="mr-2 h-4 w-4" />
-                        Nouveau packing
-                    </Button>
-                </Link>
+                <ListPageActions>
+                    <template #filters>
+                        <DataFilters
+                            trigger-only
+                            url="/backoffice/packings"
+                            :values="filters"
+                            :fields="filterFields"
+                            :result-count="packings.length"
+                        />
+                    </template>
+                    <template v-if="can('packings.create')" #primary>
+                        <Link href="/backoffice/packings/create">
+                            <Button>
+                                <Plus class="mr-2 h-4 w-4" />
+                                Nouveau packing
+                            </Button>
+                        </Link>
+                    </template>
+                </ListPageActions>
             </div>
-
-            <!-- Filtres ──────────────────────────────────────────────────────── -->
-            <DataFilters
-                :values="{ statut: statutFilter }"
-                :fields="
-                    [
-                        {
-                            key: 'statut',
-                            type: 'select',
-                            label: 'Statut',
-                            options: statutOptions.map((o) => ({
-                                value: o.value,
-                                label: o.label,
-                            })),
-                        },
-                    ] as FilterField[]
-                "
-                :result-count="desktopFiltered.length"
-                @apply="
-                    (vals) => {
-                        statutFilter = (vals.statut as string) || 'tous';
-                    }
-                "
-                @reset="
-                    () => {
-                        search = '';
-                        statutFilter = 'tous';
-                    }
-                "
-            />
 
             <!-- Tableau ──────────────────────────────────────────────────────── -->
             <div class="overflow-hidden rounded-xl border bg-card">
                 <DataTable
-                    :value="desktopFiltered"
+                    :value="packings"
                     :paginator="packings.length > 20"
                     :rows="20"
                     data-key="id"

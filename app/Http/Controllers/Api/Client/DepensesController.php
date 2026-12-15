@@ -73,8 +73,7 @@ class DepensesController extends Controller
             })
             ->when($filters['depense_type_id'], fn ($q) => $q->where('depense_type_id', $filters['depense_type_id']))
             ->when($filters['statut'], fn ($q) => $q->where('statut', $filters['statut']))
-            ->when($filters['date_debut'], fn ($q) => $q->whereDate('date_depense', '>=', $filters['date_debut']))
-            ->when($filters['date_fin'], fn ($q) => $q->whereDate('date_depense', '<=', $filters['date_fin']));
+            ->tap(fn ($q) => $request->periode()->appliquer($q, 'date_depense', colonneDate: true));
 
         $totalValide = round((float) (clone $query)->where('statut', StatutDepense::VALIDE->value)->sum('montant'), 2);
 

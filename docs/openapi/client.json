@@ -95,6 +95,28 @@
                         }
                     },
                     {
+                        "name": "date_debut",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_fin",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
                         "name": "annee",
                         "in": "query",
                         "schema": {
@@ -131,28 +153,6 @@
                                 "TOUT",
                                 null
                             ]
-                        }
-                    },
-                    {
-                        "name": "date_debut",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
-                        }
-                    },
-                    {
-                        "name": "date_fin",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
                         }
                     },
                     {
@@ -1810,6 +1810,28 @@
                         }
                     },
                     {
+                        "name": "date_debut",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_fin",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
                         "name": "annee",
                         "in": "query",
                         "schema": {
@@ -1846,28 +1868,6 @@
                                 "TOUT",
                                 null
                             ]
-                        }
-                    },
-                    {
-                        "name": "date_debut",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
-                        }
-                    },
-                    {
-                        "name": "date_fin",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
                         }
                     },
                     {
@@ -2086,7 +2086,10 @@
                                                     "type": "string"
                                                 },
                                                 "date_fin": {
-                                                    "type": "string"
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 },
                                                 "vehicule_id": {},
                                                 "activite": {
@@ -2593,6 +2596,28 @@
                         }
                     },
                     {
+                        "name": "periode",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "aujourd_hui",
+                                "hier",
+                                "cette_semaine",
+                                "semaine_precedente",
+                                "ce_mois",
+                                "mois_precedent",
+                                "cette_annee",
+                                "annee_precedente",
+                                "tout",
+                                null
+                            ]
+                        }
+                    },
+                    {
                         "name": "date_debut",
                         "in": "query",
                         "schema": {
@@ -2600,7 +2625,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -2611,7 +2636,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -2789,12 +2814,26 @@
                                             "properties": {
                                                 "vehicule_id": {},
                                                 "statut": {},
-                                                "date_debut": {},
-                                                "date_fin": {}
+                                                "periode": {
+                                                    "type": "string"
+                                                },
+                                                "date_debut": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "date_fin": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
                                             },
                                             "required": [
                                                 "vehicule_id",
                                                 "statut",
+                                                "periode",
                                                 "date_debut",
                                                 "date_fin"
                                             ]
@@ -2829,6 +2868,28 @@
                 ],
                 "parameters": [
                     {
+                        "name": "periode",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "aujourd_hui",
+                                "hier",
+                                "cette_semaine",
+                                "semaine_precedente",
+                                "ce_mois",
+                                "mois_precedent",
+                                "cette_annee",
+                                "annee_precedente",
+                                "tout",
+                                null
+                            ]
+                        }
+                    },
+                    {
                         "name": "date_debut",
                         "in": "query",
                         "schema": {
@@ -2836,7 +2897,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -2847,7 +2908,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -2996,10 +3057,24 @@
                                         "filters": {
                                             "type": "object",
                                             "properties": {
-                                                "date_debut": {},
-                                                "date_fin": {}
+                                                "periode": {
+                                                    "type": "string"
+                                                },
+                                                "date_debut": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "date_fin": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
                                             },
                                             "required": [
+                                                "periode",
                                                 "date_debut",
                                                 "date_fin"
                                             ]
@@ -3177,6 +3252,28 @@
                         }
                     },
                     {
+                        "name": "periode",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "aujourd_hui",
+                                "hier",
+                                "cette_semaine",
+                                "semaine_precedente",
+                                "ce_mois",
+                                "mois_precedent",
+                                "cette_annee",
+                                "annee_precedente",
+                                "tout",
+                                null
+                            ]
+                        }
+                    },
+                    {
                         "name": "date_debut",
                         "in": "query",
                         "schema": {
@@ -3184,7 +3281,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -3195,7 +3292,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -3222,28 +3319,6 @@
                                 "partiel",
                                 "paye",
                                 "annulee",
-                                null
-                            ]
-                        }
-                    },
-                    {
-                        "name": "periode",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "enum": [
-                                "aujourd_hui",
-                                "hier",
-                                "cette_semaine",
-                                "semaine_precedente",
-                                "ce_mois",
-                                "mois_precedent",
-                                "cette_annee",
-                                "annee_precedente",
-                                "tout",
                                 null
                             ]
                         }
@@ -3305,6 +3380,9 @@
                                                             "type": "string"
                                                         },
                                                         {
+                                                            "type": "null"
+                                                        },
+                                                        {
                                                             "type": "string",
                                                             "enum": [
                                                                 "custom",
@@ -3313,11 +3391,15 @@
                                                         }
                                                     ]
                                                 },
+                                                "periode": {},
                                                 "date_debut": {
                                                     "type": "string"
                                                 },
                                                 "date_fin": {
-                                                    "type": "string"
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 },
                                                 "vehicule_id": {
                                                     "type": [
@@ -3331,7 +3413,6 @@
                                                         "null"
                                                     ]
                                                 },
-                                                "periode": {},
                                                 "annee": {
                                                     "type": [
                                                         "integer",
@@ -3353,11 +3434,11 @@
                                             },
                                             "required": [
                                                 "period",
+                                                "periode",
                                                 "date_debut",
                                                 "date_fin",
                                                 "vehicule_id",
                                                 "statut",
-                                                "periode",
                                                 "annee",
                                                 "mois",
                                                 "quinzaine"
@@ -3777,6 +3858,28 @@
                         }
                     },
                     {
+                        "name": "date_debut",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_fin",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
                         "name": "annee",
                         "in": "query",
                         "schema": {
@@ -3813,28 +3916,6 @@
                                 "TOUT",
                                 null
                             ]
-                        }
-                    },
-                    {
-                        "name": "date_debut",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
-                        }
-                    },
-                    {
-                        "name": "date_fin",
-                        "in": "query",
-                        "schema": {
-                            "type": [
-                                "string",
-                                "null"
-                            ],
-                            "format": "date-time"
                         }
                     },
                     {
@@ -4009,7 +4090,10 @@
                                                     "type": "string"
                                                 },
                                                 "date_fin": {
-                                                    "type": "string"
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 }
                                             },
                                             "required": [
@@ -5039,6 +5123,28 @@
                         }
                     },
                     {
+                        "name": "periode",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "aujourd_hui",
+                                "hier",
+                                "cette_semaine",
+                                "semaine_precedente",
+                                "ce_mois",
+                                "mois_precedent",
+                                "cette_annee",
+                                "annee_precedente",
+                                "tout",
+                                null
+                            ]
+                        }
+                    },
+                    {
                         "name": "date_debut",
                         "in": "query",
                         "schema": {
@@ -5046,7 +5152,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -5057,7 +5163,7 @@
                                 "string",
                                 "null"
                             ],
-                            "format": "date-time"
+                            "format": "date"
                         }
                     },
                     {
@@ -5207,11 +5313,25 @@
                                             "type": "object",
                                             "properties": {
                                                 "statut": {},
-                                                "date_debut": {},
-                                                "date_fin": {}
+                                                "periode": {
+                                                    "type": "string"
+                                                },
+                                                "date_debut": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "date_fin": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
                                             },
                                             "required": [
                                                 "statut",
+                                                "periode",
                                                 "date_debut",
                                                 "date_fin"
                                             ]

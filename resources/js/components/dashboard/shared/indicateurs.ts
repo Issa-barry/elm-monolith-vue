@@ -4,8 +4,11 @@
  * affichées par LignesIndicateursApollo.vue.
  */
 
-/** Ton du détail : neutre (gris) ou avertissement (ambre, standard A8 : rien n'est bloqué). */
-export type TonIndicateur = 'neutre' | 'avertissement';
+/**
+ * Ton du détail (standard A8) : neutre (gris), avertissement (ambre : rien n'est bloqué) ou danger
+ * (rouge : une règle réellement contrôlée n'a pas été respectée).
+ */
+export type TonIndicateur = 'neutre' | 'avertissement' | 'danger';
 
 export interface CarteIndicateur {
     /** Identifiant stable : `data-testid="kpi-<id>"`. */

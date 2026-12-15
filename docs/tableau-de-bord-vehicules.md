@@ -102,7 +102,9 @@ serveur :
 
 ### Rotations (période)
 
-Une **rotation** est un départ chargé du véhicule :
+Une **rotation** est un départ chargé du véhicule. Définition unique dans
+`app/Support/Vehicules/RotationsVehicule.php`, partagée avec la fréquence de ravitaillement de
+Stat-Carburant & Pneus ([tableau-de-bord-carburant-pneus.md](tableau-de-bord-carburant-pneus.md#fréquence-de-ravitaillement-03122026)) :
 
 - **vente** avec un véhicule, partie (statuts Livraison en cours, Livrée, À encaisser, Clôturée,
   Retournée), datée du **chargement validé** (`chargement_valide_at`), ou, pour une vente au

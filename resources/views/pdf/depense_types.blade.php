@@ -51,16 +51,18 @@
     <table>
         <thead>
             <tr>
+                <th style="width:8%">Réf.</th>
                 <th style="width:28%">Libellé</th>
-                <th style="width:18%">Concerné</th>
-                <th class="center" style="width:18%">Commentaire</th>
-                <th class="center" style="width:18%">Justificatif</th>
-                <th style="width:18%">Statut</th>
+                <th style="width:16%">Concerné</th>
+                <th class="center" style="width:16%">Commentaire</th>
+                <th class="center" style="width:16%">Justificatif</th>
+                <th style="width:16%">Statut</th>
             </tr>
         </thead>
         <tbody>
             @forelse($types as $t)
             <tr>
+                <td>{{ $t->reference }}</td>
                 <td class="name">{{ $t->libelle }}</td>
                 <td>{{ $t->categorie->label() }}</td>
                 <td class="center">
@@ -81,7 +83,7 @@
             </tr>
             @empty
             <tr>
-                <td colspan="5" class="muted" style="text-align: center; padding: 16px;">Aucun type de dépense pour ces filtres.</td>
+                <td colspan="6" class="muted" style="text-align: center; padding: 16px;">Aucun type de dépense pour ces filtres.</td>
             </tr>
             @endforelse
         </tbody>

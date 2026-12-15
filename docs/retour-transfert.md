@@ -25,6 +25,10 @@ service).
 En TRANSIT, une quantité reçue déjà saisie (brouillon de réception, reliquat d'une réception
 invalidée) n'est pas déduite : la réception n'est pas encore effective.
 
+Après un [changement de destination](changement-destination-transfert.md) (ADR 0077), un retour
+revient toujours au site source ; les retours déjà enregistrés restent acquis et seul le reliquat
+part vers la nouvelle destination.
+
 ## Effets d'un retour
 
 Une seule transaction (`TransfertRetourService::enregistrer()`), sous verrou du transfert :

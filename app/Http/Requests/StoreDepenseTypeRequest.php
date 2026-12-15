@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\CategorieDepense;
 use App\Enums\TypeVariablePaie;
+use App\Support\Depenses\RegistreTypesDepense;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,7 +18,8 @@ class StoreDepenseTypeRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'libelle' => ['required', 'string', 'max:100'],
+            // Libellé unique dans l'organisation, majuscules, accents et espaces ignorés (ADR 0076).
+            'libelle' => ['required', 'string', 'max:100', RegistreTypesDepense::regleLibelleUnique($this->user()->organization_id)],
             'description' => ['nullable', 'string', 'max:500'],
             'categorie' => ['required', Rule::in(CategorieDepense::values())],
             'commentaire_obligatoire' => ['boolean'],

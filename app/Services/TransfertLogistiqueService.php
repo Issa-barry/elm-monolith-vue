@@ -7,12 +7,15 @@ use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
+use App\Models\User;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class TransfertLogistiqueService
 {
+    public const MESSAGE_DESTINATION_CHANGEE = 'La destination de ce transfert a changé : la réception n\'a pas été enregistrée. Actualisez la page.';
+
     /**
      * Workflow : BROUILLON → CHARGEMENT → TRANSIT → RECEPTION → CLOTURE (TRANSIT → RETOURNE quand
      * toute la marchandise revient au site source, cf. TransfertRetourService).
@@ -22,12 +25,19 @@ class TransfertLogistiqueService
      *
      * @param  ?StatutTransfert  $statutAttendu  statut vu par l'appelant : l'étape est refusée s'il a changé entre-temps, au lieu de valider l'étape suivante à la place
      * @param  ?array<int, array<string, mixed>>  $saisie  quantités saisies à l'écran, exigées pour chaque ligne au chargement et à la réception ; null quand elles ont déjà été enregistrées par l'API
+     * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
+     * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
      *
-     * @throws ValidationException si le statut a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
+     * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
-    public static function avancerStatut(TransfertLogistique $transfert, ?StatutTransfert $statutAttendu = null, ?array $saisie = null): TransfertLogistique
-    {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie) {
+    public static function avancerStatut(
+        TransfertLogistique $transfert,
+        ?StatutTransfert $statutAttendu = null,
+        ?array $saisie = null,
+        ?string $destinationAttendueId = null,
+        ?User $receptionnaire = null,
+    ): TransfertLogistique {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -48,6 +58,10 @@ class TransfertLogistiqueService
                 return $transfert;
             }
 
+            if ($suivant === StatutTransfert::RECEPTION) {
+                self::verifierReceptionnaire($transfert, $destinationAttendueId, $receptionnaire);
+            }
+
             if ($saisie !== null) {
                 self::enregistrerSaisie($transfert, $saisie);
             }
@@ -61,9 +75,11 @@ class TransfertLogistiqueService
                 $updates['date_depart_reelle'] = now()->toDateString();
             }
 
-            // Arrivée réelle enregistrée à la RECEPTION
+            // Arrivée réelle enregistrée à la RECEPTION. La première réception reste datée même si
+            // celle-ci est invalidée puis ressaisie : elle interdit le changement de destination (ADR 0077).
             if ($suivant === StatutTransfert::RECEPTION) {
                 $updates['date_arrivee_reelle'] = now()->toDateString();
+                $updates['premiere_reception_at'] = $transfert->premiere_reception_at ?? now();
             }
 
             $transfert->update($updates);
@@ -116,6 +132,25 @@ class TransfertLogistiqueService
         $transfert->refresh();
 
         return $resultat;
+    }
+
+    /**
+     * Réception relue sous le verrou du transfert (ADR 0077) : une redirection enregistrée entre
+     * l'ouverture de la réception et sa validation la fait refuser, au lieu de faire entrer en stock
+     * à la nouvelle destination une marchandise réceptionnée par l'ancienne. La destination vue par
+     * l'appelant et les droits du réceptionnaire sont contrôlés sur la copie verrouillée.
+     *
+     * @throws ValidationException
+     */
+    public static function verifierReceptionnaire(TransfertLogistique $transfert, ?string $destinationAttendueId, ?User $receptionnaire): void
+    {
+        if ($destinationAttendueId !== null && $transfert->site_destination_id !== $destinationAttendueId) {
+            SaisieQuantites::refuser(self::MESSAGE_DESTINATION_CHANGEE);
+        }
+
+        if ($receptionnaire !== null && ! $receptionnaire->can('validerReception', $transfert)) {
+            SaisieQuantites::refuser(self::MESSAGE_DESTINATION_CHANGEE);
+        }
     }
 
     /**

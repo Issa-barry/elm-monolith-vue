@@ -40,6 +40,7 @@ class IndexDepenseTypeController extends Controller
             ->get()
             ->map(fn (DepenseType $t) => [
                 'id' => $t->id,
+                'reference' => $t->reference,
                 'libelle' => $t->libelle,
                 'description' => $t->description,
                 'categorie' => $t->categorie->value,

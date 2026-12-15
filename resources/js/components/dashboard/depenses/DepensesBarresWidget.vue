@@ -18,12 +18,23 @@ import {
 // part, dans l'ordre du serveur (du plus gros au plus petit), dans le style des barres d'Apollo
 // (12 px, coins arrondis, primary-500). Montant et pourcentage des dépenses payées écrits au bout de
 // chaque barre et repris dans l'infobulle. Sur téléphone, le graphique garde une largeur minimale et
-// défile horizontalement plutôt que d'écraser les barres derrière les libellés.
-const props = defineProps<{
-    titre: string;
-    parts: PartDepenses[];
-    testidVide: string;
-}>();
+// défile horizontalement plutôt que d'écraser les barres derrière les libellés. `qualificatif` :
+// « payées » sur Stat-Dépenses, « validées » sur Stat-Carburant & Pneus.
+const props = withDefaults(
+    defineProps<{
+        titre: string;
+        parts: PartDepenses[];
+        testidVide: string;
+        qualificatif?: 'payées' | 'validées';
+    }>(),
+    { qualificatif: 'payées' },
+);
+
+const messageVide = computed(() =>
+    props.qualificatif === 'validées'
+        ? 'Aucune dépense validée sur la période'
+        : 'Aucune dépense payée sur la période',
+);
 
 const { getPrimary, getSurface, isDarkTheme } = useChartTheme();
 
@@ -77,7 +88,7 @@ function initChart() {
         labels: props.parts.map((p) => p.label),
         datasets: [
             {
-                label: 'Dépenses payées',
+                label: `Dépenses ${props.qualificatif}`,
                 backgroundColor:
                     documentStyle.getPropertyValue('--p-primary-500'),
                 maxBarThickness: 12,
@@ -107,7 +118,7 @@ function initChart() {
             tooltip: {
                 callbacks: {
                     label(context: { parsed: { x: number } }) {
-                        return `Dépenses payées : ${montantGnf(context.parsed.x)} (${pourcentage(context.parsed.x, total)})`;
+                        return `Dépenses ${props.qualificatif} : ${montantGnf(context.parsed.x)} (${pourcentage(context.parsed.x, total)})`;
                     },
                 },
             },
@@ -173,7 +184,7 @@ watch(
             class="flex h-[160px] items-center justify-center text-center text-[var(--p-text-muted-color)]"
             :data-testid="testidVide"
         >
-            Aucune dépense payée sur la période
+            {{ messageVide }}
         </div>
     </div>
 </template>

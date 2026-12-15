@@ -5,8 +5,8 @@ namespace App\Services\ImportDepenseTypes;
 use App\Enums\CategorieDepense;
 use App\Models\DepenseType;
 use App\Services\ImportFlotte\Normalizers\ReferenceValueResolver;
+use App\Support\Depenses\RegistreTypesDepense;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
@@ -20,13 +20,13 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
  *   juste avant l'exécution réelle (DepenseTypeImportExecutor), pour éviter
  *   tout écart entre ce qui a été prévisualisé et ce qui est enregistré ;
  * - AUCUNE mise à jour silencieuse d'un type existant : contrairement à
- *   l'import de sites, un libellé qui correspond (une fois transformé en
- *   `code`, cf. StoreDepenseTypeController::generateCode) à un type déjà présent
- *   dans l'organisation — actif ou archivé, le code n'est jamais réutilisé,
- *   cf. contrainte unique (organization_id, code) — est bloqué en erreur, pas
- *   rapproché. C'est une décision produit explicite (cf. brief : « aucun
- *   écrasement silencieux d'un type existant »), donc aucun statut
- *   "existant"/"mise_a_jour" ici : seulement "nouveau" ou "erreur".
+ *   l'import de sites, un libellé déjà porté par un type de l'organisation
+ *   (actif ou désactivé ; majuscules, accents et espaces ignorés, cf.
+ *   RegistreTypesDepense) est bloqué en erreur, pas rapproché. Seul un type
+ *   supprimé libère son libellé. C'est une décision produit explicite (cf.
+ *   brief : « aucun écrasement silencieux d'un type existant »), donc aucun
+ *   statut "existant"/"mise_a_jour" ici : seulement "nouveau" ou "erreur".
+ *   Code et référence sont attribués à la création (DepenseTypeImportExecutor).
  */
 class DepenseTypeImportParser
 {
@@ -44,28 +44,27 @@ class DepenseTypeImportParser
             return ['nb_lignes_total' => 0, 'lignes' => []];
         }
 
-        // Codes déjà pris dans l'organisation, y compris les types archivés
-        // (soft-deleted) — le code n'est jamais réutilisé (même logique que
-        // StoreDepenseTypeController::generateCode), donc un import qui viserait
-        // un code archivé doit être bloqué explicitement.
-        $codesExistants = DepenseType::withTrashed()
+        // Libellés portés par un type non supprimé de l'organisation (ADR 0076).
+        $typesExistants = DepenseType::query()
             ->where('organization_id', $orgId)
-            ->pluck('code')
-            ->map(fn ($c) => mb_strtolower((string) $c, 'UTF-8'))
+            ->whereNotNull('libelle_normalise')
+            ->get()
+            ->keyBy('libelle_normalise')
             ->all();
 
-        $premiereLigneParCode = [];
+        $premiereLigneParLibelle = [];
         $resultats = [];
 
         foreach ($lignes as $index => $ligne) {
             $numeroLigne = $index + 2;
-            $resultats[] = $this->analyserLigne($ligne, $numeroLigne, $codesExistants, $premiereLigneParCode);
+            $resultats[] = $this->analyserLigne($ligne, $numeroLigne, $typesExistants, $premiereLigneParLibelle);
         }
 
         return ['nb_lignes_total' => $lignes->count(), 'lignes' => $resultats];
     }
 
-    private function analyserLigne(Collection $ligne, int $numeroLigne, array $codesExistants, array &$premiereLigneParCode): array
+    /** @param  array<string, DepenseType>  $typesExistants */
+    private function analyserLigne(Collection $ligne, int $numeroLigne, array $typesExistants, array &$premiereLigneParLibelle): array
     {
         $erreurs = [];
         $normalisations = [];
@@ -81,13 +80,13 @@ class DepenseTypeImportParser
             $erreurs[] = "Ligne {$numeroLigne} — `libelle` : ne peut pas dépasser 100 caractères.";
         }
 
-        $code = mb_strtolower(Str::slug($libelle, '_'), 'UTF-8');
-        if (isset($premiereLigneParCode[$code])) {
-            $erreurs[] = "Ligne {$numeroLigne} — `libelle` : « {$libelle} » est un doublon de la ligne {$premiereLigneParCode[$code]} de ce fichier.";
+        $cle = RegistreTypesDepense::normaliserLibelle($libelle);
+        if (isset($premiereLigneParLibelle[$cle])) {
+            $erreurs[] = "Ligne {$numeroLigne} — `libelle` : « {$libelle} » est un doublon de la ligne {$premiereLigneParLibelle[$cle]} de ce fichier.";
         } else {
-            $premiereLigneParCode[$code] = $numeroLigne;
-            if (in_array($code, $codesExistants, true)) {
-                $erreurs[] = "Ligne {$numeroLigne} — `libelle` : un type « {$libelle} » existe déjà (ou a été supprimé) dans cette organisation — aucun écrasement automatique, corrigez le libellé ou gérez le type existant directement.";
+            $premiereLigneParLibelle[$cle] = $numeroLigne;
+            if (isset($typesExistants[$cle])) {
+                $erreurs[] = "Ligne {$numeroLigne} — `libelle` : ".RegistreTypesDepense::messageDoublon($typesExistants[$cle]).' Aucun écrasement automatique : corrigez le libellé ou gérez le type existant directement.';
             }
         }
 
@@ -166,7 +165,6 @@ class DepenseTypeImportParser
             'avertissements' => [],
             'data' => [
                 'libelle' => $libelle,
-                'code' => $code,
                 'categorie' => $categorie->value,
                 'categorie_label' => $categorie->label(),
                 'description' => $description !== '' ? $description : null,

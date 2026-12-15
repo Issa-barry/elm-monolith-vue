@@ -18,7 +18,7 @@ class UpdateParametreController extends Controller
         // pour theme_preset/theme_primary/theme_surface et contournerait
         // ThemePolicyService. Seul ThemeController::update() sait valider ce
         // groupe correctement.
-        abort_if($parametre->groupe === Parametre::GROUPE_THEME, 404);
+        abort_if(in_array($parametre->groupe, [Parametre::GROUPE_THEME, Parametre::GROUPE_DEPENSES], true), 404);
 
         $rules = match ($parametre->type) {
             Parametre::TYPE_INTEGER => ['valeur' => 'required|integer|min:0|max:9999999'],

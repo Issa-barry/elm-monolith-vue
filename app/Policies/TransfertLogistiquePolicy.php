@@ -149,6 +149,34 @@ class TransfertLogistiquePolicy
             && $user->isAssignedToSite($transfert->site_source_id);
     }
 
+    /**
+     * Changer la destination d'un transfert parti (ADR 0077, cf. ChangementDestinationTransfertService).
+     * Permission dédiée `logistique.changer_destination`, exigée de tous : aucun rôle n'en dispense
+     * (seul le Gate::before du super admin passe). C'est le site SOURCE, qui organise le camion, qui
+     * redirige ; administrateurs et superviseur agissent sur toutes les agences, comme pour le retour.
+     * L'éligibilité est portée par TransfertLogistique::isRedirigeable(), relue par le service sous
+     * verrou.
+     */
+    public function changerDestination(User $user, TransfertLogistique $transfert): bool
+    {
+        if (! $user->can('logistique.changer_destination')) {
+            return false;
+        }
+        if (! $this->sameOrganization($user, $transfert)) {
+            return false;
+        }
+        if (! $transfert->isRedirigeable()) {
+            return false;
+        }
+
+        if ($user->agitSurToutesLesAgences()) {
+            return true;
+        }
+
+        return $transfert->site_source_id !== null
+            && $user->isAssignedToSite($transfert->site_source_id);
+    }
+
     public function validerReceptionAdmin(User $user, TransfertLogistique $transfert): bool
     {
         return $transfert->isReception()

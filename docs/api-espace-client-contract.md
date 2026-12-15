@@ -19,6 +19,24 @@ pas encore.
 > Ce Markdown n'est jamais resynchronisé automatiquement avec la spec
 > générée — en cas de doute sur un champ précis, la spec générée fait foi.
 
+## Filtres de période — règle commune (ADR 0057, 03/12/2026)
+
+Tous les filtres de période de cette API passent par le moteur unique `App\Support\Periodes\Periode`
+([periodes.md](periodes.md)) : le front envoie une clé ou des dates, jamais des bornes calculées.
+
+- `periode` : période rapide (`aujourd_hui`, `hier`, `cette_semaine`, `semaine_precedente`, `ce_mois`,
+  `mois_precedent`, `cette_annee`, `annee_precedente`, `tout`). Sur l'activité, la liste est celle de
+  la section 9.
+- `date_debut` / `date_fin` : `AAAA-MM-JJ` strictement (un autre format est refusé, 422), bornes
+  incluses ; `date_debut` seule = jusqu'à aujourd'hui (pas dans le futur).
+- **Compatibilité (temporaire)** : une `date_fin` seule reste acceptée (toutes les opérations jusqu'à
+  cette date), comme avant le standard. Elle sera refusée quand le front Nuxt enverra toujours la date
+  de début.
+- `periode` et des dates ensemble : 422 (« Choisissez une période ou des dates, pas les deux. ») ;
+  clé inconnue : 422 (« Période inconnue. »).
+- `filters` renvoie `periode`, `date_debut` et `date_fin` : les dates seulement pour des dates libres
+  sur `commandes/mine` et l'espace parrain, les bornes effectives ailleurs.
+
 ## 0. Architecture
 
 - **Mécanisme** : Laravel Sanctum, Personal Access Token (Bearer), **pas** de
@@ -496,7 +514,7 @@ Query params (tous optionnels) :
 | `statut` | Valeur de `StatutDepense` : `brouillon`, `soumis`, `valide`, `rejete`, `annule` — **aucun filtre par défaut**, contrairement au calcul du dashboard qui ne compte que `valide` |
 | `date_debut`, `date_fin` | Filtre par `date_depense` — **aucune période par défaut** (liste complète si non fourni) |
 | `annee`, `mois`, `quinzaine` | Période comptable sur `date_depense` : `quinzaine` vaut `P1` (du 1er au 15), `P2` (du 16 à la fin du mois) ou `TOUT` (omise = le mois) ; `mois` omis = l'année. Bornes calculées par le serveur, renvoyées dans `filters`. Exclut `date_debut`/`date_fin` et `periode` (422). Voir [filtre-periode-comptable.md](filtre-periode-comptable.md) |
-| `periode` | Période rapide sur `date_depense`, mêmes clés que le dashboard : `aujourd_hui`, `hier`, `cette_semaine`, `semaine_precedente`, `ce_mois`, `mois_precedent`, `cette_annee`, `annee_precedente`, `tout` (sans borne). Bornes calculées par le serveur (`SituationPeriode`, semaine du lundi au dimanche, période en cours jusqu'à sa fin), renvoyées dans `filters`. Exclut `date_debut`/`date_fin` (422) |
+| `periode` | Période rapide sur `date_depense`, mêmes clés que le dashboard : `aujourd_hui`, `hier`, `cette_semaine`, `semaine_precedente`, `ce_mois`, `mois_precedent`, `cette_annee`, `annee_precedente`, `tout` (sans borne). Bornes calculées par le serveur (`Periode`, semaine du lundi au dimanche, période en cours jusqu'à sa fin), renvoyées dans `filters`. Exclut `date_debut`/`date_fin` (422) |
 | `per_page` | 1 à 100, défaut 20 |
 
 ```json
@@ -578,8 +596,8 @@ Query params (tous optionnels) :
 
 | Param | Valeurs | Défaut | Effet |
 |---|---|---|---|
-| `period` | `7j`, `30j`, `ce_mois`, `mois_passe`, `custom` | `ce_mois` | Raccourci de période ; `custom` utilise `date_debut`/`date_fin` tels quels |
-| `date_debut`, `date_fin` | date ISO | — | Utilisés seulement si `period=custom` |
+| `period` | `7j`, `30j`, `ce_mois`, `mois_passe`, `custom` | `ce_mois` | **Ancien paramètre, accepté temporairement** (front Nuxt) ; résolu par `Periode::depuisPeriodHistorique` à l'identique : 7 ou 30 derniers jours, du 1er à aujourd'hui, mois précédent ; `custom` utilise `date_debut`/`date_fin`. Exclut `periode` (422). Défaut quand aucun filtre de période n'est envoyé |
+| `date_debut`, `date_fin` | `AAAA-MM-JJ` | — | Avec `period=custom`, ou seuls (dates libres standard, depuis le 03/12/2026) |
 | `periode` | `aujourd_hui`, `hier`, `cette_semaine`, `semaine_precedente`, `ce_mois`, `mois_precedent`, `cette_annee`, `annee_precedente`, `tout` | — | Filtre de l'accueil : période rapide résolue par le serveur (`tout` = aucune borne). Exclut `period`, `date_debut`/`date_fin` et la période comptable (422) |
 | `annee`, `mois`, `quinzaine` | `quinzaine` : `P1`, `P2`, `TOUT` | — | Période comptable : P1 du 1er au 15, P2 du 16 à la fin du mois, `TOUT` ou omise = le mois ; `mois` omis = l'année. Exclut `period`, `periode`, `date_debut`/`date_fin` (422) |
 
@@ -1060,7 +1078,7 @@ en §9). Résolution exclusivement via `ClientIdentityResolver` → `identity->c
   ],
   "links": { "first": "...", "last": "...", "prev": null, "next": null },
   "meta": { "current_page": 1, "last_page": 1, "per_page": 20, "total": 1 },
-  "filters": { "statut": null, "date_debut": null, "date_fin": null }
+  "filters": { "statut": null, "periode": "tout", "date_debut": null, "date_fin": null }
 }
 ```
 
@@ -1070,8 +1088,8 @@ avec les statuts `reservee` (« Créée »), `a_preparer` (« Préparation en co
 retirée en attente de solde garde `statut: "facturation"` mais `statut_label: "Retirée"`. Aucune création depuis
 l'application en V1.
 
-Query params optionnels : `statut` (`StatutCommandeVente`), `date_debut`/
-`date_fin` (sur `validated_at`), `per_page` (1-100, défaut 20). Un compte sans
+Query params optionnels : `statut` (`StatutCommandeVente`), `periode` ou `date_debut`/
+`date_fin` (sur `validated_at`, voir « Filtres de période »), `per_page` (1-100, défaut 20). Un compte sans
 profil Client (proprietaire/livreur purs) reçoit une liste **vide** — cohérent
 avec le reste de l'API (un profil non applicable renvoie du vide, pas une
 erreur) — mais un multi-rôle staff+client voit normalement ses commandes.

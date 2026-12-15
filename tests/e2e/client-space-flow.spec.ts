@@ -41,8 +41,8 @@ test('client space pages are accessible for proprietaire account', async ({
     });
 
     const periodSelect = page.locator('select').first();
-    await periodSelect.selectOption('7j');
-    await expect(page).toHaveURL(/period=7j/, { timeout: 20_000 });
+    await periodSelect.selectOption('cette_semaine');
+    await expect(page).toHaveURL(/periode=cette_semaine/, { timeout: 20_000 });
 
     await page.goto('/client/gains');
     await expect(page).toHaveURL(/\/client\/gains/, { timeout: 20_000 });

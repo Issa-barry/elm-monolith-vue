@@ -23,6 +23,8 @@ class EditParametreController extends Controller
             // ne connaît pas — cf. UpdateParametreController pour le même
             // garde-fou côté écriture.
             ->where('groupe', '!=', Parametre::GROUPE_THEME)
+            // Fréquence des pleins : bornes (1 à 50) validées par l'écran Paramètres → Dépenses.
+            ->where('groupe', '!=', Parametre::GROUPE_DEPENSES)
             ->orderBy('groupe')
             ->orderBy('cle')
             ->get()

@@ -138,11 +138,12 @@ final class PerimetreParDefautLivreurs
      * Dépenses déduites sans filtre Statut : celles de la quinzaine en cours et des quinzaines
      * antérieures non soldées du livreur — jamais celles d'une quinzaine sortie de la vue.
      *
+     * Toutes les dépenses du livreur, quelle que soit l'agence qui les a saisies.
+     *
      * @param  array<int, string>  $livreurIds
-     * @param  array<int, string>|null  $siteIds  Filtre Agence optionnel — sans effet si vide.
      * @return array<string, float>
      */
-    public function fraisDepenses(string $orgId, array $livreurIds, ?array $siteIds = null): array
+    public function fraisDepenses(string $orgId, array $livreurIds): array
     {
         if ($livreurIds === []) {
             return [];
@@ -158,9 +159,6 @@ final class PerimetreParDefautLivreurs
                     $q->orWhere(fn ($o) => CommissionPeriodeFilter::appliquer($o, [$code], 'date_depense', colonneDate: true));
                 }
             });
-        if (! empty($siteIds)) {
-            $query->whereIn('site_id', $siteIds);
-        }
 
         $debut = $this->debutCourant->toDateString();
         $frais = [];

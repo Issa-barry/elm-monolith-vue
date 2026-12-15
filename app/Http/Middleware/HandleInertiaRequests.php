@@ -17,6 +17,7 @@ use App\Models\Site;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Notifications\AnomalieEncaissementNotification;
+use App\Notifications\DestinationTransfertChangeeNotification;
 use App\Notifications\EcartReceptionTransfertNotification;
 use App\Services\ModuleService;
 use App\Services\StockStatutService;
@@ -299,6 +300,34 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
+     * Changements de destination non lus de l'utilisateur (ADR 0077) : notification événementielle
+     * comme les écarts de réception. Elle sort de la cloche une fois ouverte
+     * (OuvrirTransfertRedirigeController), avec les autres redirections non lues du même transfert.
+     * Réservée aux détenteurs de logistique.read : sans elle, la fiche ne s'ouvrirait pas.
+     */
+    private function transfertsRediriges(Request $request): array
+    {
+        $user = $request->user();
+        if (! $user || ! $user->can('logistique.read')) {
+            return ['total' => 0, 'recents' => []];
+        }
+
+        $query = $user->unreadNotifications()->where('type', DestinationTransfertChangeeNotification::class);
+
+        return [
+            'total' => (clone $query)->count(),
+            'recents' => $query->latest()->limit(5)->get()
+                ->map(fn ($n) => [
+                    'id' => $n->id,
+                    'titre' => $n->data['titre'] ?? '',
+                    'message' => $n->data['message'] ?? '',
+                    'created_at' => $n->created_at?->format('d/m/Y H:i'),
+                ])
+                ->all(),
+        ];
+    }
+
+    /**
      * Contrôle des encaissements (ADR 0036) : alertes non lues de l'utilisateur (cloche) et
      * anomalies « Nouvelle » de son périmètre (badge du menu). Une alerte sort de la cloche quand
      * la fiche de l'anomalie est ouverte (ControleEncaissementsController::show()).
@@ -502,6 +531,7 @@ class HandleInertiaRequests extends Middleware
             'approvisionnements_a_confirmer' => fn () => $this->approvisionnementsAConfirmer($request),
             'propositions_a_traiter' => fn () => $this->propositionsATraiter($request),
             'ecarts_reception' => fn () => $this->ecartsReception($request),
+            'transferts_rediriges' => fn () => $this->transfertsRediriges($request),
             'anomalies_encaissement' => fn () => $this->anomaliesEncaissement($request),
             'module_flags' => fn () => $this->moduleFlags($request),
             'tableaux_de_bord' => fn () => $this->tableauxDeBord($request),

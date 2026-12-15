@@ -540,4 +540,96 @@ class ClientDashboardTest extends TestCase
             ->get(route('client.profile'))
             ->assertStatus(200);
     }
+
+    // ── Périodes (ADR 0057, lot API de l'espace client) ─────────────────────────
+
+    private function clientAvecFiche(): User
+    {
+        $org = Organization::factory()->create();
+        $user = $this->clientUser($org);
+        Client::create([
+            'organization_id' => $org->id,
+            'user_id' => $user->id,
+            'nom' => $user->nom,
+            'prenom' => $user->prenom,
+            'telephone' => $user->telephone,
+        ]);
+
+        return $user;
+    }
+
+    public function test_tableau_de_bord_sans_periode_garde_ce_mois_jusqu_a_aujourd_hui(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+
+        $this->actingAs($this->clientAvecFiche())
+            ->get(route('client.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.period', 'ce_mois')
+                ->where('filters.periode', 'ce_mois')
+                ->where('filters.date_debut', '2026-11-01')
+                ->where('filters.date_fin', '2026-11-20'));
+    }
+
+    public function test_tableau_de_bord_filtre_par_periode_standard(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+
+        $this->actingAs($this->clientAvecFiche())
+            ->get(route('client.dashboard', ['periode' => 'mois_precedent']))
+            ->assertOk()
+            ->assertSessionHasNoErrors()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.period', null)
+                ->where('filters.periode', 'mois_precedent')
+                ->where('filters.date_debut', '2026-10-01')
+                ->where('filters.date_fin', '2026-10-31'));
+    }
+
+    public function test_tableau_de_bord_accepte_encore_l_ancien_parametre_period(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $user = $this->clientAvecFiche();
+
+        $this->actingAs($user)
+            ->get(route('client.dashboard', ['period' => '7j']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.period', '7j')
+                ->where('filters.date_debut', '2026-11-14')
+                ->where('filters.date_fin', '2026-11-20'));
+
+        $this->actingAs($user)
+            ->get(route('client.dashboard', ['period' => 'custom', 'date_fin' => '2026-11-10']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.date_debut', null)
+                ->where('filters.date_fin', '2026-11-10'));
+    }
+
+    public function test_tableau_de_bord_refuse_period_et_periode_ensemble(): void
+    {
+        $this->actingAs($this->clientAvecFiche())
+            ->get(route('client.dashboard', ['period' => '7j', 'periode' => 'ce_mois']))
+            ->assertSessionHasErrors('period');
+    }
+
+    public function test_gains_acceptent_une_date_de_fin_seule_et_refusent_des_dates_inversees(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $user = $this->clientAvecFiche();
+
+        $this->actingAs($user)
+            ->get(route('client.earnings', ['date_fin' => '2026-11-10']))
+            ->assertOk()
+            ->assertSessionHasNoErrors()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.date_debut', null)
+                ->where('filters.date_fin', '2026-11-10'));
+
+        $this->actingAs($user)
+            ->get(route('client.earnings', ['date_debut' => '2026-11-04', 'date_fin' => '2026-11-01']))
+            ->assertSessionHasErrors(['date_fin' => 'La date de fin doit être postérieure ou égale à la date de début.']);
+    }
 }

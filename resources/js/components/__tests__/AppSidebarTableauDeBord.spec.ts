@@ -235,6 +235,33 @@ describe('AppSidebar — convention « Stat- » du tableau de bord', () => {
             ).map((e) => e.title),
         ).toEqual(['Stat-Ventes']);
     });
+
+    it('place Stat-Carburant & Pneus, une fois activé, après Stat-Véhicules et l’ouvre avec depenses.read', () => {
+        const actifs = { ...TOUS_ACTIFS, carburant_pneus: true };
+
+        const entrees = tableauDeBord(items(TOUT, actifs));
+        expect(entrees.at(-1)?.title).toBe('Stat-Carburant & Pneus');
+        expect(entrees.at(-1)?.href).toBe(
+            '/backoffice/tableau-de-bord/carburant-pneus',
+        );
+        expect(
+            tableauDeBord(items({ 'depenses.read': true }, actifs)).map(
+                (e) => e.title,
+            ),
+        ).toEqual(['Stat-Ventes', 'Stat-Dépenses', 'Stat-Carburant & Pneus']);
+        // Lire les véhicules n'ouvre pas ce tableau de bord, qui lit les dépenses.
+        expect(
+            tableauDeBord(items({ 'vehicules.read': true }, actifs)).map(
+                (e) => e.title,
+            ),
+        ).toEqual(['Stat-Ventes', 'Stat-Véhicules']);
+    });
+
+    it('n’affiche pas Stat-Carburant & Pneus tant qu’il n’est pas activé', () => {
+        expect(tableauDeBord(items(TOUT)).map((e) => e.title)).not.toContain(
+            'Stat-Carburant & Pneus',
+        );
+    });
 });
 
 describe('AppSidebar — activation des tableaux de bord par organisation (ADR 0071)', () => {

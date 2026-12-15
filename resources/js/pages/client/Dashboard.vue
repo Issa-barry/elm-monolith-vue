@@ -49,22 +49,13 @@ const userRoleLabel = computed(() => {
     return roleLabel(firstRole);
 });
 
-// periode-standard-ignore: param `period` historique de ClientEarningsService, partagé avec
-// GET /v1/mobile/dashboard ; migré avec le lot API (ADR 0057, docs/periodes.md « Dérogations »).
-const periodOptions: Array<{
-    value: DashboardFiltersPayload['period'];
-    label: string;
-}> = [
-    { value: '7j', label: '7j' },
-    { value: '30j', label: '30j' },
-    { value: 'ce_mois', label: 'Ce mois' },
-    { value: 'mois_passe', label: 'Mois passe' },
-    { value: 'custom', label: 'Personnalise' },
-];
+// Choix fournis par le serveur (Periode::options(), ADR 0057) : jamais de liste ni de bornes
+// calculées ici.
+const PERSONNALISEE = 'personnalisee';
+const PERIODE_DEFAUT = 'ce_mois';
+const periodOptions = computed(() => page.props.periodes ?? []);
 
-const selectedPeriod = ref<DashboardFiltersPayload['period']>(
-    props.filters.period ?? 'ce_mois',
-);
+const selectedPeriod = ref<string>(props.filters.periode ?? PERIODE_DEFAUT);
 const selectedVehiculeId = ref(props.filters.vehicule_id ?? 'all');
 const selectedStatus = ref(props.filters.statut ?? 'all');
 const dateDebut = ref(props.filters.date_debut ?? '');
@@ -74,34 +65,29 @@ const isMobileFiltersOpen = ref(false);
 
 const hasActiveFilters = computed(
     () =>
-        selectedPeriod.value !== 'ce_mois' ||
+        selectedPeriod.value !== PERIODE_DEFAUT ||
         selectedVehiculeId.value !== 'all' ||
         selectedStatus.value !== 'all',
 );
 
 const periodLabel = computed(() => {
-    switch (selectedPeriod.value) {
-        case '7j':
-            return '7 derniers jours';
-        case 'ce_mois':
-            return 'Ce mois';
-        case 'mois_passe':
-            return 'Mois passe';
-        case 'custom':
-            if (dateDebut.value && dateFin.value) {
-                return `Du ${formatDateFr(dateDebut.value)} au ${formatDateFr(dateFin.value)}`;
-            }
-            if (dateDebut.value) {
-                return `Depuis ${formatDateFr(dateDebut.value)}`;
-            }
-            if (dateFin.value) {
-                return `Jusqu'au ${formatDateFr(dateFin.value)}`;
-            }
-
-            return 'Periode personnalisee';
-        default:
-            return '30 derniers jours';
+    if (selectedPeriod.value === PERSONNALISEE) {
+        if (dateDebut.value && dateFin.value) {
+            return `Du ${formatDateFr(dateDebut.value)} au ${formatDateFr(dateFin.value)}`;
+        }
+        if (dateDebut.value) {
+            return `Depuis ${formatDateFr(dateDebut.value)}`;
+        }
+        if (dateFin.value) {
+            return `Jusqu'au ${formatDateFr(dateFin.value)}`;
+        }
     }
+
+    return (
+        periodOptions.value.find(
+            (option) => option.value === selectedPeriod.value,
+        )?.label ?? 'Periode personnalisee'
+    );
 });
 
 const kpiItems = computed<KpiWidgetItem[]>(() => [
@@ -149,13 +135,16 @@ function applyFilters() {
     router.get(
         '/client/dashboard',
         {
-            period: selectedPeriod.value,
+            periode:
+                selectedPeriod.value === PERSONNALISEE
+                    ? undefined
+                    : selectedPeriod.value,
             date_debut:
-                selectedPeriod.value === 'custom'
+                selectedPeriod.value === PERSONNALISEE
                     ? dateDebut.value || undefined
                     : undefined,
             date_fin:
-                selectedPeriod.value === 'custom'
+                selectedPeriod.value === PERSONNALISEE
                     ? dateFin.value || undefined
                     : undefined,
             vehicule_id:
@@ -171,9 +160,9 @@ function applyFilters() {
     );
 }
 
-function onPeriodChange(period: DashboardFiltersPayload['period']) {
+function onPeriodChange(period: string) {
     selectedPeriod.value = period;
-    if (period !== 'custom') {
+    if (period !== PERSONNALISEE) {
         dateDebut.value = '';
         dateFin.value = '';
     }
@@ -181,28 +170,28 @@ function onPeriodChange(period: DashboardFiltersPayload['period']) {
 }
 
 function onCustomDateChange() {
-    if (selectedPeriod.value !== 'custom') {
-        selectedPeriod.value = 'custom';
+    if (selectedPeriod.value !== PERSONNALISEE) {
+        selectedPeriod.value = PERSONNALISEE;
     }
     applyFilters();
 }
 
-function onPeriodDraftChange(period: DashboardFiltersPayload['period']) {
+function onPeriodDraftChange(period: string) {
     selectedPeriod.value = period;
-    if (period !== 'custom') {
+    if (period !== PERSONNALISEE) {
         dateDebut.value = '';
         dateFin.value = '';
     }
 }
 
 function onCustomDateDraftChange() {
-    if (selectedPeriod.value !== 'custom') {
-        selectedPeriod.value = 'custom';
+    if (selectedPeriod.value !== PERSONNALISEE) {
+        selectedPeriod.value = PERSONNALISEE;
     }
 }
 
 function resetFilters() {
-    selectedPeriod.value = 'ce_mois';
+    selectedPeriod.value = PERIODE_DEFAUT;
     selectedVehiculeId.value = 'all';
     selectedStatus.value = 'all';
     dateDebut.value = '';
@@ -339,11 +328,7 @@ onBeforeUnmount(() => {
                         <select
                             v-model="selectedPeriod"
                             class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                            @change="
-                                onPeriodChange(
-                                    selectedPeriod as DashboardFiltersPayload['period'],
-                                )
-                            "
+                            @change="onPeriodChange(selectedPeriod)"
                         >
                             <option
                                 v-for="option in periodOptions"
@@ -597,11 +582,7 @@ onBeforeUnmount(() => {
                         <select
                             v-model="selectedPeriod"
                             class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                            @change="
-                                onPeriodDraftChange(
-                                    selectedPeriod as DashboardFiltersPayload['period'],
-                                )
-                            "
+                            @change="onPeriodDraftChange(selectedPeriod)"
                         >
                             <option
                                 v-for="option in periodOptions"

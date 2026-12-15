@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings\Depenses;
 
 use App\Http\Controllers\Controller;
 use App\Models\DroitCreationDepense;
+use App\Models\Parametre;
 use App\Models\Site;
 use App\Support\Permissions\RoleVisibility;
 use Inertia\Inertia;
@@ -53,6 +54,12 @@ class EditDepenseParametrageController extends Controller
         return Inertia::render('settings/DepenseParametrage', [
             'config' => $config,
             'sites' => $sites,
+            // Fréquence des pleins des véhicules (DEPCARB-009).
+            'frequence_carburant' => [
+                'actif' => Parametre::isDepensesControleFrequenceCarburantActif($orgId),
+                'commandes_entre_pleins' => Parametre::getDepensesCommandesEntrePleins($orgId),
+                'max' => Parametre::COMMANDES_ENTRE_PLEINS_MAX,
+            ],
         ]);
     }
 }

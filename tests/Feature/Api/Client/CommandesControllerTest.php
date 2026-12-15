@@ -205,4 +205,45 @@ class CommandesControllerTest extends TestCase
     {
         $this->getJson(route('client.commandes.mine'))->assertStatus(401);
     }
+
+    public function test_filtre_par_periode_avec_le_moteur_commun(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $org = Organization::factory()->create();
+        $user = $this->makeClientUser($org);
+        $this->makeCommande($org, $user->client->id, ['reference' => 'CMD-HIER', 'validated_at' => '2026-11-19 23:59:59']);
+        $this->makeCommande($org, $user->client->id, ['reference' => 'CMD-AUJ', 'validated_at' => '2026-11-20 00:00:00']);
+        $this->makeCommande($org, $user->client->id, ['reference' => 'CMD-OCT', 'validated_at' => '2026-10-31 12:00:00']);
+
+        Sanctum::actingAs($user, ['*']);
+        $references = fn (array $filtres) => collect($this->getJson(route('client.commandes.mine', $filtres))->assertOk()->json('data'))
+            ->pluck('reference')->sort()->values()->all();
+
+        $this->assertSame(['CMD-HIER'], $references(['periode' => 'hier']));
+        $this->assertSame(['CMD-AUJ', 'CMD-HIER'], $references(['periode' => 'ce_mois']));
+        $this->assertSame(['CMD-OCT'], $references(['periode' => 'mois_precedent']));
+        $this->assertSame(['CMD-AUJ'], $references(['date_debut' => '2026-11-20', 'date_fin' => '2026-11-20']));
+        // Date de fin seule : contrat publié avant le standard, toujours accepté.
+        $this->assertSame(['CMD-HIER', 'CMD-OCT'], $references(['date_fin' => '2026-11-19']));
+
+        $this->getJson(route('client.commandes.mine', ['periode' => 'hier']))
+            ->assertJsonPath('filters.periode', 'hier')
+            ->assertJsonPath('filters.date_debut', null);
+    }
+
+    public function test_refuse_une_periode_invalide_ou_contradictoire(): void
+    {
+        $org = Organization::factory()->create();
+        Sanctum::actingAs($this->makeClientUser($org), ['*']);
+
+        $this->getJson(route('client.commandes.mine', ['periode' => 'hier', 'date_debut' => '2026-11-01']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['periode' => 'Choisissez une période ou des dates, pas les deux.']);
+        $this->getJson(route('client.commandes.mine', ['periode' => 'trimestre']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['periode' => 'Période inconnue.']);
+        $this->getJson(route('client.commandes.mine', ['date_debut' => '01/11/2026']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['date_debut']);
+    }
 }

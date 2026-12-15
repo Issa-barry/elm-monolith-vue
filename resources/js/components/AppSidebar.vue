@@ -26,6 +26,7 @@ import {
     Car,
     ChartColumn,
     Contact,
+    Fuel,
     HandCoins,
     IdCard,
     Layers,
@@ -288,6 +289,18 @@ const mainNavItems = computed((): NavItem[] => {
             title: 'Stat-Véhicules',
             href: '/backoffice/tableau-de-bord/vehicules',
             icon: Car,
+            group: 'Tableau de bord',
+        });
+
+    // Même droit et même module que la liste des dépenses (docs/tableau-de-bord-carburant-pneus.md).
+    if (
+        tableauDeBordActif('carburant_pneus') &&
+        canSee('depenses.read', 'depenses')
+    )
+        items.push({
+            title: 'Stat-Carburant & Pneus',
+            href: '/backoffice/tableau-de-bord/carburant-pneus',
+            icon: Fuel,
             group: 'Tableau de bord',
         });
 

@@ -13,7 +13,8 @@ class DepenseTypeFactory extends Factory
         return [
             'organization_id' => Organization::factory(),
             'code' => fake()->unique()->slug(2),
-            'libelle' => fake()->words(2, true),
+            // Libellé unique par organisation (ADR 0076) : jamais deux fois le même tirage.
+            'libelle' => fake()->unique()->words(3, true),
             'description' => null,
             'categorie' => fake()->randomElement(CategorieDepense::values()),
             'commentaire_obligatoire' => false,

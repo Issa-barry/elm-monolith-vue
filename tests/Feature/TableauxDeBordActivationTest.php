@@ -8,6 +8,7 @@ use App\Models\Organization;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\Commission\TableauDeBordCommissionsService;
+use App\Services\Depenses\TableauDeBordCarburantPneusService;
 use App\Services\Depenses\TableauDeBordDepensesService;
 use App\Services\Rh\TableauDeBordRhService;
 use App\Services\Stock\TableauDeBordEcartsService;
@@ -43,6 +44,7 @@ class TableauxDeBordActivationTest extends TestCase
         'ecarts' => [TableauDeBordFeature::ECARTS, 'dashboard.ecarts', TableauDeBordEcartsService::class],
         'rh' => [TableauDeBordFeature::RH, 'dashboard.rh', TableauDeBordRhService::class],
         'vehicules' => [TableauDeBordFeature::VEHICULES, 'dashboard.vehicules', TableauDeBordVehiculesService::class],
+        'carburant_pneus' => [TableauDeBordFeature::CARBURANT_PNEUS, 'dashboard.carburant-pneus', TableauDeBordCarburantPneusService::class],
     ];
 
     private Organization $org;
@@ -94,6 +96,7 @@ class TableauxDeBordActivationTest extends TestCase
             TableauDeBordFeature::ECARTS => true,
             TableauDeBordFeature::RH => false,
             TableauDeBordFeature::VEHICULES => false,
+            TableauDeBordFeature::CARBURANT_PNEUS => false,
         ], $this->etats($this->org));
     }
 
@@ -251,18 +254,19 @@ class TableauxDeBordActivationTest extends TestCase
                 'ecarts' => true,
                 'rh' => false,
                 'vehicules' => false,
+                'carburant_pneus' => false,
             ]));
     }
 
     // ── Paramètres → Tableaux de bord ──────────────────────────────────────────────────────
 
-    public function test_la_page_de_parametres_liste_les_sept_tableaux_dans_l_ordre_du_menu(): void
+    public function test_la_page_de_parametres_liste_les_huit_tableaux_dans_l_ordre_du_menu(): void
     {
         $this->actingAs($this->utilisateur())->get(route('settings.tableaux-de-bord.edit'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('settings/TableauxDeBord')
-                ->has('tableaux', 7)
+                ->has('tableaux', 8)
                 ->where('tableaux.0.cle', TableauDeBordFeature::VENTES)
                 ->where('tableaux.0.libelle', 'Stat-Ventes')
                 ->where('tableaux.0.actif', true)
@@ -270,6 +274,9 @@ class TableauxDeBordActivationTest extends TestCase
                 ->where('tableaux.4.actif', true)
                 ->where('tableaux.6.cle', TableauDeBordFeature::VEHICULES)
                 ->where('tableaux.6.actif', false)
+                ->where('tableaux.7.cle', TableauDeBordFeature::CARBURANT_PNEUS)
+                ->where('tableaux.7.libelle', 'Stat-Carburant & Pneus')
+                ->where('tableaux.7.actif', false)
                 ->has('tableaux.0.description'));
     }
 

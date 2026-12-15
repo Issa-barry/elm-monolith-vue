@@ -504,6 +504,44 @@ class ParrainFichePaiementTest extends TestCase
         $this->getJson(route('client.parrain.paiements'))->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_l_espace_parrain_filtre_ses_listes_par_periode(): void
+    {
+        $this->vendre(100);
+        $periode = $this->periode(TypePeriodePaiement::PARRAIN);
+        app(PeriodeValidationService::class)->validerSiComplete($periode);
+        $fiche = $this->fichesParrain($periode)->sole();
+        $paiement = PaiementFichePaiement::create([
+            'fiche_id' => $fiche->id,
+            'organization_id' => $this->org->id,
+            'montant' => 5000,
+            'mode_paiement' => 'especes',
+            'date_paiement' => '2026-10-09',
+        ]);
+        CommissionEnveloppePartAllocationService::allouer($fiche, $paiement);
+
+        Role::firstOrCreate(['name' => 'client', 'guard_name' => 'web']);
+        $compte = User::factory()->create(['organization_id' => $this->org->id]);
+        $compte->assignRole('client');
+        $this->parrain->forceFill(['user_id' => $compte->id])->save();
+        Sanctum::actingAs($compte, ['*']);
+
+        $commissions = fn (array $filtres) => $this->getJson(route('client.parrain.commissions', $filtres));
+        $commissions(['periode' => 'aujourd_hui'])->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('filters.periode', 'aujourd_hui');
+        $commissions(['periode' => 'hier'])->assertOk()->assertJsonCount(0, 'data');
+        // Date de fin seule : contrat publié avant le standard, toujours accepté.
+        $commissions(['date_fin' => '2026-10-09'])->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('filters.date_fin', '2026-10-09');
+        $commissions(['date_fin' => '2026-10-10'])->assertOk()->assertJsonCount(1, 'data');
+        $commissions(['periode' => 'ce_mois', 'date_debut' => '2026-10-01'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['periode' => 'Choisissez une période ou des dates, pas les deux.']);
+
+        $paiements = fn (array $filtres) => $this->getJson(route('client.parrain.paiements', $filtres));
+        $paiements(['periode' => 'hier'])->assertOk()->assertJsonCount(1, 'data');
+        $paiements(['periode' => 'aujourd_hui'])->assertOk()->assertJsonCount(0, 'data');
+        $paiements(['date_debut' => '2026-10-09', 'date_fin' => '2026-10-09'])->assertOk()->assertJsonCount(1, 'data');
+        $paiements(['date_debut' => '09/10/2026'])->assertUnprocessable()->assertJsonValidationErrors(['date_debut']);
+    }
+
     public function test_la_page_fiches_parrains_liste_la_fiche(): void
     {
         $this->vendre(100);

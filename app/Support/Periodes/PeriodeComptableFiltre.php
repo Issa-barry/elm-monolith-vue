@@ -60,6 +60,12 @@ final class PeriodeComptableFiltre
         ];
     }
 
+    /** Bornes appliquées aux requêtes avec la règle SQL commune (Periode::appliquer). */
+    public function enPeriode(): Periode
+    {
+        return Periode::entre($this->debut, $this->fin);
+    }
+
     /** À appeler après validation. `mois` omis = l'année entière, `quinzaine` omise = le mois entier. */
     public static function depuisRequete(Request $request): ?self
     {

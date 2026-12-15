@@ -27,6 +27,7 @@ lien direct. Ce réglage ne change aucun calcul, aucun indicateur et aucune perm
 | Stat-Écarts | `/backoffice/tableau-de-bord/ecarts` | Activé |
 | Stat-RH | `/backoffice/tableau-de-bord/rh` | Désactivé |
 | Stat-Véhicules | `/backoffice/tableau-de-bord/vehicules` | Désactivé |
+| Stat-Carburant & Pneus | `/backoffice/tableau-de-bord/carburant-pneus` | Désactivé |
 
 Ces valeurs valent pour une nouvelle installation, une nouvelle organisation (SaaS) et les
 organisations existantes au moment du déploiement du 27/11/2026 (décision de l'utilisateur) :
@@ -36,6 +37,11 @@ qu'un administrateur les active.
 Stat-Écarts (ajouté le 29/11/2026) est activé par défaut : sa clé n'ayant jamais été lue, il apparaît
 dès le déploiement pour toutes les organisations, aux utilisateurs qui ont `logistique.read` et le
 module Logistique. Un administrateur peut le désactiver dans Paramètres → Tableaux de bord.
+
+Stat-Carburant & Pneus (ajouté le 02/12/2026) est désactivé par défaut pour toutes les
+organisations, existantes comprises : il n'apparaît qu'une fois activé par un administrateur, aux
+utilisateurs qui ont `depenses.read` et le module Dépenses
+([tableau-de-bord-carburant-pneus.md](tableau-de-bord-carburant-pneus.md)).
 
 ## Persistance et déploiements
 

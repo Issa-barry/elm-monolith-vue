@@ -241,6 +241,27 @@ describe('CommandeCarburantField', () => {
         ]);
     });
 
+    it('une commande trop proche d’un autre plein est grisée avec le motif du serveur', async () => {
+        const motif =
+            'Le véhicule doit faire encore 2 commandes avant son prochain plein (dernier plein le 13/12/2026 sur VTE-131226-001 ; 3 commandes entre deux pleins).';
+        repondre([{ ...vente, blocage_frequence: motif }, transfert]);
+        const wrapper = monter();
+        await flushPromises();
+        await wrapper.find('input').trigger('focus');
+
+        const bloquee = wrapper.find('[data-cle="vente:v1"]');
+        expect(bloquee.attributes('disabled')).toBeDefined();
+        expect(
+            bloquee
+                .find('[data-testid="commande-carburant-blocage-frequence"]')
+                .text(),
+        ).toBe(motif);
+        expect(bloquee.text()).not.toContain('Déjà rattachée');
+
+        await bloquee.trigger('click');
+        expect(wrapper.emitted('update:selection')).toBeUndefined();
+    });
+
     it('en modification, transmet la dépense pour ne pas griser sa propre commande', async () => {
         const fetchMock = repondre([]);
         monter({ depenseId: 'dep-1' });
