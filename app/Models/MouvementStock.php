@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\NatureValorisation;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,11 @@ class MouvementStock extends Model
         'notes',
         'created_by',
         'annule_par_id',
+        'nature_valorisation',
+        'valeur_unitaire',
+        'valeur_totale',
+        'valorisation_quantite',
+        'valorisation_valeur',
     ];
 
     protected function casts(): array
@@ -37,6 +43,11 @@ class MouvementStock extends Model
             'date' => 'date:Y-m-d',
             'stock_avant' => 'integer',
             'stock_apres' => 'integer',
+            'nature_valorisation' => NatureValorisation::class,
+            'valeur_unitaire' => 'decimal:4',
+            'valeur_totale' => 'decimal:2',
+            'valorisation_quantite' => 'integer',
+            'valorisation_valeur' => 'decimal:2',
         ];
     }
 

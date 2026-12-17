@@ -13,6 +13,8 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Notifications\StockAlerteNotification;
+use App\Services\Stock\ValorisationStockService;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -60,6 +62,10 @@ class MouvementStockService
      * de ce point d'entrée applicatif — la borne réelle est imposée par la validation de
      * l'appelant (before_or_equal:today), pas ici.
      *
+     * $valorisation dit à quelle valeur le mouvement change la valorisation au CUMP de la variante
+     * (ADR 0079, STK-022) : sans contexte, il est valorisé au CUMP du moment. Sans effet sur une
+     * variante dont la valorisation n'est pas ouverte (cf. ValorisationStockService).
+     *
      * @throws ValidationException si la sortie dépasse le disponible et $allowNegative est faux
      */
     public static function appliquer(
@@ -75,6 +81,7 @@ class MouvementStockService
         ?string $date = null,
         bool $allowNegative = false,
         int $occurrence = 0,
+        ?ContexteValorisation $valorisation = null,
     ): MouvementStock {
         // VarianteStock::lockOuCreer() (24-25/08/2026) : récupère la ligne sous verrou, ou la
         // matérialise à 0 si c'est le tout premier mouvement pour cette variante × site — de
@@ -107,6 +114,10 @@ class MouvementStockService
         $produit = ProduitVariante::with('produit.produitType')->find($varianteId)?->produit;
         $produit?->resynchroniserQteStock();
 
+        $valeur = $produit
+            ? ValorisationStockService::valoriser($produit->id, $varianteId, $delta, $quantite, $valorisation ?? ContexteValorisation::standard())
+            : [];
+
         $mouvement = MouvementStock::create([
             'organization_id' => $orgId,
             'site_id' => $siteId,
@@ -121,7 +132,7 @@ class MouvementStockService
             'occurrence' => $occurrence,
             'notes' => $notes,
             'created_by' => $userId,
-        ]);
+        ] + $valeur);
 
         if ($produit) {
             self::alerterSiFranchissementSeuil($produit, $siteId, $stockAvant, $stockApres, $qteReservee);
@@ -234,8 +245,12 @@ class MouvementStockService
      *
      * Utilisé quand une opération source est invalidée après coup (ex : réception de transfert
      * renvoyée en TRANSIT via supprimerEntreeDestination()).
+     *
+     * Valorisation (ADR 0079, STK-022 b) : le contre-mouvement annule exactement l'effet du
+     * mouvement d'origine. $deltaTransit renseigné (réception de transfert invalidée) : l'effet est
+     * recalculé depuis l'état de la ligne, la quantité revenant en transit.
      */
-    private static function annulerMouvement(MouvementStock $mouvement): void
+    private static function annulerMouvement(MouvementStock $mouvement, ?int $deltaTransit = null): void
     {
         if ($mouvement->annule_par_id) {
             return;
@@ -258,6 +273,13 @@ class MouvementStockService
         $produit = ProduitVariante::with('produit.produitType')->find($mouvement->produit_variante_id)?->produit;
         $produit?->resynchroniserQteStock();
 
+        $contexte = $deltaTransit === null
+            ? ContexteValorisation::annulation($mouvement)
+            : ContexteValorisation::annulationTransfert($mouvement, $deltaTransit);
+        $valeur = $produit
+            ? ValorisationStockService::valoriser($produit->id, $mouvement->produit_variante_id, $delta, $mouvement->quantite, $contexte)
+            : [];
+
         $contreMouvement = MouvementStock::create([
             'organization_id' => $mouvement->organization_id,
             'site_id' => $mouvement->site_id,
@@ -275,7 +297,7 @@ class MouvementStockService
             'occurrence' => self::occurrenceSuivante($mouvement->source_type, $mouvement->source_id, $mouvement->site_id, $typeContraire),
             'notes' => "Contre-mouvement — annule le mouvement {$mouvement->id}",
             'created_by' => Auth::id(),
-        ]);
+        ] + $valeur);
 
         $mouvement->update(['annule_par_id' => $contreMouvement->id]);
 
@@ -310,6 +332,8 @@ class MouvementStockService
                 continue;
             }
 
+            // Valorisation : la marchandise passe du site source au transit, toujours possédée par
+            // l'organisation — ni la quantité ni la valeur valorisées ne changent (ADR 0079).
             self::appliquer(
                 varianteId: $ligne->variante_id,
                 siteId: $transfert->site_source_id,
@@ -319,6 +343,7 @@ class MouvementStockService
                 sourceType: TransfertLigne::class,
                 sourceId: $ligne->id,
                 userId: $userId,
+                valorisation: ContexteValorisation::transfert($quantite),
             );
         }
     }
@@ -336,7 +361,15 @@ class MouvementStockService
         foreach ($transfert->lignes as $ligne) {
             // On comptabilise ce qui a réellement été reçu
             $quantite = $ligne->quantite_recue ?? $ligne->quantite_chargee ?? $ligne->quantite_demandee;
-            if ($quantite <= 0) {
+
+            // Valorisation (ADR 0079) : la ligne sort du transit. Ce qui était en transit (sorti du
+            // site source, moins les retours) et n'est pas reçu est une perte, comptée ici une seule
+            // fois. Une ligne reçue à 0 d'une variante valorisée laisse un mouvement de 0 qui porte
+            // cette perte ; sans valorisation, elle n'écrit rien, comme avant.
+            $enTransit = ValorisationStockService::quantiteSortieTransfert($ligne, $transfert->site_source_id)
+                - (int) $ligne->quantite_retournee;
+            $constatPerte = $quantite === 0 && $enTransit > 0 && ValorisationStockService::estOuverte($ligne->variante_id);
+            if ($quantite <= 0 && ! $constatPerte) {
                 continue;
             }
 
@@ -362,7 +395,9 @@ class MouvementStockService
                 sourceType: TransfertLigne::class,
                 sourceId: $ligne->id,
                 userId: $userId,
+                notes: $constatPerte ? 'Réception à 0 : quantité en transit constatée en perte' : null,
                 occurrence: self::occurrenceSuivante(TransfertLigne::class, $ligne->id, $transfert->site_destination_id, 'entree'),
+                valorisation: ContexteValorisation::transfert(-$enTransit),
             );
         }
     }
@@ -401,10 +436,19 @@ class MouvementStockService
                 ->where('source_id', $ligne->id)
                 ->where('site_id', $transfert->site_destination_id)
                 ->where('type', 'entree')
+                ->whereNull('annule_par_id')
+                ->orderBy('occurrence')
                 ->get();
 
-            foreach ($mouvements as $mouvement) {
-                self::annulerMouvement($mouvement);
+            // Valorisation (ADR 0079) : la ligne revient en transit pour ce qui est sorti du site
+            // source moins tout ce qui est revenu, retours enregistrés après la réception compris.
+            // Porté par le premier contre-mouvement de la ligne : la perte de la réception est ainsi
+            // reprise une seule fois.
+            $enTransit = ValorisationStockService::quantiteSortieTransfert($ligne, $transfert->site_source_id)
+                - (int) $ligne->quantite_retournee;
+
+            foreach ($mouvements->values() as $rang => $mouvement) {
+                self::annulerMouvement($mouvement, $rang === 0 ? $enTransit : 0);
             }
         }
     }
@@ -469,6 +513,9 @@ class MouvementStockService
      * remet toujours la marchandise en stock. Réutilisée telle quelle pour le retour au site source
      * d'un transfert logistique (TransfertRetourService, source TransfertRetourLigne, ADR 0029) —
      * distincte des mouvements TransfertLigne (sortie source, entrée destination).
+     *
+     * $valorisation : l'appelant désigne la sortie d'origine (ContexteValorisation::retour()) pour
+     * que le retour soit valorisé à sa valeur unitaire (ADR 0079, STK-022 b).
      */
     public static function reintegrerRetour(
         string $varianteId,
@@ -478,6 +525,7 @@ class MouvementStockService
         string $sourceType,
         string $sourceId,
         ?string $userId,
+        ?ContexteValorisation $valorisation = null,
     ): void {
         if ($quantite <= 0) {
             return;
@@ -502,6 +550,7 @@ class MouvementStockService
             sourceType: $sourceType,
             sourceId: $sourceId,
             userId: $userId,
+            valorisation: $valorisation,
         );
     }
 

@@ -12,6 +12,7 @@ use App\Models\CommandeVenteRetour;
 use App\Models\CommandeVenteRetourLigne;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Ventes\PrecommandeService;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -240,6 +241,8 @@ class CommandeVenteRetourService
             sourceType: CommandeVenteRetourLigne::class,
             sourceId: $retourLigne->id,
             userId: $userId,
+            // Valorisé à la valeur unitaire de la sortie du chargement (ADR 0079, STK-022 b).
+            valorisation: ContexteValorisation::retour(CommandeVenteLigne::class, $ligne->id, $commande->site_id),
         );
     }
 

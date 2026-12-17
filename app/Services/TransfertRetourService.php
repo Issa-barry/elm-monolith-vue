@@ -8,6 +8,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetour;
 use App\Models\TransfertRetourLigne;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -175,6 +176,10 @@ class TransfertRetourService
      * ENTRÉE au site source rattachée à la ligne de retour. Aucun filtre sur le type de produit :
      * symétrique de MouvementStockService::enregistrerSortieSource(), qui sort toute ligne chargée
      * au départ — on ne réintègre que ce qui est réellement sorti.
+     *
+     * Valorisation (ADR 0079) : à la valeur unitaire du départ. Pendant la livraison, la marchandise
+     * quitte le transit pour le site source (aucun effet sur la quantité valorisée) ; après la
+     * réception, elle revient d'une quantité déjà constatée en perte.
      */
     private static function reintegrerStock(
         TransfertLogistique $transfert,
@@ -182,14 +187,22 @@ class TransfertRetourService
         TransfertRetourLigne $retourLigne,
         ?string $userId,
     ): void {
+        $quantite = $retourLigne->quantite_retournee;
+
         MouvementStockService::reintegrerRetour(
             varianteId: $ligne->variante_id,
             siteId: $transfert->site_source_id,
             orgId: $transfert->organization_id,
-            quantite: $retourLigne->quantite_retournee,
+            quantite: $quantite,
             sourceType: TransfertRetourLigne::class,
             sourceId: $retourLigne->id,
             userId: $userId,
+            valorisation: ContexteValorisation::retour(
+                TransfertLigne::class,
+                $ligne->id,
+                $transfert->site_source_id,
+                deltaTransit: $transfert->isTransit() ? -$quantite : 0,
+            ),
         );
     }
 

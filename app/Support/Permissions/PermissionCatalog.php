@@ -123,6 +123,7 @@ final class PermissionCatalog
         'depenses.annuler' => 'Dépenses — annuler',
         'depenses.lecture_toutes_agences' => 'Dépenses — consulter les dépenses de toutes les agences (sinon : ses agences de rattachement et celles où son rôle valide)',
         'produits.ajuster_stock' => 'Produits — ajuster le stock',
+        'produits.ouvrir_valorisation' => 'Produits — ouvrir la valorisation du stock au coût moyen (coût déclaré du stock initial)',
         'ventes.confirmer' => 'Ventes — confirmer',
         'ventes.precommander' => 'Ventes — créer une précommande (acompte initial compris)',
         'ventes.preparer' => 'Ventes — lancer et valider la préparation d’une précommande',
@@ -228,7 +229,7 @@ final class PermissionCatalog
             'label' => 'Produits & Stock',
             'resources' => ['parametres-produits', 'produits', 'categories', 'options', 'type-produits', 'packings'],
             'standalone' => [
-                'Stock' => ['produits.ajuster_stock'],
+                'Stock' => ['produits.ajuster_stock', 'produits.ouvrir_valorisation'],
             ],
         ],
         'imports' => [
