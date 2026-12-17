@@ -69,6 +69,8 @@ const transfert = {
         notes: null,
         est_reception_complete: false,
     })),
+    // Retours au site source (ADR 0029) : la fiche lit toujours la liste, vide ici.
+    retours: [],
 };
 
 async function ouvrir(
@@ -113,11 +115,25 @@ async function ouvrir(
             },
             transfert: { ...transfert, ...options.transfert },
             contexte: 'transferts',
-            types_ecart: [
-                { value: 'conforme', label: 'Conforme' },
-                { value: 'manquant', label: 'Manquant' },
-                { value: 'surplus', label: 'Surplus' },
-            ],
+            // Motifs proposés par étape et par sens (ADR 0081, MotifEcart::catalogue()).
+            motifs_ecart: {
+                chargement_vente: { manquant: [], surplus: [] },
+                chargement_transfert: {
+                    manquant: [
+                        { value: 'non_prepare', label: 'Non préparé' },
+                        { value: 'autre', label: 'Autre' },
+                    ],
+                    surplus: [{ value: 'autre', label: 'Autre' }],
+                },
+                reception_transfert: {
+                    manquant: [
+                        { value: 'casse', label: 'Casse' },
+                        { value: 'autre', label: 'Autre' },
+                    ],
+                    surplus: [],
+                },
+                reception_vente: { manquant: [], surplus: [] },
+            },
             can_avancer: options.advance ?? false,
             can_valider_reception: options.receive ?? false,
             can_annuler: options.cancel ?? false,
@@ -369,24 +385,19 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
     await submit.click();
     await expect(dialog).toContainText("indiquez le motif de l'écart (-150)");
     expect(payloads).toHaveLength(0);
+    // Le type est calculé (ADR 0081) : seul le motif se choisit, dans la liste de l'étape.
+    await expect(dialog).toContainText('Manquant');
     await dialog
-        .getByRole('textbox', { name: /^Motif/ })
+        .getByRole('combobox', { name: /^Motif/ })
         .first()
-        .fill('Rupture');
+        .click();
+    await dialog.getByRole('option', { name: 'Non préparé' }).click();
     await submit.click();
     await expect.poll(() => payloads.length).toBe(1);
-    expect(
-        (
-            payloads[0].body.lignes as {
-                id: number;
-                quantite_chargee: number;
-                motif_ecart_chargement: string | null;
-            }[]
-        )[0],
-    ).toEqual({
+    expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_chargee: 850,
-        motif_ecart_chargement: 'Rupture',
+        ecarts: [{ motif: 'non_prepare', quantite: 150, commentaire: null }],
     });
 });
 
@@ -415,7 +426,12 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     await dialog.locator('#reception-qte-1').fill('950');
     await dialog.locator('#reception-qte-1').blur();
     await dialog
-        .getByRole('textbox', { name: /^Motif/ })
+        .getByRole('combobox', { name: /^Motif/ })
+        .first()
+        .click();
+    await dialog.getByRole('option', { name: 'Casse' }).click();
+    await dialog
+        .getByRole('textbox', { name: /^Commentaire/ })
         .first()
         .fill('Dix cartons non réceptionnés');
     expect(
@@ -429,8 +445,13 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_recue: 950,
-        ecart_type: 'manquant',
-        ecart_motif: 'Dix cartons non réceptionnés',
+        ecarts: [
+            {
+                motif: 'casse',
+                quantite: 50,
+                commentaire: 'Dix cartons non réceptionnés',
+            },
+        ],
     });
 });
 

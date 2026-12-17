@@ -21,6 +21,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { resumeActivite } from '@/lib/activiteVente';
+import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
@@ -364,6 +365,8 @@ const props = defineProps<{
     activites: ActiviteEntry[];
     retours: RetourEntry[];
     motifs_retour: MotifRetour[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
     /** Données de la précommande (ADR 0019) — null pour une vente ordinaire. */
     precommande: PrecommandeData | null;
     /** Régularisations après encaissement (ADR 0043), la plus récente d'abord. */
@@ -537,15 +540,6 @@ function auditDiffRows(
     });
     return rows;
 }
-
-// ── Types écart (statiques, miroir de TypeEcartLogistique) ────────────────────
-const TYPES_ECART = [
-    { value: 'conforme', label: 'Conforme' },
-    { value: 'casse', label: 'Casse' },
-    { value: 'perte', label: 'Perte' },
-    { value: 'surplus', label: 'Surplus' },
-    { value: 'manquant', label: 'Manquant' },
-];
 
 // ── Actions de transition ─────────────────────────────────────────────────────
 const actionProcessing = ref(false);
@@ -3137,7 +3131,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="chargementDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
 
         <!-- Dialog Réception (Grossiste + Livraison uniquement, cf. requiertReception) -->
@@ -3145,7 +3139,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="receptionDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
 
         <!-- Dialog Retour de livraison (vente standard en livraison, avant tout encaissement) -->

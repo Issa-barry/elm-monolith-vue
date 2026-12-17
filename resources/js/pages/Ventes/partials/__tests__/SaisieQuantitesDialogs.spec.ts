@@ -1,3 +1,4 @@
+import type { CatalogueMotifsEcart } from '@/lib/saisieQuantites';
 import ReceptionTransfertDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import { router } from '@inertiajs/vue3';
 import { mount, type VueWrapper } from '@vue/test-utils';
@@ -19,16 +20,48 @@ const DialogStub = defineComponent({
                 : null,
 });
 
-const champ = (nom: string) =>
-    defineComponent({
-        name: nom,
-        props: { modelValue: { type: null, default: null } },
-        emits: ['update:modelValue'],
-        setup: () => () => h('span'),
-    });
-const QuantiteStub = champ('QuantiteStub');
-const MotifStub = champ('MotifStub');
-const TypeStub = champ('TypeStub');
+const QuantiteStub = defineComponent({
+    name: 'QuantiteStub',
+    props: { modelValue: { type: null, default: null } },
+    emits: ['update:modelValue'],
+    setup: () => () => h('span'),
+});
+
+/** Motif : seul champ à choisir (ADR 0081) ; reçoit la liste de l'étape et du sens. */
+const MotifStub = defineComponent({
+    name: 'MotifStub',
+    props: {
+        motif: { type: null, default: null },
+        commentaire: { type: String, default: '' },
+        options: { type: Array, default: () => [] },
+        obligatoire: Boolean,
+        article: { type: String, default: '' },
+    },
+    emits: ['update:motif', 'update:commentaire'],
+    setup: () => () => h('span'),
+});
+
+/** Listes distinctes par étape et par sens : le composant doit choisir la bonne. */
+const option = (value: string) => ({ value, label: value });
+const CATALOGUE: CatalogueMotifsEcart = {
+    chargement_vente: {
+        manquant: [option('casse'), option('autre')],
+        surplus: [option('ajout_demande'), option('autre')],
+    },
+    chargement_transfert: { manquant: [], surplus: [] },
+    reception_vente: {
+        manquant: [option('refus_client'), option('casse'), option('autre')],
+        surplus: [],
+    },
+    reception_transfert: {
+        manquant: [
+            option('ramene_site_source'),
+            option('casse'),
+            option('autre'),
+        ],
+        surplus: [],
+    },
+};
 
 // Les quantités et motifs déjà en base (réception invalidée, brouillon) ne doivent jamais être repris.
 const VENTE = {
@@ -49,8 +82,10 @@ interface Cas {
     props: Record<string, unknown>;
     libelle: string;
     champQuantite: string;
-    champType: string;
-    champMotif: string;
+    /** Motif attendu pour un manquant à cette étape (premier de la liste). */
+    motifManquant: string;
+    /** Le chargement accepte un surplus ; la réception est plafonnée (D2, D3). */
+    surplusPossible: boolean;
     /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
     envoiEnPlus?: Record<string, unknown>;
 }
@@ -62,8 +97,8 @@ const CAS: Cas[] = [
         props: { commandeId: 'c1', lignes: [VENTE] },
         libelle: 'Valider le chargement',
         champQuantite: 'quantite_chargee',
-        champType: 'type_ecart',
-        champMotif: 'commentaire_ecart',
+        motifManquant: 'casse',
+        surplusPossible: true,
     },
     {
         nom: 'réception de vente',
@@ -71,8 +106,8 @@ const CAS: Cas[] = [
         props: { commandeId: 'c1', lignes: [VENTE] },
         libelle: 'Valider la réception',
         champQuantite: 'quantite_livree',
-        champType: 'type_ecart_reception',
-        champMotif: 'commentaire_ecart_reception',
+        motifManquant: 'refus_client',
+        surplusPossible: false,
     },
     {
         nom: 'réception de transfert',
@@ -88,7 +123,6 @@ const CAS: Cas[] = [
                     quantite_chargee: 12,
                     quantite_recue: 9,
                     quantite_retournee: 2,
-                    quantite_recevable_max: 10,
                     ecart_type: 'manquant',
                     ecart_motif: 'Ancien motif',
                 },
@@ -96,35 +130,43 @@ const CAS: Cas[] = [
         },
         libelle: 'Valider la réception',
         champQuantite: 'quantite_recue',
-        champType: 'ecart_type',
-        champMotif: 'ecart_motif',
+        motifManquant: 'ramene_site_source',
+        surplusPossible: false,
         envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
 ];
 
 function monter(cas: Cas) {
     return mount(cas.composant, {
-        props: { visible: true, typesEcart: [], ...cas.props },
+        props: { visible: true, motifsEcart: CATALOGUE, ...cas.props },
         global: {
             stubs: {
                 Dialog: DialogStub,
                 InputNumber: QuantiteStub,
-                InputText: MotifStub,
-                Dropdown: TypeStub,
-                Select: TypeStub,
+                MotifEcartSelect: MotifStub,
             },
         },
     });
 }
 
-async function saisir(
-    wrapper: VueWrapper,
-    stub: Component,
-    valeur: unknown,
-): Promise<void> {
-    wrapper.findComponent(stub).vm.$emit('update:modelValue', valeur);
+async function saisirQuantite(wrapper: VueWrapper, valeur: unknown) {
+    wrapper.findComponent(QuantiteStub).vm.$emit('update:modelValue', valeur);
     await nextTick();
 }
+
+async function choisirMotif(
+    wrapper: VueWrapper,
+    motif: string | null,
+    commentaire = '',
+) {
+    const champ = wrapper.findComponent(MotifStub);
+    champ.vm.$emit('update:motif', motif);
+    champ.vm.$emit('update:commentaire', commentaire);
+    await nextTick();
+}
+
+const sens = (wrapper: VueWrapper) =>
+    wrapper.find('[data-testid="sens-ecart"]').text();
 
 async function valider(wrapper: VueWrapper, cas: Cas): Promise<void> {
     await wrapper
@@ -142,28 +184,79 @@ describe.each(CAS)('$nom', (cas) => {
         expect(
             wrapper.findComponent(QuantiteStub).props('modelValue'),
         ).toBeNull();
-        expect(wrapper.findComponent(TypeStub).props('modelValue')).toBeNull();
-        expect(wrapper.findComponent(MotifStub).props('modelValue')).toBe('');
-        expect(wrapper.text()).toContain('—');
+        expect(wrapper.findComponent(MotifStub).props('motif')).toBeNull();
+        expect(wrapper.findComponent(MotifStub).props('obligatoire')).toBe(
+            false,
+        );
+        expect(sens(wrapper)).toBe('—');
     });
 
-    it("n'envoie rien sans quantité, ni avec un écart sans motif", async () => {
+    it('le type est calculé et affiché, jamais sélectionnable', async () => {
+        const wrapper = monter(cas);
+
+        // Aucune liste en dehors du motif : le type n'est plus un champ.
+        expect(wrapper.findAllComponents({ name: 'Select' })).toHaveLength(0);
+        expect(wrapper.findAllComponents({ name: 'Dropdown' })).toHaveLength(0);
+
+        await saisirQuantite(wrapper, 10);
+        expect(sens(wrapper)).toBe('Conforme');
+
+        await saisirQuantite(wrapper, 7);
+        expect(sens(wrapper)).toBe('Manquant');
+
+        if (cas.surplusPossible) {
+            await saisirQuantite(wrapper, 12);
+            expect(sens(wrapper)).toBe('Surplus');
+        }
+    });
+
+    it("propose les motifs de l'étape et du sens calculé", async () => {
+        const wrapper = monter(cas);
+        const motifs = () =>
+            (
+                wrapper.findComponent(MotifStub).props('options') as {
+                    value: string;
+                }[]
+            ).map((o) => o.value);
+
+        await saisirQuantite(wrapper, 10);
+        expect(motifs()).toEqual([]);
+
+        await saisirQuantite(wrapper, 7);
+        expect(motifs()[0]).toBe(cas.motifManquant);
+        expect(wrapper.findComponent(MotifStub).props('obligatoire')).toBe(
+            true,
+        );
+
+        if (cas.surplusPossible) {
+            await saisirQuantite(wrapper, 12);
+            expect(motifs()).toEqual(['ajout_demande', 'autre']);
+        }
+    });
+
+    it("n'envoie rien sans quantité, sans motif, ni « Autre » sans commentaire", async () => {
         const wrapper = monter(cas);
 
         await valider(wrapper, cas);
         expect(wrapper.text()).toContain('saisissez la quantité');
 
-        await saisir(wrapper, QuantiteStub, 0);
+        await saisirQuantite(wrapper, 0);
         await valider(wrapper, cas);
         expect(wrapper.text()).toContain("indiquez le motif de l'écart (-10)");
+
+        await choisirMotif(wrapper, 'autre', '   ');
+        await valider(wrapper, cas);
+        expect(wrapper.text()).toContain(
+            'précisez le motif « Autre » par un commentaire',
+        );
 
         expect(router.post).not.toHaveBeenCalled();
     });
 
-    it('envoie 0 et son motif, une seule fois malgré un double clic', async () => {
+    it('envoie la répartition sans type, une seule fois malgré un double clic', async () => {
         const wrapper = monter(cas);
-        await saisir(wrapper, QuantiteStub, 0);
-        await saisir(wrapper, MotifStub, '  Rien reçu  ');
+        await saisirQuantite(wrapper, 0);
+        await choisirMotif(wrapper, cas.motifManquant, '  Rien reçu  ');
 
         // Deux appels dans le même tour : le bouton n'a pas encore été désactivé à l'écran.
         const { submit } = wrapper.vm as unknown as { submit: () => void };
@@ -177,8 +270,13 @@ describe.each(CAS)('$nom', (cas) => {
                 {
                     id: 'l1',
                     [cas.champQuantite]: 0,
-                    [cas.champType]: 'manquant',
-                    [cas.champMotif]: 'Rien reçu',
+                    ecarts: [
+                        {
+                            motif: cas.motifManquant,
+                            quantite: 10,
+                            commentaire: 'Rien reçu',
+                        },
+                    ],
                 },
             ],
         });
@@ -186,29 +284,64 @@ describe.each(CAS)('$nom', (cas) => {
 
     it('accepte une quantité conforme sans motif', async () => {
         const wrapper = monter(cas);
-        await saisir(wrapper, QuantiteStub, 10);
+        await saisirQuantite(wrapper, 10);
         await valider(wrapper, cas);
 
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
             ...cas.envoiEnPlus,
-            lignes: [
-                {
-                    id: 'l1',
-                    [cas.champQuantite]: 10,
-                    [cas.champType]: 'conforme',
-                    [cas.champMotif]: null,
-                },
-            ],
+            lignes: [{ id: 'l1', [cas.champQuantite]: 10, ecarts: [] }],
         });
     });
 
     it('une quantité effacée redevient vide, pas 0', async () => {
         const wrapper = monter(cas);
-        await saisir(wrapper, QuantiteStub, 10);
-        await saisir(wrapper, QuantiteStub, null);
+        await saisirQuantite(wrapper, 10);
+        await saisirQuantite(wrapper, null);
         await valider(wrapper, cas);
 
-        expect(wrapper.findComponent(TypeStub).props('modelValue')).toBeNull();
+        expect(sens(wrapper)).toBe('—');
         expect(router.post).not.toHaveBeenCalled();
+    });
+});
+
+describe('chargement d’une précommande', () => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    it('laisse au serveur la part non préparée et ne qualifie que le reste', async () => {
+        // ECLOG-006 : 540 demandés, 500 préparés, 490 chargés → 40 posés par le serveur + 10.
+        const wrapper = monter({
+            ...CAS[0],
+            props: {
+                commandeId: 'c1',
+                lignes: [
+                    {
+                        ...VENTE,
+                        quantite_demandee: 540,
+                        quantite_preparee: 500,
+                    },
+                ],
+            },
+        });
+
+        await saisirQuantite(wrapper, 500);
+        expect(wrapper.findComponent(MotifStub).props('obligatoire')).toBe(
+            false,
+        );
+
+        await saisirQuantite(wrapper, 490);
+        await choisirMotif(wrapper, 'casse');
+        await valider(wrapper, CAS[0]);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            lignes: [
+                {
+                    id: 'l1',
+                    quantite_chargee: 490,
+                    ecarts: [
+                        { motif: 'casse', quantite: 10, commentaire: null },
+                    ],
+                },
+            ],
+        });
     });
 });

@@ -1,0 +1,203 @@
+# Écarts de quantités logistiques
+
+> **Statut** : en partie développé, pas encore déployé (voir « Mise en œuvre ») · **Dernière
+> vérification** : 15/12/2026, d'après `App\Support\Stock\Ecarts`, `JournalEcartsService`,
+> `RegularisationEcartsService` et `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert}Test.php`
+
+Ce document décrit comment un écart de quantité est constaté, qualifié, tracé et régularisé au
+chargement et à la réception. Décision et raisons :
+[ADR 0081](adr/0081-ecarts-de-quantites-logistiques.md). Les règles de saisie communes (quantité
+obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md).
+
+## Mise en œuvre
+
+| Partie | État au 15/12/2026 |
+|---|---|
+| Sens calculé, plafonds, répartition entre motifs, « Autre » commenté (ECLOG-001 à 007) | en place sur les quatre étapes, web et API |
+| Ancienne saisie (type + motif libre) | acceptée et convertie ; le type n'est jamais cru |
+| Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
+| Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place par l'API ; pas encore de champ sur le web |
+| Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
+| Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens | en place, un motif par ligne ; la répartition entre plusieurs motifs passe par l'API |
+| Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | à venir : la perte est journalisée, le stock n'est pas encore diminué |
+| Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | à venir |
+| Contrôle strict de l'API activé par un réglage | à venir |
+
+## Les quatre étapes
+
+| Étape | Référence | Quantité saisie | Plafond | Stock à la validation |
+|---|---|---|---|---|
+| Chargement d'une vente ou distribution | demandée | chargée | préparée (précommande) et stock disponible | sortie du chargé ; sortie des pertes |
+| Chargement d'un transfert | demandée | chargée | stock disponible du site source | sortie du chargé ; sortie des pertes |
+| Réception d'un transfert | chargée − revenue au site source | reçue en bon état | chargée − revenue | entrée du reçu à destination |
+| Réception d'une vente | chargée | acceptée en bon état | chargée | aucun mouvement (décision du 30/08/2026) |
+
+## Règles
+
+- **ECLOG-001** — Le serveur calcule le sens : saisie = référence → Conforme ; saisie > référence →
+  Surplus ; saisie < référence → Manquant. L'écran affiche le même calcul pendant la saisie. Aucun
+  sens n'est accepté du client.
+- **ECLOG-002** — Une quantité reçue ou acceptée ne compte que la marchandise en bon état. Une casse
+  constatée à la réception est un manquant de motif Casse.
+- **ECLOG-003** — Une quantité au-delà du plafond de l'étape est refusée avec un message qui nomme
+  l'article, la quantité saisie et le plafond.
+- **ECLOG-004** — Tout écart est entièrement réparti entre un ou plusieurs motifs permis pour
+  l'étape et le sens ; la somme des quantités est égale à la valeur absolue de l'écart. Un même
+  motif n'apparaît qu'une fois par ligne. Une ligne conforme n'a aucun motif.
+- **ECLOG-005** — « Autre » exige un commentaire ; les autres motifs acceptent un commentaire
+  facultatif. Un commentaire fait d'espaces n'est pas un commentaire.
+- **ECLOG-006** — Précommande : la part demandée − préparée est créée par le serveur avec le motif
+  « Non préparé (précommande) », non modifiable ; l'utilisateur qualifie le reste. Exemple :
+  540 demandés, 500 préparés, 490 chargés → 40 Non préparé (précommande) + 10 à qualifier.
+- **ECLOG-007** — Le traitement (perte, documenté, à régulariser) est déduit du motif et de l'étape,
+  jamais choisi.
+- **ECLOG-008** — Au chargement, une part traitée en perte sort du stock du site source. Le contrôle
+  de disponibilité porte sur chargé + pertes. Le réglage « ventes sans stock » s'applique aux ventes,
+  jamais aux transferts.
+- **ECLOG-009** — À la réception, une perte ne crée aucun mouvement : la marchandise est sortie au
+  départ.
+- **ECLOG-010** — L'excédent physique d'un transfert se déclare dans un champ séparé de la
+  réception (motif « Excédent constaté »). Il reste hors stock jusqu'à sa régularisation : il ne
+  touche ni le stock physique, ni le disponible, ni les réservations, ni le PDV.
+- **ECLOG-011** — Les écarts sont enregistrés au journal dans la même transaction que la validation
+  de l'étape ; si l'étape est refusée, rien n'est enregistré (SAISIE-005).
+- **ECLOG-012** — Par l'API, les quantités peuvent être enregistrées avant la validation (brouillon
+  existant) ; les motifs sont envoyés avec la validation (`confirmer-depart`, `valider-reception`)
+  et le journal est écrit à ce moment.
+
+## Motifs
+
+| Motif | Sens | Chargement | Réception transfert | Réception vente |
+|---|---|---|---|---|
+| Casse | Manquant | Perte | Perte | Perte |
+| Perte | Manquant | Perte | Perte | Perte |
+| Détérioration | Manquant | Perte | Perte | Perte |
+| Non préparé | Manquant | Documenté | — | — |
+| Non préparé (précommande) — créé par le serveur | Manquant | Documenté | — | — |
+| Capacité du véhicule | Manquant | Documenté | — | — |
+| Stock physique insuffisant | Manquant | Documenté, inventaire à faire | — | — |
+| Erreur de chargement | Manquant | — | À régulariser | Documenté, inventaire à faire |
+| Ramené au site source | Manquant | — | À régulariser | — |
+| Refus du client | Manquant | — | — | Documenté |
+| Erreur de préparation | Les deux | Documenté | — | — |
+| Ajout demandé | Surplus | Documenté | — | — |
+| Erreur de comptage | Les deux | Documenté | Documenté | Documenté |
+| Excédent constaté | Au-delà du plafond | — | À régulariser | — |
+| Autre (commentaire obligatoire) | Les deux | Documenté | Documenté | Documenté |
+
+- « Inventaire à faire » : la part est marquée dans le journal ; le stock du site est probablement
+  faux (marchandise annoncée absente, ou marchandise sortie du système mais restée au dépôt).
+  Aucune correction automatique, aucune notification en V1 ; la correction passe par l'ajustement
+  d'inventaire existant.
+- Pertes de chargement dans Stat-Stock : Casse et Détérioration sous le motif de stock Casse, Perte
+  sous Perte (carte « Pertes et casses »).
+
+## Régularisation des transferts
+
+- **REGUL-001** — Les parts « À régulariser » apparaissent dans la section « Écarts à
+  régulariser » de la fiche du transfert : produit, quantité, motif, commentaire, auteur du constat,
+  équipe, véhicule, date, statut et décisions déjà prises.
+- **REGUL-002** — Une décision n'est possible qu'après l'accord de la réception (manuel ou
+  automatique). Une réception refusée n'est pas régularisable tant qu'un accord n'est pas donné.
+- **REGUL-003** — Décisions :
+
+| Décision | Applicable à | Mouvements | Permission |
+|---|---|---|---|
+| Provenance du site source confirmée | Excédent constaté | sortie au site source + entrée à destination | `logistique.regulariser_ecarts` |
+| Provenance inconnue (commentaire obligatoire) | Excédent constaté | entrée à destination | `logistique.regulariser_ecarts_sans_provenance` |
+| Retrouvé au site source | Erreur de chargement | entrée au site source | `logistique.regulariser_ecarts` |
+| Classer sans suite (commentaire obligatoire) | Toute part à régulariser | aucun | `logistique.regulariser_ecarts` |
+
+- **REGUL-004** — « Provenance du site source confirmée » est refusée si le stock disponible du site
+  source est insuffisant : l'inventaire de la source est à faire d'abord.
+- **REGUL-005** — Une décision n'est jamais modifiée. Elle s'annule par **compensation**
+  (`logistique.annuler_regularisation`, motif obligatoire) : contre-mouvements et décision
+  d'annulation au journal ; la part redevient « en attente ».
+- **REGUL-006** — Tant qu'une décision avec mouvement n'est pas compensée, la réception ne peut pas
+  être invalidée.
+- **REGUL-007** — Une régularisation ne crée ni ne modifie aucune commission et ne bloque pas la
+  clôture du transfert ; une part en attente reste visible après la clôture.
+- **REGUL-008** — L'utilisateur doit couvrir chaque site dont le stock bouge : affecté au site, ou
+  agissant sur toutes les agences.
+- **REGUL-009** — Après la réception, un retour au site source ne porte que sur les parts
+  « Erreur de chargement » ou « Ramené au site source » en attente, et vaut décision de
+  régularisation pour la quantité retournée, tracée au journal. Une part traitée en perte ou
+  documentée ne peut pas revenir en stock par un retour. Le retour pendant la livraison (TRANSIT)
+  ne change pas.
+- **REGUL-010** — La quantité d'une décision, retour compris, ne dépasse jamais la quantité de la
+  part encore en attente. Elle est relue sous le verrou du transfert, déjà pris par la réception,
+  le retour et l'invalidation : deux décisions simultanées sur la même part ne peuvent pas toutes
+  deux aboutir, et une même quantité n'est jamais régularisée deux fois. Toute correction ultérieure
+  passe par une compensation (REGUL-005).
+
+## Journal
+
+| Table | Une ligne par | Contenu |
+|---|---|---|
+| `ecarts_saisies` | ligne d'opération × étape × passage | organisation, étape, ligne et opération d'origine, produit, site du constat, site d'origine, référence, saisie, écart, sens, auteur, équipe, véhicule, date ; statut actif / remplacé / annulé avec auteur, date et motif |
+| `ecarts_repartitions` | motif d'une saisie | motif, quantité, commentaire, traitement, mouvement de perte éventuel, statut de régularisation (en attente, régularisé, classé sans suite) |
+| `ecarts_regularisations` | décision | part, décision, quantité, mouvements créés, auteur, date, commentaire ; décision compensée et décision de compensation |
+
+- **JOURNAL-001** — Aucune ligne n'est supprimée ni réécrite. Seuls les champs d'annulation d'une
+  saisie ou d'une décision sont renseignés, une fois.
+- **JOURNAL-002** — Une réception invalidée passe au statut « remplacé » (auteur, date, motif de
+  l'invalidation) ; la nouvelle réception crée une nouvelle saisie. Une réception refusée reste
+  active, avec le refus indiqué.
+- **JOURNAL-003** — Une annulation exceptionnelle de vente passe ses saisies au statut « annulé » et
+  annule les sorties de perte dans la même transaction.
+- **JOURNAL-004** — Tout mouvement de stock né d'un écart a pour origine sa part ou sa décision.
+  Les pertes de chargement sont affichées sous Casse ou Perte ; les régularisations sous le motif
+  « Écart logistique ».
+- **JOURNAL-005** — Les colonnes d'écart des lignes restent remplies (sens calculé, résumé des
+  motifs) pour les écrans, les notifications, Stat-Écarts et l'API existants.
+
+## Cohérence et concurrence
+
+- Chaque écriture se fait sous le verrou de l'opération (transfert ou commande), déjà pris par la
+  saisie, le retour, l'invalidation et le changement de destination ; le statut est relu sous ce
+  verrou (SAISIE-004).
+- Une régularisation verrouille aussi sa part et relit son statut : deux décisions simultanées ne
+  peuvent pas toutes deux aboutir.
+- Chaque mouvement porte une origine unique (part ou décision) ; l'index unique
+  `(source_type, source_id, site_id, type, occurrence)` empêche un double mouvement.
+- Annuler un mouvement est idempotent (`annule_par_id`) : une compensation ou une annulation rejouée
+  ne réintègre rien deux fois.
+
+## Commissions
+
+| Cas | Effet |
+|---|---|
+| Perte au chargement | la commission porte sur le chargé : les pertes n'en font pas partie |
+| Perte à la réception d'un transfert, déclencheur « réception effectuée » | commission sur le reçu en bon état |
+| Perte à la réception d'un transfert, déclencheur « chargement validé » | inchangée |
+| Réception d'une vente | commission sur l'accepté, jamais au-delà du chargé |
+| Régularisation | aucun effet |
+
+## API des applications mobiles
+
+Seuls les transferts passent par l'API.
+
+- Validation (`confirmer-depart`, `valider-reception`) : nouveaux champs par ligne `ecarts[]`
+  (`motif`, `quantite`, `commentaire`) et, à la réception, `quantite_excedent`.
+- Compatibilité tant que le contrôle strict n'est pas activé :
+  - un ancien motif en texte libre devient une seule part « Autre » couvrant l'écart ;
+  - un type `casse` ou `perte` envoyé avec un écart nul est refusé : « Saisissez la quantité reçue
+    en bon état » ;
+  - le type envoyé est ignoré ;
+  - une quantité au-delà du plafond est refusée (422).
+- La régularisation se fait sur le web uniquement.
+
+## Non couvert
+
+- Remise en stock de la marchandise refusée par le client (D9, chantier ultérieur ; décision du
+  30/08/2026 inchangée).
+- Régularisation d'un écart de vente (erreur de chargement constatée chez le client) : inventaire
+  à faire, par l'ajustement existant.
+- Vente directe sans véhicule et retrait d'une précommande sans véhicule : aucune étape de
+  chargement.
+- Retour de livraison d'une vente standard et régularisation après encaissement (ADR 0043) : leurs
+  motifs et leurs règles ne changent pas.
+- Valeur des pertes : dépend du CUMP de l'ADR 0079.
+- Retenue sur le livreur pour une casse.
+- Tableau de bord des pertes (par livreur, véhicule, agence, produit, étape) : le journal le
+  permet ; écran sur demande.

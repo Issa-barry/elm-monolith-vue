@@ -9,9 +9,8 @@ use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\CommissionTriggerService;
-use App\Services\MouvementStockService;
 use App\Services\TransfertActiviteService;
-use App\Services\TransfertEcartReceptionService;
+use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -90,30 +89,9 @@ class ValidationAdminController extends Controller
 
     private function handleInvalider(TransfertLogistique $transfert, User $user): bool
     {
-        $invalide = DB::transaction(function () use ($transfert) {
-            // Même verrou que la réception et le retour (ADR 0029) ; les retours restent acquis.
-            // Statut revérifié sous ce verrou, comme sur le web (ADR 0074).
-            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
-            if (! $verrouille->isReception()) {
-                return false;
-            }
-
-            $transfert->update([
-                'validation_reception' => null,
-                'validation_motif' => null,
-                'validated_by' => null,
-                'validated_at' => null,
-                'statut' => StatutTransfert::TRANSIT->value,
-                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
-                'premiere_reception_at' => $verrouille->premiereReceptionAConserver(),
-                'date_arrivee_reelle' => null,
-            ]);
-
-            MouvementStockService::supprimerEntreeDestination($transfert);
-            TransfertEcartReceptionService::retirerSignalements($transfert);
-
-            return true;
-        });
+        // Même service que le web : verrou du transfert, statut revérifié, saisies de réception
+        // remplacées au journal des écarts (ADR 0081) ; les retours restent acquis.
+        $invalide = TransfertLogistiqueService::invaliderReception($transfert, $user->id);
 
         if ($invalide) {
             TransfertActiviteService::log($transfert, 'reception_invalidee', [], $user->id);

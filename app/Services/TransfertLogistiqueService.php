@@ -8,7 +8,13 @@ use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Stock\JournalEcartsService;
+use App\Support\Stock\Ecarts\EcartQualifie;
+use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\ReferenceEcart;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use App\Support\Stock\SaisieQuantites;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -27,6 +33,7 @@ class TransfertLogistiqueService
      * @param  ?array<int, array<string, mixed>>  $saisie  quantités saisies à l'écran, exigées pour chaque ligne au chargement et à la réception ; null quand elles ont déjà été enregistrées par l'API
      * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
      * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
+     * @param  ?array<int, array<string, mixed>>  $ecarts  répartition des écarts envoyée par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
      *
      * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
@@ -36,8 +43,9 @@ class TransfertLogistiqueService
         ?array $saisie = null,
         ?string $destinationAttendueId = null,
         ?User $receptionnaire = null,
+        ?array $ecarts = null,
     ): TransfertLogistique {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -66,6 +74,13 @@ class TransfertLogistiqueService
                 self::enregistrerSaisie($transfert, $saisie);
             }
 
+            $etape = match ($suivant) {
+                StatutTransfert::TRANSIT => EtapeEcart::CHARGEMENT_TRANSFERT,
+                StatutTransfert::RECEPTION => EtapeEcart::RECEPTION_TRANSFERT,
+                default => null,
+            };
+            $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])]) : [];
+
             self::validerPreconditions($transfert, $suivant);
 
             $updates = ['statut' => $suivant->value];
@@ -83,6 +98,11 @@ class TransfertLogistiqueService
             }
 
             $transfert->update($updates);
+
+            // Journal des écarts avant le signalement de réception, qui y lit l'excédent déclaré.
+            if ($etape !== null) {
+                self::journaliserEcarts($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
+            }
 
             // Sortie stock source : marchandises physiquement parties (TRANSIT)
             if ($suivant === StatutTransfert::TRANSIT) {
@@ -185,6 +205,146 @@ class TransfertLogistiqueService
                 'ecart_motif' => SaisieQuantites::motif($donnees['ecart_motif'] ?? null),
             ]);
         }
+    }
+
+    /**
+     * Qualifie l'écart de chaque ligne à la validation (ADR 0081), sous le verrou du transfert :
+     * sens calculé, plafond chargé − revenu au site source à la réception (D3), écart réparti entre
+     * motifs, excédent de réception déclaré à part (ECLOG-010). L'ancien motif libre et l'ancien type
+     * déjà enregistrés sur la ligne (écran, brouillon de l'API) sont convertis quand la répartition
+     * n'est pas envoyée. Les colonnes d'écart reçoivent le sens calculé et le motif (JOURNAL-005).
+     * Une quantité absente est laissée aux pré-conditions, qui la refusent avec leur message.
+     *
+     * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, répartition de l'API)
+     * @return array<string, EcartQualifie> indexés par ligne
+     *
+     * @throws ValidationException
+     */
+    private static function qualifierEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $envois): array
+    {
+        $transfert->load('lignes.variante.produit');
+        $reception = $etape === EtapeEcart::RECEPTION_TRANSFERT;
+
+        if ($transfert->lignes->contains(fn (TransfertLigne $l) => ($reception ? $l->quantite_recue : $l->quantite_chargee) === null)) {
+            return [];
+        }
+
+        $parLigne = [];
+        foreach ($envois as $envoi) {
+            if (is_array($envoi) && isset($envoi['id'])) {
+                $parLigne[$envoi['id']] = [...($parLigne[$envoi['id']] ?? []), ...$envoi];
+            }
+        }
+
+        $erreurs = [];
+        $ecarts = [];
+
+        foreach ($transfert->lignes as $ligne) {
+            $reference = $reception ? ReferenceEcart::receptionTransfert($ligne) : ReferenceEcart::chargementTransfert($ligne);
+            if ($reference === null) {
+                continue;
+            }
+
+            $ecart = SaisieEcarts::qualifier(
+                $etape,
+                self::nomArticle($ligne),
+                $reference,
+                $reception ? $ligne->quantite_recue : $ligne->quantite_chargee,
+                $parLigne[$ligne->id] ?? [],
+                $reception ? $ligne->ecart_type?->value : null,
+                $reception ? $ligne->ecart_motif : $ligne->motif_ecart_chargement,
+                $erreurs,
+            );
+
+            if ($ecart !== null) {
+                $ecarts[$ligne->id] = $ecart;
+            }
+        }
+
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => $erreurs]);
+        }
+
+        foreach ($transfert->lignes as $ligne) {
+            if (! isset($ecarts[$ligne->id])) {
+                continue;
+            }
+
+            $donnees = $parLigne[$ligne->id] ?? [];
+            $ligne->update($reception ? [
+                'ecart_type' => SaisieEcarts::type($ecarts[$ligne->id]),
+                'ecart_motif' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $ligne->ecart_motif),
+            ] : [
+                'motif_ecart_chargement' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $ligne->motif_ecart_chargement),
+            ]);
+        }
+
+        return $ecarts;
+    }
+
+    /**
+     * Journal des écarts (ADR 0081, ECLOG-011), dans la transaction de l'étape : constat au site
+     * source au chargement, à la destination à la réception.
+     *
+     * @param  array<string, EcartQualifie>  $ecarts
+     */
+    private static function journaliserEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $ecarts, ?string $auteurId): void
+    {
+        $reception = $etape === EtapeEcart::RECEPTION_TRANSFERT;
+
+        foreach ($transfert->lignes as $ligne) {
+            if (! isset($ecarts[$ligne->id])) {
+                continue;
+            }
+
+            JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $transfert, [
+                'organization_id' => $transfert->organization_id,
+                'produit_variante_id' => $ligne->variante_id,
+                'site_id' => $reception ? $transfert->site_destination_id : $transfert->site_source_id,
+                'site_origine_id' => $reception ? $transfert->site_source_id : null,
+                'auteur_id' => $auteurId,
+                'equipe_livraison_id' => $transfert->equipe_livraison_id,
+                'vehicule_id' => $transfert->vehicule_id,
+            ]);
+        }
+    }
+
+    /**
+     * Renvoie une réception en livraison pour une nouvelle saisie (web et API), sous le verrou du
+     * transfert : entrée à destination retirée, signalements retirés, saisies de réception passées
+     * au statut remplacé (ADR 0081, JOURNAL-002). Les retours déjà enregistrés restent acquis (ADR
+     * 0029, A2) : la nouvelle réception est bornée à chargé − retourné.
+     *
+     * @return bool false si le transfert n'est plus en réception (statut relu sous verrou)
+     */
+    public static function invaliderReception(TransfertLogistique $transfert, ?string $auteurId): bool
+    {
+        return DB::transaction(function () use ($transfert, $auteurId) {
+            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+            if (! $verrouille->isReception()) {
+                return false;
+            }
+
+            MouvementStockService::supprimerEntreeDestination($verrouille);
+            TransfertEcartReceptionService::retirerSignalements($verrouille);
+
+            foreach ($verrouille->lignes()->get() as $ligne) {
+                JournalEcartsService::remplacer($ligne, EtapeEcart::RECEPTION_TRANSFERT, $auteurId, 'Réception renvoyée en livraison');
+            }
+
+            $verrouille->update([
+                'statut' => StatutTransfert::TRANSIT,
+                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
+                'premiere_reception_at' => $verrouille->premiereReceptionAConserver(),
+                'date_arrivee_reelle' => null,
+                'validation_reception' => null,
+                'validated_by' => null,
+                'validated_at' => null,
+                'validation_motif' => null,
+            ]);
+
+            return true;
+        });
     }
 
     /**
@@ -374,10 +534,10 @@ class TransfertLogistiqueService
     }
 
     /**
-     * TRANSIT → RECEPTION : toutes les quantités reçues et types d'écart requis, et un motif pour
-     * tout écart (ADR 0074). Une ligne déjà partiellement revenue au site source ne peut recevoir
-     * plus que chargé − retourné (ADR 0029, A1) ; sans retour, un surplus reste permis (écart
-     * SURPLUS).
+     * TRANSIT → RECEPTION : toutes les quantités reçues requises, et un motif pour tout écart (ADR
+     * 0074). Le type d'écart est le sens calculé par qualifierEcarts(), qui borne aussi la quantité
+     * reçue à chargé − retourné (ADR 0081, D3 : plus de surplus, l'excédent se déclare à part) ; le
+     * contrôle ci-dessous reste un garde-fou.
      */
     private static function checkReception(TransfertLogistique $t, array &$errors): void
     {

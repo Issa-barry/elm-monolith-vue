@@ -1,0 +1,267 @@
+<?php
+
+namespace App\Support\Stock\Ecarts;
+
+use Illuminate\Validation\ValidationException;
+use LogicException;
+
+/**
+ * Qualification d'un écart de quantité, commune au chargement et à la réception des ventes et des
+ * transferts (ADR 0081) : sens calculé, plafond, répartition entre motifs, traitement. Ne lit ni
+ * n'écrit rien en base et ne décide d'aucun mouvement de stock, d'aucune facture ni commission :
+ * chaque service d'étape applique ses propres conséquences.
+ */
+final class QualificationEcart
+{
+    /** Types d'écart historiques qui désignaient une cause (ADR 0032) : jamais réécrits. */
+    private const TYPES_HERITES_CAUSE = ['casse' => MotifEcart::CASSE, 'perte' => MotifEcart::PERTE];
+
+    /**
+     * @param  list<array<string, mixed>>  $parts  parts saisies : motif, quantite, commentaire
+     * @param  ?int  $plafond  quantité saisissable maximale ; null sans plafond
+     * @param  int  $excedent  excédent physique déclaré à part (réception d'un transfert, ECLOG-010)
+     * @param  int  $nonPrepare  part demandée − préparée d'une précommande, créée par le serveur (ECLOG-006)
+     *
+     * @throws ValidationException si la saisie ne respecte pas les règles ECLOG
+     */
+    public static function qualifier(
+        EtapeEcart $etape,
+        string $article,
+        int $reference,
+        ?int $saisie,
+        array $parts = [],
+        ?int $plafond = null,
+        int $excedent = 0,
+        ?string $commentaireExcedent = null,
+        int $nonPrepare = 0,
+    ): EcartQualifie {
+        [$erreurs, $resultat] = self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare);
+
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => $erreurs]);
+        }
+
+        return $resultat;
+    }
+
+    /**
+     * Mêmes règles que qualifier(), sans exception : pour regrouper les erreurs de plusieurs lignes.
+     *
+     * @param  list<array<string, mixed>>  $parts
+     * @return list<string>
+     */
+    public static function erreurs(
+        EtapeEcart $etape,
+        string $article,
+        int $reference,
+        ?int $saisie,
+        array $parts = [],
+        ?int $plafond = null,
+        int $excedent = 0,
+        ?string $commentaireExcedent = null,
+        int $nonPrepare = 0,
+    ): array {
+        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare)[0];
+    }
+
+    /**
+     * Mêmes règles, résultat et erreurs ensemble : pour qualifier chaque ligne d'une opération en
+     * regroupant les refus de toutes ses lignes.
+     *
+     * @param  list<array<string, mixed>>  $parts
+     * @return array{0: list<string>, 1: ?EcartQualifie}
+     */
+    public static function evaluer(
+        EtapeEcart $etape,
+        string $article,
+        int $reference,
+        ?int $saisie,
+        array $parts = [],
+        ?int $plafond = null,
+        int $excedent = 0,
+        ?string $commentaireExcedent = null,
+        int $nonPrepare = 0,
+    ): array {
+        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare);
+    }
+
+    /**
+     * Saisie des écrans et de l'API d'avant l'ADR 0081 (un type, un motif en texte libre), convertie
+     * en parts. Le type n'est jamais cru : seul « casse » ou « perte » sur un manquant devient le
+     * motif correspondant ; tout autre texte devient « Autre ».
+     *
+     * @return list<array{motif: string, quantite: int, commentaire: ?string}>
+     */
+    public static function partsHeritees(int $ecart, ?string $type, ?string $texte): array
+    {
+        $texte = PartEcart::commentaire($texte);
+
+        if ($ecart === 0) {
+            return [];
+        }
+
+        $motif = $ecart < 0 ? (self::TYPES_HERITES_CAUSE[$type] ?? null) : null;
+
+        if ($motif === null && $texte === null) {
+            return [];
+        }
+
+        return [['motif' => ($motif ?? MotifEcart::AUTRE)->value, 'quantite' => abs($ecart), 'commentaire' => $texte]];
+    }
+
+    /**
+     * D1 : une casse ou une perte n'est jamais « comptée comme reçue ». Un ancien client qui déclare
+     * ce type sans écart est refusé au lieu de voir sa déclaration disparaître.
+     */
+    public static function erreurSaisieHeritee(string $article, int $ecart, ?string $type): ?string
+    {
+        if ($ecart === 0 && array_key_exists((string) $type, self::TYPES_HERITES_CAUSE)) {
+            return "« {$article} » : saisissez la quantité reçue en bon état ; la marchandise cassée ou perdue n'est pas comptée comme reçue.";
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parts
+     * @return array{0: list<string>, 1: ?EcartQualifie}
+     */
+    private static function analyser(
+        EtapeEcart $etape,
+        string $article,
+        int $reference,
+        ?int $saisie,
+        array $parts,
+        ?int $plafond,
+        int $excedent,
+        ?string $commentaireExcedent,
+        int $nonPrepare,
+    ): array {
+        if ($reference < 0) {
+            throw new LogicException("Quantité de référence négative pour « {$article} ».");
+        }
+        if ($nonPrepare < 0 || ($nonPrepare > 0 && $etape !== EtapeEcart::CHARGEMENT_VENTE)) {
+            throw new LogicException('La part non préparée ne concerne que le chargement d\'une précommande.');
+        }
+
+        if ($saisie === null) {
+            return [["« {$article} » : saisissez la quantité (0 est accepté)."], null];
+        }
+        if ($saisie < 0) {
+            return [["« {$article} » : la quantité ne peut pas être négative."], null];
+        }
+        if ($plafond !== null && $saisie > $plafond) {
+            return [["« {$article} » : {$saisie} saisis, mais au plus {$plafond} sont possibles."], null];
+        }
+
+        $erreurs = [];
+
+        if ($excedent < 0) {
+            $erreurs[] = "« {$article} » : l'excédent ne peut pas être négatif.";
+        } elseif ($excedent > 0 && $etape !== EtapeEcart::RECEPTION_TRANSFERT) {
+            $erreurs[] = "« {$article} » : un excédent ne se déclare qu'à la réception d'un transfert.";
+        }
+
+        $ecart = $saisie - $reference;
+        $sens = SensEcart::depuis($ecart);
+
+        if ($nonPrepare > max(0, -$ecart)) {
+            throw new LogicException("La part non préparée de « {$article} » dépasse le manquant : le plafond de la quantité préparée n'a pas été appliqué.");
+        }
+
+        $qualifiees = $nonPrepare > 0
+            ? [new PartEcart(MotifEcart::NON_PREPARE_PRECOMMANDE, $nonPrepare, null, TraitementEcart::DOCUMENTE)]
+            : [];
+
+        if ($sens === SensEcart::CONFORME && $parts !== []) {
+            $erreurs[] = "« {$article} » : aucun motif n'est attendu sans écart.";
+        } else {
+            [$erreursParts, $partsSaisies] = self::analyserParts($etape, $sens, $article, $parts);
+            $erreurs = [...$erreurs, ...$erreursParts];
+            $qualifiees = [...$qualifiees, ...$partsSaisies];
+
+            $attendu = abs($ecart);
+            $couvert = array_sum(array_map(fn (PartEcart $p) => $p->quantite, $qualifiees));
+            if ($erreursParts === [] && $attendu > 0 && $couvert !== $attendu) {
+                $signe = $ecart > 0 ? '+' : '';
+                $erreurs[] = $couvert === $nonPrepare
+                    ? "« {$article} » : indiquez le motif de l'écart ({$signe}{$ecart})."
+                    : "« {$article} » : les motifs couvrent {$couvert} sur un écart de {$signe}{$ecart}.";
+            }
+        }
+
+        if ($excedent > 0 && $etape === EtapeEcart::RECEPTION_TRANSFERT) {
+            $qualifiees[] = new PartEcart(
+                MotifEcart::EXCEDENT_CONSTATE,
+                $excedent,
+                PartEcart::commentaire($commentaireExcedent),
+                TraitementEcart::A_REGULARISER,
+            );
+        }
+
+        if ($erreurs !== []) {
+            return [$erreurs, null];
+        }
+
+        return [[], new EcartQualifie($etape, $reference, $saisie, $ecart, $sens, $qualifiees, max(0, $excedent))];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parts
+     * @return array{0: list<string>, 1: list<PartEcart>}
+     */
+    private static function analyserParts(EtapeEcart $etape, SensEcart $sens, string $article, array $parts): array
+    {
+        $erreurs = [];
+        $qualifiees = [];
+        $vus = [];
+
+        foreach ($parts as $part) {
+            $motif = MotifEcart::tryFrom((string) ($part['motif'] ?? ''));
+            if ($motif === null) {
+                $erreurs[] = "« {$article} » : motif d'écart inconnu.";
+
+                continue;
+            }
+            if ($motif->estAutomatique()) {
+                $erreurs[] = "« {$article} » : le motif « {$motif->label()} » est fixé par le serveur.";
+
+                continue;
+            }
+
+            $traitement = $motif->traitement($etape);
+            if ($traitement === null || ! $motif->permisPourSens($sens)) {
+                $erreurs[] = "« {$article} » : le motif « {$motif->label()} » n'est pas possible pour un {$sens->label()} ({$etape->label()}).";
+
+                continue;
+            }
+            if (isset($vus[$motif->value])) {
+                $erreurs[] = "« {$article} » : le motif « {$motif->label()} » est indiqué deux fois.";
+
+                continue;
+            }
+            $vus[$motif->value] = true;
+
+            $quantite = $part['quantite'] ?? null;
+            if (! is_int($quantite) && ! (is_string($quantite) && ctype_digit($quantite))) {
+                $quantite = null;
+            }
+            if ($quantite === null || (int) $quantite <= 0) {
+                $erreurs[] = "« {$article} » : la quantité du motif « {$motif->label()} » doit être un nombre entier positif.";
+
+                continue;
+            }
+
+            $commentaire = PartEcart::commentaire(isset($part['commentaire']) ? (string) $part['commentaire'] : null);
+            if ($motif->commentaireObligatoire() && $commentaire === null) {
+                $erreurs[] = "« {$article} » : précisez le motif « {$motif->label()} » par un commentaire.";
+
+                continue;
+            }
+
+            $qualifiees[] = new PartEcart($motif, (int) $quantite, $commentaire, $traitement, $motif->inventaireAFaire($etape));
+        }
+
+        return [$erreurs, $qualifiees];
+    }
+}

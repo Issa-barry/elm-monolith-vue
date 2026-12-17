@@ -6,6 +6,7 @@ use App\Enums\NatureOperation;
 use App\Enums\StatutCommandeVente;
 use App\Models\CommandeVente;
 use App\Models\CommandeVenteLigne;
+use App\Models\EcartSaisie;
 use App\Models\MouvementStock;
 use App\Models\Site;
 use App\Models\VarianteStock;
@@ -151,6 +152,7 @@ class SaisieQuantitesVenteTest extends TestCase
             VarianteStock::orderBy('id')->pluck('qte_stock')->all(),
             MouvementStock::count(),
             $commande->activites()->count(),
+            EcartSaisie::where('statut', EcartSaisie::STATUT_ACTIF)->count(),
         ];
     }
 
@@ -202,11 +204,26 @@ class SaisieQuantitesVenteTest extends TestCase
         [$commande, $champs] = $this->aLEtape($etape);
         $avant = $this->etat($commande);
 
-        foreach ([[0, null, '-10'], [9, '   ', '-1'], [11, null, '+1']] as [$quantite, $motif, $ecart]) {
+        // Un surplus n'existe qu'au chargement : la réception est plafonnée au chargé (ADR 0081, D2).
+        $cas = [[0, null, '-10'], [9, '   ', '-1'], ...($etape === 'chargement' ? [[11, null, '+1']] : [])];
+
+        foreach ($cas as [$quantite, $motif, $ecart]) {
             $this->poster($commande, $this->saisie($commande, $champs, [10, $quantite], $motif))
                 ->assertSessionHasErrors(['statut' => "« Bidon » : indiquez le motif de l'écart ({$ecart})."]);
             $this->assertEquals($avant, $this->etat($commande));
         }
+    }
+
+    /** ADR 0081, D2 : le client n'accepte jamais plus que le chargé, motif ou non. */
+    public function test_la_reception_d_une_vente_ne_depasse_pas_le_charge(): void
+    {
+        $commande = $this->enLivraison();
+        $avant = $this->etat($commande);
+
+        $this->poster($commande, $this->saisie($commande, self::RECEPTION, [10, 11], 'Ajout du client'))
+            ->assertSessionHasErrors(['statut' => '« Bidon » : 11 saisis, mais au plus 10 sont possibles.']);
+
+        $this->assertEquals($avant, $this->etat($commande));
     }
 
     #[DataProvider('etapes')]
