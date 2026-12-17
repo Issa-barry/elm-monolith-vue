@@ -8,6 +8,7 @@ use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
@@ -102,6 +103,8 @@ class TransfertLogistiqueService
             // Journal des écarts avant le signalement de réception, qui y lit l'excédent déclaré.
             if ($etape !== null) {
                 self::journaliserEcarts($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
+                // Historique du transfert : détail figé de l'étape, une seule fois (verrou ci-dessus).
+                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
             }
 
             // Sortie stock source : marchandises physiquement parties (TRANSIT)
@@ -331,6 +334,9 @@ class TransfertLogistiqueService
             foreach ($verrouille->lignes()->get() as $ligne) {
                 JournalEcartsService::remplacer($ligne, EtapeEcart::RECEPTION_TRANSFERT, $auteurId, 'Réception renvoyée en livraison');
             }
+
+            // Quantités annulées figées avant la nouvelle saisie ; la réception annulée garde sa trace.
+            TracabiliteEtapesTransfert::tracerInvalidation($verrouille, $auteurId, 'Réception renvoyée en livraison');
 
             $verrouille->update([
                 'statut' => StatutTransfert::TRANSIT,

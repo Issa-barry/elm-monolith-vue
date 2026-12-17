@@ -11,7 +11,6 @@ use App\Notifications\TransfertReceptionneeNotification;
 use App\Services\Notification\BeneficiaireUserResolver;
 use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
-use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Logistique\DestinationAttendueReception;
 use App\Support\Stock\Ecarts\SaisieEcarts;
@@ -53,7 +52,7 @@ class ValiderReceptionController extends Controller
             return DestinationAttendueReception::refus($e);
         }
 
-        TransfertActiviteService::log($transfert, 'reception_validee', [], $user->id);
+        // Étape tracée par le service, dans sa transaction (TracabiliteEtapesTransfert).
 
         $this->notifierReception($transfert);
 

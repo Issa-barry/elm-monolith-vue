@@ -6,7 +6,7 @@ use App\Models\CommandeVenteLigne;
 use App\Models\TransfertLigne;
 
 /**
- * Quantité de référence, plafond et part non préparée de chaque étape (ADR 0081, D2, D3, D5). Seul
+ * Quantité de référence, plafond et part non préparée de chaque étape (ADR 0081, D3, D5). Seul
  * endroit où ces bornes sont lues sur les lignes : les services d'étape ne les recalculent pas.
  */
 final readonly class ReferenceEcart
@@ -46,14 +46,14 @@ final readonly class ReferenceEcart
     }
 
     /**
-     * Référence et plafond = chargé, net d'un éventuel retour (D2) : le client n'accepte jamais plus
-     * que ce qui est sorti du stock. Même repli sur la quantité demandée que le service de vente.
+     * Référence = chargé, net d'un éventuel retour ; aucun plafond (D2 révisée le 17/12/2026) : le
+     * client peut accepter plus que le chargé déclaré, le surplus est facturé et sort du stock à la
+     * réception. Même repli sur la quantité demandée que le service de vente.
      */
     public static function receptionVente(CommandeVenteLigne $ligne): self
     {
         $chargee = $ligne->quantite_chargee ?? (int) $ligne->quantite_demandee;
-        $attendue = max(0, (int) $chargee - (int) $ligne->quantite_retournee);
 
-        return new self($attendue, $attendue);
+        return new self(max(0, (int) $chargee - (int) $ligne->quantite_retournee), null);
     }
 }

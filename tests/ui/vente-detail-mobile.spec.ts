@@ -149,7 +149,10 @@ const facture = {
     ],
 };
 
-async function ouvrir(page: Page, options: { dark?: boolean } = {}) {
+async function ouvrir(
+    page: Page,
+    options: { dark?: boolean; props?: Record<string, unknown> } = {},
+) {
     const manifest = JSON.parse(
         await readFile('public/build/manifest.json', 'utf8'),
     );
@@ -210,6 +213,7 @@ async function ouvrir(page: Page, options: { dark?: boolean } = {}) {
         precommande: null,
         regularisations: [],
         regularisation_remboursement: null,
+        ...options.props,
     };
     await page.addInitScript(
         (appearance) => localStorage.setItem('appearance', appearance),
@@ -416,4 +420,124 @@ test('bureau 1440 : frise, onglets et tableaux conservés', async ({
     ).toBeVisible();
     await sansDebordement(page);
     await page.screenshot({ path: info.outputPath('bureau-facturation.png') });
+});
+
+// Trace figée de VTE-171226-001 : 540 demandés, 500 chargés (Casse 40), 300 acceptés (Casse 200).
+const ligneTracee = (reference: number, quantite: number, casse: number) => ({
+    produit: 'Pack Bouteille de 1500ml',
+    reference,
+    quantite,
+    ecart: quantite - reference,
+    sens: 'manquant',
+    motifs: [
+        { code: 'casse', motif: 'Casse', quantite: casse, commentaire: null },
+    ],
+});
+
+test('journal et historique : quantités, écarts et motifs du chargement et de la réception', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await ouvrir(page, {
+        props: {
+            activites: [
+                {
+                    id: 'act-2',
+                    action: 'reception_validee',
+                    action_label: 'a validé la réception',
+                    user_name: 'Moussa SIDIBÉ',
+                    created_at: '17/12/2026 15:17',
+                    details: {
+                        quantite: 300,
+                        lignes: [ligneTracee(500, 300, 200)],
+                        montant_avant: 9500000,
+                        montant_apres: 5700000,
+                    },
+                },
+                {
+                    id: 'act-1',
+                    action: 'chargement_valide',
+                    action_label: 'a validé le chargement',
+                    user_name: 'Moussa SIDIBÉ',
+                    created_at: '17/12/2026 15:10',
+                    details: {
+                        quantite: 500,
+                        lignes: [ligneTracee(540, 500, 40)],
+                        montant_avant: 10260000,
+                        montant_apres: 9500000,
+                    },
+                },
+            ],
+            historiques: [
+                {
+                    id: 2,
+                    event_code: 'reception_validee',
+                    event_label: 'Réception validée',
+                    actor_name: 'Moussa SIDIBÉ',
+                    old_values: {
+                        statut: 'livraison_en_cours',
+                        total_commande: 9500000,
+                    },
+                    new_values: {
+                        statut: 'livree',
+                        total_commande: 5700000,
+                        reception: [ligneTracee(500, 300, 200)],
+                    },
+                    created_at: '17/12/2026 15:17',
+                },
+                {
+                    id: 1,
+                    event_code: 'chargement_valide',
+                    event_label: 'Chargement validé',
+                    actor_name: 'Moussa SIDIBÉ',
+                    old_values: {
+                        statut: 'chargement_en_cours',
+                        total_commande: 10260000,
+                    },
+                    new_values: {
+                        statut: 'livraison_en_cours',
+                        total_commande: 9500000,
+                        chargement: [ligneTracee(540, 500, 40)],
+                    },
+                    created_at: '17/12/2026 15:10',
+                },
+            ],
+        },
+    });
+    const espaces = (texte: string) => texte.replace(/[\u00a0\u202f]/g, ' ');
+
+    await page
+        .getByRole('tab', { name: "Journal d'activité", exact: true })
+        .click();
+    const details = page.getByTestId('activite-detail-etape');
+    await expect(details).toHaveCount(2);
+    await details.nth(0).locator('summary').click();
+    await details.nth(1).locator('summary').click();
+    const reception = espaces(await details.nth(0).innerText());
+    expect(reception).toContain(
+        'Pack Bouteille de 1500ml : 300 acceptées sur 500 chargées',
+    );
+    expect(reception).toContain('Écart −200 : Casse 200');
+    expect(reception).toContain(
+        'Montant recalculé : 9 500 000 GNF → 5 700 000 GNF',
+    );
+    const chargement = espaces(await details.nth(1).innerText());
+    expect(chargement).toContain(
+        'Pack Bouteille de 1500ml : 500 chargées sur 540 demandées',
+    );
+    expect(chargement).toContain('Écart −40 : Casse 40');
+
+    await page.getByRole('tab', { name: 'Historique', exact: true }).click();
+    const historique = espaces(await page.locator('body').innerText());
+    expect(historique).toContain('Réception validée par');
+    expect(historique).toContain('Chargement validé par');
+    expect(historique).toContain('Quantités acceptées');
+    expect(historique).toContain(
+        '300 acceptées sur 500 chargées — Écart −200 : Casse 200',
+    );
+    expect(historique).toContain('Quantités chargées');
+    expect(historique).toContain(
+        '500 chargées sur 540 demandées — Écart −40 : Casse 40',
+    );
+    expect(historique).toContain('10 260 000 GNF');
 });

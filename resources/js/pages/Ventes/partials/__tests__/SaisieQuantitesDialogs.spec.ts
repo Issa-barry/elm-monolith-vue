@@ -51,7 +51,11 @@ const CATALOGUE: CatalogueMotifsEcart = {
     chargement_transfert: { manquant: [], surplus: [] },
     reception_vente: {
         manquant: [option('refus_client'), option('casse'), option('autre')],
-        surplus: [],
+        surplus: [
+            option('erreur_chargement'),
+            option('erreur_comptage'),
+            option('autre'),
+        ],
     },
     reception_transfert: {
         manquant: [
@@ -84,8 +88,11 @@ interface Cas {
     champQuantite: string;
     /** Motif attendu pour un manquant à cette étape (premier de la liste). */
     motifManquant: string;
-    /** Le chargement accepte un surplus ; la réception est plafonnée (D2, D3). */
-    surplusPossible: boolean;
+    /**
+     * Motifs proposés pour un surplus ; null quand la quantité est plafonnée (réception d'un
+     * transfert, D3). La réception d'une vente accepte un surplus (D2 révisée le 17/12/2026).
+     */
+    motifsSurplus: string[] | null;
     /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
     envoiEnPlus?: Record<string, unknown>;
 }
@@ -98,7 +105,7 @@ const CAS: Cas[] = [
         libelle: 'Valider le chargement',
         champQuantite: 'quantite_chargee',
         motifManquant: 'casse',
-        surplusPossible: true,
+        motifsSurplus: ['ajout_demande', 'autre'],
     },
     {
         nom: 'réception de vente',
@@ -107,7 +114,7 @@ const CAS: Cas[] = [
         libelle: 'Valider la réception',
         champQuantite: 'quantite_livree',
         motifManquant: 'refus_client',
-        surplusPossible: false,
+        motifsSurplus: ['erreur_chargement', 'erreur_comptage', 'autre'],
     },
     {
         nom: 'réception de transfert',
@@ -131,7 +138,7 @@ const CAS: Cas[] = [
         libelle: 'Valider la réception',
         champQuantite: 'quantite_recue',
         motifManquant: 'ramene_site_source',
-        surplusPossible: false,
+        motifsSurplus: null,
         envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
 ];
@@ -204,7 +211,7 @@ describe.each(CAS)('$nom', (cas) => {
         await saisirQuantite(wrapper, 7);
         expect(sens(wrapper)).toBe('Manquant');
 
-        if (cas.surplusPossible) {
+        if (cas.motifsSurplus) {
             await saisirQuantite(wrapper, 12);
             expect(sens(wrapper)).toBe('Surplus');
         }
@@ -228,9 +235,9 @@ describe.each(CAS)('$nom', (cas) => {
             true,
         );
 
-        if (cas.surplusPossible) {
+        if (cas.motifsSurplus) {
             await saisirQuantite(wrapper, 12);
-            expect(motifs()).toEqual(['ajout_demande', 'autre']);
+            expect(motifs()).toEqual(cas.motifsSurplus);
         }
     });
 
@@ -301,6 +308,41 @@ describe.each(CAS)('$nom', (cas) => {
 
         expect(sens(wrapper)).toBe('—');
         expect(router.post).not.toHaveBeenCalled();
+    });
+});
+
+describe('réception d’une vente', () => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    it('accepte plus que le chargé et envoie le surplus avec son motif', async () => {
+        // 10 chargés, 12 trouvés chez le client et acceptés : aucun plafond à la saisie.
+        const wrapper = monter(CAS[1]);
+        expect(
+            wrapper.findComponent(QuantiteStub).attributes('max'),
+        ).toBeUndefined();
+
+        await saisirQuantite(wrapper, 12);
+        await valider(wrapper, CAS[1]);
+        expect(wrapper.text()).toContain("indiquez le motif de l'écart (+2)");
+
+        await choisirMotif(wrapper, 'erreur_chargement');
+        await valider(wrapper, CAS[1]);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            lignes: [
+                {
+                    id: 'l1',
+                    quantite_livree: 12,
+                    ecarts: [
+                        {
+                            motif: 'erreur_chargement',
+                            quantite: 2,
+                            commentaire: null,
+                        },
+                    ],
+                },
+            ],
+        });
     });
 });
 

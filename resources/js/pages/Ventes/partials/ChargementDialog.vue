@@ -151,7 +151,7 @@ function submit(): void {
         :visible="visible"
         modal
         header="Valider le chargement"
-        :style="{ width: 'min(1050px, 94vw)' }"
+        :style="{ width: 'min(1180px, 96vw)' }"
         :draggable="true"
         :resizable="false"
         @update:visible="emit('update:visible', $event)"
@@ -186,7 +186,7 @@ function submit(): void {
                 <!-- Écart -->
                 <col style="width: 120px" />
                 <!-- Type -->
-                <col style="width: 260px" />
+                <col style="width: 400px" />
                 <!-- Motif -->
             </colgroup>
             <thead>

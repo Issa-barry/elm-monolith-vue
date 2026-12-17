@@ -36,23 +36,24 @@ watch(
 </script>
 
 <template>
-    <div class="flex flex-col gap-1.5">
+    <!-- Motif et commentaire côte à côte : la ligne garde sa hauteur ; sous l'un l'autre si la place manque. -->
+    <div class="flex flex-wrap items-center gap-2">
         <Select
             v-model="motif"
             :options="options"
             option-label="label"
             option-value="value"
-            :placeholder="obligatoire ? 'Sélectionner un motif' : '—'"
+            :placeholder="obligatoire ? 'Sélectionner un motif' : 'Aucun écart'"
             :disabled="!obligatoire"
             :aria-label="`Motif : ${article}`"
-            append-to="self"
-            :overlay-style="{ width: '100%', maxWidth: 'calc(100vw - 2rem)' }"
+            append-to="body"
+            :overlay-style="{ maxWidth: 'calc(100vw - 2rem)' }"
             :pt="{
                 optionLabel: {
                     class: 'whitespace-normal [overflow-wrap:anywhere]',
                 },
             }"
-            class="w-full"
+            class="min-w-40 flex-1"
         />
         <InputText
             v-if="obligatoire && motif"
@@ -64,7 +65,7 @@ watch(
                     : 'Commentaire (facultatif)…'
             "
             :maxlength="500"
-            class="w-full"
+            class="min-w-40 flex-1"
         />
     </div>
 </template>

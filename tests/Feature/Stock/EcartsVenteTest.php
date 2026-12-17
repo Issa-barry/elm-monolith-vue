@@ -215,19 +215,97 @@ class EcartsVenteTest extends TestCase
         $this->assertSame(2, EcartSaisie::count());
     }
 
-    /** D2 : ni facturé ni commissionné au-delà du chargé, même avec une répartition. */
-    public function test_la_reception_ne_depasse_jamais_le_charge(): void
+    /**
+     * D2 révisée le 17/12/2026 : 500 chargés, 600 trouvés chez le client et acceptés. Facture sur
+     * 600, surplus journalisé et sorti du stock du site, rattaché à la ligne.
+     */
+    public function test_un_surplus_accepte_par_le_client_est_facture_et_sort_du_stock(): void
     {
-        $commande = $this->enLivraison(100);
+        $commande = $this->enLivraison(500);
 
         $this->poster($commande, [[
             'id' => $this->ligne($commande)->id,
-            'quantite_livree' => 105,
-            'ecarts' => [['motif' => 'erreur_comptage', 'quantite' => 5]],
-        ]])->assertSessionHasErrors(['statut' => '« Pack » : 105 saisis, mais au plus 100 sont possibles.']);
+            'quantite_livree' => 600,
+            'ecarts' => [['motif' => 'erreur_chargement', 'quantite' => 100, 'commentaire' => 'Palette en plus']],
+        ]])->assertSessionHasNoErrors();
+
+        $ligne = $this->ligne($commande);
+        $this->assertSame(StatutCommandeVente::LIVREE, $commande->fresh()->statut);
+        $this->assertSame(600, $ligne->quantite_livree);
+        $this->assertSame(TypeEcartLogistique::SURPLUS, $ligne->type_ecart_reception);
+        $this->assertEquals(1200000, $commande->fresh()->total_commande);
+
+        $reception = EcartSaisie::where('etape', EtapeEcart::RECEPTION_VENTE->value)->sole();
+        $this->assertSame([500, 600, 100, SensEcart::SURPLUS], [$reception->quantite_reference, $reception->quantite_saisie, $reception->ecart, $reception->sens]);
+        $part = $reception->repartitions->sole();
+        $this->assertSame([MotifEcart::ERREUR_CHARGEMENT, 100, TraitementEcart::DOCUMENTE, false], [$part->motif, $part->quantite, $part->traitement, (bool) $part->inventaire_a_faire]);
+
+        // 1000 − 500 au chargement − 100 à la réception, sur la même ligne.
+        $this->assertSame(400, (int) VarianteStock::value('qte_stock'));
+        $this->assertSame(
+            [[500, 0], [100, 1]],
+            MouvementStock::where('source_type', CommandeVenteLigne::class)->where('source_id', $ligne->id)->where('type', 'sortie')
+                ->orderBy('occurrence')->get()->map(fn ($m) => [$m->quantite, $m->occurrence])->all(),
+        );
+    }
+
+    /** @return array<string, array{0: list<array<string, mixed>>, 1: string}> */
+    public static function surplusRefuses(): array
+    {
+        return [
+            'sans motif' => [[], '« Pack » : indiquez le motif de l\'écart (+100).'],
+            'motif d\'un manquant' => [[['motif' => 'refus_client', 'quantite' => 100]], '« Pack » : le motif « Refus du client » n\'est pas possible pour un Surplus (Réception d\'une vente).'],
+            'motifs qui ne couvrent pas le surplus' => [[['motif' => 'erreur_comptage', 'quantite' => 40]], '« Pack » : les motifs couvrent 40 sur un écart de +100.'],
+        ];
+    }
+
+    /** @param list<array<string, mixed>> $ecarts */
+    #[DataProvider('surplusRefuses')]
+    public function test_un_surplus_sans_motif_valable_est_refuse_sans_rien_enregistrer(array $ecarts, string $message): void
+    {
+        $commande = $this->enLivraison(500);
+
+        $this->poster($commande, [['id' => $this->ligne($commande)->id, 'quantite_livree' => 600, 'ecarts' => $ecarts]])
+            ->assertSessionHasErrors(['statut' => $message]);
+
+        $this->assertSame(StatutCommandeVente::LIVRAISON_EN_COURS, $commande->fresh()->statut);
+        $this->assertNull($this->ligne($commande)->quantite_livree);
+        $this->assertSame(1, EcartSaisie::count());
+        $this->assertSame(500, (int) VarianteStock::value('qte_stock'));
+    }
+
+    /** Même contrôle de disponibilité qu'au chargement : jamais de sortie sur un stock absent. */
+    public function test_un_surplus_au_dela_du_stock_disponible_est_refuse(): void
+    {
+        $commande = $this->enLivraison(500);
+        VarianteStock::query()->update(['qte_stock' => 40]);
+
+        $this->poster($commande, [[
+            'id' => $this->ligne($commande)->id,
+            'quantite_livree' => 600,
+            'ecarts' => [['motif' => 'erreur_chargement', 'quantite' => 100]],
+        ]])->assertSessionHasErrors(['statut' => 'Stock insuffisant pour « Pack » : 100 demandés, 40 disponibles.']);
 
         $this->assertSame(StatutCommandeVente::LIVRAISON_EN_COURS, $commande->fresh()->statut);
         $this->assertSame(1, EcartSaisie::count());
+        $this->assertSame(40, (int) VarianteStock::value('qte_stock'));
+        $this->assertEquals(1000000, $commande->fresh()->total_commande);
+    }
+
+    /** L'annulation exceptionnelle réintègre la sortie du chargement et celle du surplus. */
+    public function test_l_annulation_exceptionnelle_reintegre_aussi_le_surplus(): void
+    {
+        $commande = $this->enLivraison(500);
+        CommandeVenteService::validerReception($commande, [[
+            'id' => $this->ligne($commande)->id,
+            'quantite_livree' => 600,
+            'ecarts' => [['motif' => 'erreur_comptage', 'quantite' => 100]],
+        ]]);
+        $this->assertSame(400, (int) VarianteStock::value('qte_stock'));
+
+        DB::transaction(fn () => CommandeVenteService::annulerPourErreurSaisie($commande->fresh(), 'Commande saisie deux fois'));
+
+        $this->assertSame(1000, (int) VarianteStock::value('qte_stock'));
     }
 
     public function test_une_casse_declaree_sans_ecart_a_la_reception_est_refusee(): void

@@ -1,7 +1,7 @@
 # Écarts de quantités logistiques
 
 > **Statut** : en partie développé, pas encore déployé (voir « Mise en œuvre ») · **Dernière
-> vérification** : 15/12/2026, d'après `App\Support\Stock\Ecarts`, `JournalEcartsService`,
+> vérification** : 17/12/2026 (D2 révisée : surplus accepté à la réception d'une vente), d'après `App\Support\Stock\Ecarts`, `JournalEcartsService`,
 > `RegularisationEcartsService` et `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert}Test.php`
 
 Ce document décrit comment un écart de quantité est constaté, qualifié, tracé et régularisé au
@@ -14,8 +14,10 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Partie | État au 15/12/2026 |
 |---|---|
 | Sens calculé, plafonds, répartition entre motifs, « Autre » commenté (ECLOG-001 à 007) | en place sur les quatre étapes, web et API |
+| Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
 | Ancienne saisie (type + motif libre) | acceptée et convertie ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
+| Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
 | Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place par l'API ; pas encore de champ sur le web |
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
 | Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens | en place, un motif par ligne ; la répartition entre plusieurs motifs passe par l'API |
@@ -30,7 +32,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Chargement d'une vente ou distribution | demandée | chargée | préparée (précommande) et stock disponible | sortie du chargé ; sortie des pertes |
 | Chargement d'un transfert | demandée | chargée | stock disponible du site source | sortie du chargé ; sortie des pertes |
 | Réception d'un transfert | chargée − revenue au site source | reçue en bon état | chargée − revenue | entrée du reçu à destination |
-| Réception d'une vente | chargée | acceptée en bon état | chargée | aucun mouvement (décision du 30/08/2026) |
+| Réception d'une vente | chargée (nette des retours) | acceptée en bon état | aucun | manquant : aucun mouvement (décision du 30/08/2026) ; surplus : sortie au site de la commande (ECLOG-013) |
 
 ## Règles
 
@@ -64,6 +66,14 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 - **ECLOG-012** — Par l'API, les quantités peuvent être enregistrées avant la validation (brouillon
   existant) ; les motifs sont envoyés avec la validation (`confirmer-depart`, `valider-reception`)
   et le journal est écrit à ce moment.
+- **ECLOG-013** — À la réception d'une vente, le client peut accepter plus que le chargé net des
+  retours (D2 révisée le 17/12/2026). Le surplus exige un motif (Erreur de chargement, Erreur de
+  comptage, Autre) ; la facture et la commission portent sur la quantité acceptée ; le surplus
+  sort du stock du site de la commande dans la transaction de la réception, rattaché à la ligne
+  de vente (l'annulation exceptionnelle le réintègre avec la sortie du chargement). Même contrôle
+  de disponibilité et même politique de vente sans stock qu'au chargement : sans stock suffisant,
+  la réception est refusée. Exemple : 500 chargés, 600 acceptés → facture sur 600, 100 de plus
+  sortis du stock, écart +100 au journal.
 
 ## Motifs
 
@@ -76,7 +86,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Non préparé (précommande) — créé par le serveur | Manquant | Documenté | — | — |
 | Capacité du véhicule | Manquant | Documenté | — | — |
 | Stock physique insuffisant | Manquant | Documenté, inventaire à faire | — | — |
-| Erreur de chargement | Manquant | — | À régulariser | Documenté, inventaire à faire |
+| Erreur de chargement | Manquant ; Surplus à la réception d'une vente | — | À régulariser | Manquant : documenté, inventaire à faire ; Surplus : documenté, sorti du stock (ECLOG-013) |
 | Ramené au site source | Manquant | — | À régulariser | — |
 | Refus du client | Manquant | — | — | Documenté |
 | Erreur de préparation | Les deux | Documenté | — | — |
@@ -150,6 +160,41 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   « Écart logistique ».
 - **JOURNAL-005** — Les colonnes d'écart des lignes restent remplies (sens calculé, résumé des
   motifs) pour les écrans, les notifications, Stat-Écarts et l'API existants.
+- **JOURNAL-006** (17/12/2026) — Sur la fiche d'une vente ou d'une distribution, le chargement et la
+  réception validés sont tracés à deux endroits, dans la transaction de l'étape
+  (`App\Services\Ventes\TracabiliteEtapesVente`, détail par ligne `App\Support\Stock\Ecarts\TraceSaisie`) :
+  - **Journal d'activité** (`commande_vente_activites`, actions `chargement_valide` et
+    `reception_validee`) : auteur, date et heure, quantité totale, et par produit la quantité
+    saisie, la référence (demandée au chargement, chargée nette des retours à la réception),
+    l'écart, le sens et chaque motif (quantité, commentaire) ; montant avant et après recalcul.
+    Le détail s'ouvre sous l'entrée (« Détail par produit »).
+  - **Historique des modifications** (`audit_logs`, événements `chargement_valide` et
+    `reception_validee`) : statut et total avant / après, quantités déclarées par produit
+    (« Quantités chargées », « Quantités acceptées »).
+
+  Les valeurs sont copiées au moment de la validation, jamais relues sur les lignes : une
+  annulation exceptionnelle ou une correction ajoute sa propre trace sans effacer ni réécrire
+  celle-ci. Une étape refusée n'est pas tracée ; une double soumission ou une requête concurrente
+  est refusée sous le verrou de la commande et ne laisse qu'une trace. Les entrées antérieures au
+  17/12/2026 n'ont que la quantité totale chargée.
+
+  **Transferts** (17/12/2026) : même trace dans l'**Historique du transfert**
+  (`transfert_activites`, seul journal d'un transfert, exposé aussi par l'API), écrite par
+  `App\Services\Logistique\TracabiliteEtapesTransfert` dans la transaction et sous le verrou du
+  transfert, sur le web comme par l'API (application des livreurs, back-office mobile) :
+  - `chargement_valide` : par produit, chargé sur demandé, écart, sens et motifs ;
+  - `reception_validee` : par produit, reçu sur attendu (chargé net des retours), écart, sens,
+    motifs et excédent déclaré (« Excédent constaté », ECLOG-010) ;
+  - `reception_invalidee` : quantités reçues annulées, figées avant la nouvelle saisie, et motif
+    « Réception renvoyée en livraison » ; l'entrée de la réception annulée est conservée, la
+    nouvelle réception ajoute la sienne ;
+  - `retour_enregistre` / `retourne` : en plus du motif et du total, quantité retournée et chargée
+    par produit.
+
+  Chaque entrée porte son étape (`details.etape`) et l'auteur réel (le livreur pour un départ
+  confirmé par l'application). Les contrôleurs n'ajoutent plus de seconde entrée sans détail pour
+  ces actions. Un transfert n'a pas d'historique des modifications (`audit_logs`) : aucun n'est
+  créé pour cette trace.
 
 ## Cohérence et concurrence
 
@@ -170,7 +215,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Perte au chargement | la commission porte sur le chargé : les pertes n'en font pas partie |
 | Perte à la réception d'un transfert, déclencheur « réception effectuée » | commission sur le reçu en bon état |
 | Perte à la réception d'un transfert, déclencheur « chargement validé » | inchangée |
-| Réception d'une vente | commission sur l'accepté, jamais au-delà du chargé |
+| Réception d'une vente | commission sur l'accepté, surplus compris (ECLOG-013) |
 | Régularisation | aucun effet |
 
 ## API des applications mobiles
@@ -191,8 +236,9 @@ Seuls les transferts passent par l'API.
 
 - Remise en stock de la marchandise refusée par le client (D9, chantier ultérieur ; décision du
   30/08/2026 inchangée).
-- Régularisation d'un écart de vente (erreur de chargement constatée chez le client) : inventaire
-  à faire, par l'ajustement existant.
+- Régularisation d'un manquant de vente (erreur de chargement constatée chez le client) :
+  inventaire à faire, par l'ajustement existant. Un surplus de vente n'en a pas besoin : il sort
+  du stock à la réception (ECLOG-013).
 - Vente directe sans véhicule et retrait d'une précommande sans véhicule : aucune étape de
   chargement.
 - Retour de livraison d'une vente standard et régularisation après encaissement (ADR 0043) : leurs

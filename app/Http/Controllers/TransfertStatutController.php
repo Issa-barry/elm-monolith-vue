@@ -79,7 +79,11 @@ class TransfertStatutController extends Controller
             StatutTransfert::RECEPTION => 'cloture',
             default => 'statut_change',
         };
-        TransfertActiviteService::log($transfert_logistique, $action);
+        // Le chargement et la réception sont tracés par le service, dans leur transaction, avec le
+        // détail par produit (TracabiliteEtapesTransfert) : jamais une seconde fois ici.
+        if (! in_array($action, ['chargement_valide', 'reception_validee'], true)) {
+            TransfertActiviteService::log($transfert_logistique, $action);
+        }
 
         // Notifications transactionnelles SMS/WhatsApp (cf. rapport
         // notifications de commande, 07/09/2026) — même point métier exact que

@@ -460,6 +460,44 @@ class MouvementStockService
     }
 
     /**
+     * Sortie supplémentaire d'une source qui a déjà sa sortie (ADR 0081, D2 révisée le 17/12/2026 :
+     * surplus accepté à la réception d'une vente, au-delà du chargé). Rang suivant de la même
+     * source : annulerSortieStock() la contre-passe avec la sortie du chargement. L'appelant tient
+     * le verrou de l'opération, qui empêche un second appel pour la même étape.
+     *
+     * @throws ValidationException si la sortie dépasse le disponible et $allowNegative est faux
+     */
+    public static function sortirComplement(
+        string $varianteId,
+        string $siteId,
+        string $orgId,
+        int $quantite,
+        string $sourceType,
+        string $sourceId,
+        ?string $userId,
+        string $notes,
+        bool $allowNegative = false,
+    ): void {
+        if ($quantite <= 0) {
+            return;
+        }
+
+        self::appliquer(
+            varianteId: $varianteId,
+            siteId: $siteId,
+            orgId: $orgId,
+            type: 'sortie',
+            quantite: $quantite,
+            sourceType: $sourceType,
+            sourceId: $sourceId,
+            userId: $userId,
+            notes: $notes,
+            allowNegative: $allowNegative,
+            occurrence: self::occurrenceSuivante($sourceType, $sourceId, $siteId, 'sortie'),
+        );
+    }
+
+    /**
      * Réintègre au stock disponible du site la marchandise revenue d'une livraison (retour avant
      * encaissement, cf. CommandeVenteRetourService) : une ENTRÉE distincte, rattachée à la ligne de
      * retour — jamais une annulation de la sortie du chargement, qui reste intacte dans le journal

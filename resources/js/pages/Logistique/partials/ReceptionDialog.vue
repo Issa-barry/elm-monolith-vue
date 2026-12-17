@@ -161,7 +161,7 @@ function submit() {
         :visible="visible"
         modal
         header="Valider la réception"
-        :style="{ width: 'min(1050px, 94vw)' }"
+        :style="{ width: 'min(1180px, 96vw)' }"
         :draggable="false"
         :resizable="false"
         @update:visible="emit('update:visible', $event)"
@@ -202,7 +202,7 @@ function submit() {
                 <!-- Écart -->
                 <col style="width: 120px" />
                 <!-- Type -->
-                <col style="width: 260px" />
+                <col style="width: 400px" />
                 <!-- Motif -->
             </colgroup>
             <thead>

@@ -7,7 +7,9 @@
   modifiable. Restent : sortie des pertes au chargement, décisions de régularisation et
   compensation, permissions, contrôle strict de l'API (cf. « Mise en œuvre » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
-  modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent.
+  modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
+  17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
+  chargé (section 3).
 - **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
   transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
 - **Remplacera en partie, une fois codé** :
@@ -60,11 +62,29 @@ manquant qualifié par son motif ; elle n'entre jamais dans le stock à destinat
 | Étape | Plafond de la quantité saisie |
 |---|---|
 | Chargement d'une précommande | quantité préparée (R15, inchangé) |
-| Réception d'une vente | quantité chargée |
+| Réception d'une vente | aucun (D2 révisée le 17/12/2026) |
 | Réception d'un transfert | quantité chargée − quantité revenue au site source |
 
-Au-delà, l'excédent physique d'un transfert se déclare à part (section 6). Pour une vente, aucun
-excédent n'existe : le client n'accepte que ce qui a été chargé.
+Au-delà, l'excédent physique d'un transfert se déclare à part (section 6).
+
+**D2 révisée le 17/12/2026.** La décision du 15/12/2026 plafonnait la réception d'une vente au
+chargé. Cas réel : 500 chargés, 600 présents chez le client, qui les veut tous ; le plafond
+empêchait de constater la vente réelle. Désormais :
+
+- la quantité acceptée peut dépasser le chargé net des retours ; le sens reste calculé (Surplus) ;
+- le surplus est entièrement réparti entre motifs, comme tout écart : Erreur de chargement
+  (chargé plus que déclaré), Erreur de comptage ou Autre (commentaire obligatoire) ;
+- la facture et la commission portent sur la quantité acceptée (règle existante des ventes à
+  réception explicite) ;
+- le surplus **sort du stock du site de la commande à la validation de la réception**, dans sa
+  transaction, rattaché à la ligne de vente comme la sortie du chargement : une marchandise vendue
+  n'est jamais laissée en stock, aucune entrée ni stock fictif n'est créé, et l'annulation
+  exceptionnelle contre-passe les deux sorties ensemble ;
+- la sortie suit le même contrôle de disponibilité et la même politique de vente sans stock qu'au
+  chargement : sans stock disponible suffisant, la réception est refusée et le stock se corrige
+  d'abord par un ajustement d'inventaire.
+
+La réception d'un transfert reste plafonnée (D3, inchangée).
 
 ### 4. Motifs et répartition (D4, D8, D15)
 
@@ -157,7 +177,8 @@ idempotente (`annule_par_id`) : aucune double réintégration.
 
 Aucune règle de calcul ne change. Effets mécaniques : avec le déclencheur « réception effectuée »
 (défaut des transferts), la commission porte sur la quantité reçue en bon état ; la réception d'une
-vente ne peut plus commissionner au-delà du chargé ; une régularisation ne touche aucune commission.
+vente commissionne la quantité acceptée, surplus compris, qui est sortie du stock (D2 révisée) ;
+une régularisation ne touche aucune commission.
 
 ### 11. Coordination avec l'ADR 0079 (D17)
 
@@ -171,7 +192,8 @@ d'aucune décision de l'ADR 0079 : les mouvements créés passent par
 
 - Les équipes doivent être prévenues : la casse se déduit de la quantité reçue ; un transfert ne
   peut plus être réceptionné au-delà du chargé ; la commission des transferts baisse des packs
-  cassés.
+  cassés ; une vente peut être réceptionnée au-delà du chargé, avec un motif, et ce surplus sort
+  du stock de l'agence.
 - Migration : trois tables nouvelles ; aucune reprise de données, aucune colonne supprimée.
   `MouvementStockMotifService` classe les pertes de chargement sous Casse ou Perte (carte « Pertes
   et casses » de Stat-Stock) et les régularisations sous une nouvelle clé « Écart logistique ».
@@ -200,3 +222,7 @@ d'aucune décision de l'ADR 0079 : les mouvements créés passent par
   journal ; les motifs sont envoyés avec la validation.
 - **Plus aucun retour après la réception** (D18, option B) : retire un geste opérationnel utile
   quand la marchandise revient réellement au site source.
+- **Surplus de vente sans mouvement de stock, marqué « inventaire à faire »** (D2 révisée) :
+  reproduit le défaut relevé par l'audit (marchandise facturée restée en stock).
+- **Surplus de vente refusé, à vendre par une seconde commande** (D2 initiale) : impose une saisie
+  artificielle chez le client et laisse la première commande fausse.

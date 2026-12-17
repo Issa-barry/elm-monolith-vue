@@ -8,7 +8,6 @@ use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\LivreurCompteResolver;
-use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\Ecarts\SaisieEcarts;
 use Illuminate\Http\JsonResponse;
@@ -47,7 +46,7 @@ class ConfirmerDepartController extends Controller
             return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
         }
 
-        TransfertActiviteService::log($transfert, 'chargement_valide', [], $user->id);
+        // Étape tracée par le service, dans sa transaction (TracabiliteEtapesTransfert).
 
         $transfert->load([
             'siteSource:id,nom',
