@@ -32,8 +32,12 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     couvert: 'bg-emerald-500',
     recu: 'bg-emerald-500',
     verse: 'bg-emerald-500',
-    // Partage préparé conforme au nouveau barème (reconfiguration groupée, ADR 0006).
+    // Partage préparé conforme au nouveau barème (reconfiguration groupée, ADR 0006) ; quantité
+    // saisie égale à la référence (sens d'un écart logistique, ADR 0081).
     conforme: 'bg-emerald-500',
+    // Sens calculé d'un écart logistique (ADR 0081) : l'écart est permis, avec un motif.
+    surplus: 'bg-amber-500',
+    manquant: 'bg-amber-500',
     // Écart de commission après régularisation de vente, réglé (ADR 0043).
     regularise: 'bg-emerald-500',
     // Écart de commission encore à régulariser (ADR 0043) : attention, rien n'est bloqué

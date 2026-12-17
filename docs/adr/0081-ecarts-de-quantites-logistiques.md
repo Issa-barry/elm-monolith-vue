@@ -1,0 +1,202 @@
+# ADR 0081 — Écarts de quantités logistiques : qualification, répartition, journal et régularisation
+
+- **Date** : 2026-12-15
+- **Statut** : **accepté, en partie codé** — décisions D1 à D18 validées par le propriétaire du
+  produit le 15/12/2026. Codé le 15/12/2026, non déployé : qualification, plafonds, journal,
+  remplacement et annulation, excédent par l'API, retour après réception (D18), écrans sans type
+  modifiable. Restent : sortie des pertes au chargement, décisions de régularisation et
+  compensation, permissions, contrôle strict de l'API (cf. « Mise en œuvre » dans
+  [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
+  modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent.
+- **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
+  transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
+- **Remplacera en partie, une fois codé** :
+  [ADR 0029](0029-retour-au-site-source-sur-transfert-logistique.md) (A1, surplus permis ; A2,
+  invalidation toujours permise ; retour après réception selon D18),
+  [ADR 0032](0032-signalement-ecarts-reception-transfert.md) (point 2, casse comptée comme reçue),
+  [ADR 0074](0074-saisie-explicite-des-quantites.md) (SAISIE-003, type d'écart prérempli et
+  modifiable)
+- **Complète** : [ADR 0019](0019-precommande-vente-avec-acompte-et-reservation.md) (R15, quantité
+  préparée), [ADR 0077](0077-changement-de-destination-d-un-transfert.md) (verrou de réception)
+- **Coordination** : [ADR 0079](0079-moteur-commun-de-stock-et-sorties.md) (proposé), section 11
+
+## Contexte
+
+Quatre fenêtres saisissent des quantités avec un écart : chargement d'une vente, réception d'une
+vente, chargement d'un transfert, réception d'un transfert. Les règles de saisie sont déjà communes
+(ADR 0074, `App\Support\Stock\SaisieQuantites`). L'audit du 15/12/2026 a relevé :
+
+- le **type d'écart** est choisi par l'utilisateur et jamais comparé aux quantités ; il mélange le
+  sens (Conforme, Surplus, Manquant) et la cause (Casse, Perte) ;
+- un **surplus à la réception d'une vente** est facturé et commissionné sans être sorti du stock
+  (540 chargés, 560 acceptés : facture et commission sur 560, stock diminué de 540) ;
+- un **surplus à la réception d'un transfert** entre en stock à destination sans sortie
+  correspondante à la source ;
+- une **casse déclarée sans écart** (ADR 0032) entre en stock à destination comme marchandise saine ;
+- une **casse constatée au chargement** reste dans le stock disponible du site source ;
+- le motif est un texte libre, un seul par ligne ; une réception invalidée **écrase** le type et le
+  motif de la précédente ;
+- aucun mécanisme ne relie à son transfert la correction d'une marchandise trouvée en trop ou
+  restée au site source ;
+- après la réception, un retour au site source (ADR 0029) porte sur chargé − reçu − retourné, donc
+  aussi sur la marchandise cassée : il la remettrait en stock au site source comme marchandise saine.
+
+## Décision
+
+### 1. Sens de l'écart calculé par le serveur
+
+Écart = quantité saisie − quantité de référence ; 0 → **Conforme**, > 0 → **Surplus**,
+< 0 → **Manquant**. Références : quantité demandée (chargement), chargée − revenue au site source
+(réception d'un transfert, ADR 0029), chargée (réception d'une vente). Le sens envoyé par un client
+est ignoré. Les valeurs historiques `casse` et `perte` restent lisibles, plus jamais écrites.
+
+### 2. Quantité reçue = marchandise en bon état (D1)
+
+À la réception, la quantité saisie ne compte que la marchandise saine. Une casse ou une perte est un
+manquant qualifié par son motif ; elle n'entre jamais dans le stock à destination.
+
+### 3. Plafonds (D2, D3, D5)
+
+| Étape | Plafond de la quantité saisie |
+|---|---|
+| Chargement d'une précommande | quantité préparée (R15, inchangé) |
+| Réception d'une vente | quantité chargée |
+| Réception d'un transfert | quantité chargée − quantité revenue au site source |
+
+Au-delà, l'excédent physique d'un transfert se déclare à part (section 6). Pour une vente, aucun
+excédent n'existe : le client n'accepte que ce qui a été chargé.
+
+### 4. Motifs et répartition (D4, D8, D15)
+
+- Les motifs sont une liste définie dans le code, filtrée selon l'étape et le sens ; « Autre » exige
+  un commentaire.
+- Un écart se répartit entre un ou plusieurs motifs, chacun avec sa quantité ; la somme est égale à
+  la valeur absolue de l'écart. Un même motif n'apparaît qu'une fois par ligne.
+- Précommande : la part « demandée − préparée » est créée par le serveur avec le motif
+  **Non préparé (précommande)**, non modifiable ; l'utilisateur qualifie le reste (préparé −
+  chargé). Aucune des deux parts n'est une perte physique.
+
+### 5. Traitement déduit du motif et de l'étape
+
+| Traitement | Signification | Effet sur le stock |
+|---|---|---|
+| **Perte** | marchandise physiquement perdue ou inutilisable | au chargement : sortie au site source ; à la réception : aucun mouvement (déjà sortie au départ) |
+| **Documenté** | écart expliqué, sans perte physique | aucun mouvement |
+| **À régulariser** | marchandise physiquement présente dont la place dans le stock reste à décider | aucun mouvement avant la décision (section 6) |
+
+L'utilisateur ne choisit jamais le traitement. La correspondance motif × étape × traitement est
+dans [ecarts-logistiques.md](../ecarts-logistiques.md).
+
+### 6. Régularisation rattachée au transfert (D6, D10, D13, D14, D16)
+
+- Concerne les parts « À régulariser » d'un transfert : excédent constaté, erreur de chargement
+  (marchandise restée au site source), et marchandise ramenée au site source après la réception
+  (D18).
+- Un excédent reste **hors stock** jusqu'à la décision (D16) : il ne touche ni le stock physique,
+  ni le disponible, ni les réservations, ni le PDV.
+- Possible **seulement après l'accord** de la réception (manuel ou automatique).
+- Décisions, chacune atomique, justifiée et rattachée à la part d'écart :
+
+| Décision | Mouvements |
+|---|---|
+| Excédent — provenance du site source confirmée | sortie au site source + entrée à destination |
+| Excédent — provenance inconnue (permission distincte, commentaire obligatoire) | entrée à destination |
+| Erreur de chargement — retrouvé au site source | entrée au site source |
+| Classer sans suite (commentaire obligatoire) | aucun |
+
+- **Retour après la réception (D18)** : il reste possible, mais seulement sur les parts « Erreur de
+  chargement » ou « Ramené au site source » encore en attente, et il vaut décision de
+  régularisation, tracée au journal. Une marchandise déclarée cassée, perdue ou dont l'écart est
+  seulement documenté ne revient jamais en stock par un retour. Le retour pendant la livraison
+  (TRANSIT) ne change pas.
+- Une même quantité n'est jamais régularisée deux fois : la quantité d'une décision, retour compris,
+  ne dépasse pas la quantité de la part encore en attente, relue sous le verrou du transfert (déjà
+  pris par la réception, le retour et l'invalidation) ; chaque mouvement a pour origine sa décision
+  (index unique des mouvements).
+- Une décision n'est jamais modifiée : on l'**annule par compensation** (contre-mouvements,
+  décision d'annulation tracée), puis une nouvelle décision peut être prise. Toute correction
+  ultérieure passe par une compensation.
+- Une réception dont une décision avec mouvement n'est pas compensée **ne peut pas être
+  invalidée**.
+- Une régularisation ne génère ni ne modifie aucune commission.
+
+### 7. Journal des écarts
+
+Trois tables ; aucune ligne n'est supprimée ni réécrite (seuls les champs d'annulation sont
+renseignés, une fois) :
+
+- `ecarts_saisies` : une ligne par ligne d'opération, étape et passage (quantités, sens, auteur,
+  équipe, véhicule, sites) ; statut actif, remplacé (réception invalidée) ou annulé (annulation
+  exceptionnelle) ;
+- `ecarts_repartitions` : une ligne par motif (quantité, commentaire, traitement, mouvement de
+  perte éventuel, statut de régularisation) ;
+- `ecarts_regularisations` : une ligne par décision, compensations comprises.
+
+Le journal est écrit à la **validation** de l'étape, dans sa transaction, sur le web comme par
+l'API. Les colonnes actuelles des lignes (`type_ecart`, `ecart_type`, `type_ecart_reception`,
+motifs) restent remplies avec le sens calculé et un résumé des motifs, pour les écrans, les
+notifications, Stat-Écarts et l'API existants.
+
+### 8. Annulation exceptionnelle d'une vente (D11)
+
+Les sorties « perte » du chargement sont annulées avec les autres sorties de la commande, dans la
+même transaction ; les saisies passent au statut annulé. L'annulation d'un mouvement est
+idempotente (`annule_par_id`) : aucune double réintégration.
+
+### 9. Permissions
+
+- Déclarer un écart : les contrôles actuels de l'étape, inchangés (policies de vente et de
+  transfert, site de l'utilisateur).
+- Consulter : droit de lecture actuel de l'opération.
+- Trois permissions nouvelles et indépendantes, sans permission implicite ni dispense de rôle :
+  `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance`,
+  `logistique.annuler_regularisation`. L'utilisateur doit en plus couvrir chaque site dont le stock
+  bouge (affecté au site, ou agissant sur toutes les agences).
+
+### 10. Commissions
+
+Aucune règle de calcul ne change. Effets mécaniques : avec le déclencheur « réception effectuée »
+(défaut des transferts), la commission porte sur la quantité reçue en bon état ; la réception d'une
+vente ne peut plus commissionner au-delà du chargé ; une régularisation ne touche aucune commission.
+
+### 11. Coordination avec l'ADR 0079 (D17)
+
+La qualification (sens, motifs, répartition, journal) est conçue comme un mécanisme réutilisable,
+indépendant du `TransfertLogistique`. Si l'ADR 0079 est accepté, son transfert de stock (STK-032)
+l'utilise au lieu d'une règle propre ; s'il ne l'est pas, rien ne change ici. Cet ADR ne dépend
+d'aucune décision de l'ADR 0079 : les mouvements créés passent par
+`MouvementStockService::appliquer()` et seront valorisés si le CUMP (STK-022) est retenu.
+
+## Conséquences
+
+- Les équipes doivent être prévenues : la casse se déduit de la quantité reçue ; un transfert ne
+  peut plus être réceptionné au-delà du chargé ; la commission des transferts baisse des packs
+  cassés.
+- Migration : trois tables nouvelles ; aucune reprise de données, aucune colonne supprimée.
+  `MouvementStockMotifService` classe les pertes de chargement sous Casse ou Perte (carte « Pertes
+  et casses » de Stat-Stock) et les régularisations sous une nouvelle clé « Écart logistique ».
+- Stat-Écarts et Stat-Stock : plus aucun surplus de réception pour les transferts réceptionnés
+  après le déploiement ; les excédents se lisent dans le journal.
+- Les écarts antérieurs ne sont pas repris dans le journal ; ils restent lisibles sur les lignes.
+- API mobile : compatibilité ascendante ; contrôle strict activé par un réglage après la mise à
+  jour des téléphones, comme pour l'ADR 0077.
+
+## Alternatives écartées
+
+- **Type d'écart choisi par l'utilisateur, contrôlé par le serveur** : saisie inutile, le sens se
+  déduit des quantités.
+- **Un seul motif par ligne** : perd l'information quand un manque a plusieurs causes (D8).
+- **Quatre colonnes de motif sur les lignes** : ne gardent ni l'historique des réceptions
+  invalidées, ni la répartition, ni les régularisations.
+- **Sortie « perte » à la réception** : la marchandise est déjà sortie au départ ; elle serait
+  retirée deux fois.
+- **Excédent en stock sous réservation de quarantaine** (D16, option B) : crée du stock physique
+  sans origine et mélange quarantaine et commandes dans le « réservé » affiché.
+- **Deux ajustements manuels indépendants pour un excédent** : aucun lien avec le transfert.
+- **Service unique pilotant chargements et réceptions** : mélange les conséquences de stock, de
+  facture et de commission ; chaque processus garde son service.
+- **Liste de motifs paramétrable par organisation** : les codes servent de clé aux statistiques.
+- **Brouillon de motifs enregistré par l'API avant la validation** : obligerait à réécrire le
+  journal ; les motifs sont envoyés avec la validation.
+- **Plus aucun retour après la réception** (D18, option B) : retire un geste opérationnel utile
+  quand la marchandise revient réellement au site source.

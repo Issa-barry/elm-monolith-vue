@@ -21,6 +21,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { resumeActivite } from '@/lib/activiteVente';
+import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
 import { formatGNF, formatPhoneDisplay } from '@/lib/utils';
 import ChargementDialog from '@/pages/Ventes/partials/ChargementDialog.vue';
 import ReceptionDialog from '@/pages/Ventes/partials/ReceptionDialog.vue';
@@ -251,6 +252,8 @@ const props = defineProps<{
     commission_generation_statut: CommissionGenerationStatut | null;
     historiques: AuditEntry[];
     activites: ActiviteEntry[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
 }>();
 
 const toast = useToast();
@@ -365,15 +368,6 @@ function auditDiffRows(
     });
     return rows;
 }
-
-// ── Types écart (statiques, miroir de TypeEcartLogistique) ────────────────────
-const TYPES_ECART = [
-    { value: 'conforme', label: 'Conforme' },
-    { value: 'casse', label: 'Casse' },
-    { value: 'perte', label: 'Perte' },
-    { value: 'surplus', label: 'Surplus' },
-    { value: 'manquant', label: 'Manquant' },
-];
 
 // ── Actions de transition ─────────────────────────────────────────────────────
 const actionProcessing = ref(false);
@@ -2261,7 +2255,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="chargementDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
 
         <!-- Dialog Réception -->
@@ -2269,7 +2263,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="receptionDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
     </AppLayout>
 </template>

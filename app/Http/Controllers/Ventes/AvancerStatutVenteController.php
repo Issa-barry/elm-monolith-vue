@@ -9,6 +9,7 @@ use App\Jobs\NotifierChargementValideCommandeVenteJob;
 use App\Models\CommandeVente;
 use App\Services\CommandeVenteActiviteService;
 use App\Services\CommandeVenteService;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +41,9 @@ class AvancerStatutVenteController extends Controller
             'lignes.*.quantite_livree' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.type_ecart_reception' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.commentaire_ecart_reception' => ['sometimes', 'nullable', 'string', 'max:500'],
+            // Répartition de l'écart entre motifs (ADR 0081) ; sans elle, l'ancien type et le motif
+            // libre sont convertis, le type n'étant jamais cru.
+            ...SaisieEcarts::regles(),
         ]);
 
         $ancienStatut = $commande_vente->statut;

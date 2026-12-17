@@ -45,7 +45,7 @@ class SaisirReceptionController extends Controller
                         $data = $lignesData[$ligne->id];
                         $ligne->update([
                             'quantite_recue' => $data['quantite_recue'],
-                            'ecart_type' => $data['ecart_type'],
+                            'ecart_type' => $data['ecart_type'] ?? null,
                             'ecart_motif' => SaisieQuantites::motif($data['ecart_motif'] ?? null),
                         ]);
                     }

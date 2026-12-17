@@ -1,19 +1,21 @@
 <script setup lang="ts">
+import MotifEcartSelect from '@/components/stock/MotifEcartSelect.vue';
+import SensEcartBadge from '@/components/stock/SensEcartBadge.vue';
 import { Button } from '@/components/ui/button';
 import {
+    type CatalogueMotifsEcart,
     calculerEcart,
     classeEcart,
+    ecartsSaisis,
     erreursSaisie,
     formaterEcart,
     motifObligatoire,
-    qualifierEcart,
+    motifsProposes,
 } from '@/lib/saisieQuantites';
 import { router } from '@inertiajs/vue3';
 import { PackageCheck } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
 import { useToast } from 'primevue/usetoast';
 import { computed, ref, watch } from 'vue';
 import '../../../../css/logistique-mobile.css';
@@ -25,15 +27,8 @@ interface LigneProp {
     quantite_recue: number | null;
     /** Déjà revenu au site source (ADR 0029) — absent ou 0 sans retour. */
     quantite_retournee?: number;
-    /** Plafond de réception une fois les retours déduits ; null sans retour (surplus permis). */
-    quantite_recevable_max?: number | null;
     ecart_type: string | null;
     ecart_motif: string | null;
-}
-
-interface TypeEcartOption {
-    value: string;
-    label: string;
 }
 
 interface ReceptionLigne {
@@ -41,13 +36,12 @@ interface ReceptionLigne {
     produit_nom: string;
     quantite_chargee: number;
     quantite_retournee: number;
-    /** Quantité attendue à destination : chargé − déjà revenu au site source. */
+    /** Référence et plafond : chargé − déjà revenu au site source (ADR 0081, D3). */
     quantite_attendue: number;
-    quantite_recevable_max: number | null;
     /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
     quantite_recue: number | null;
-    ecart_type: string | null;
-    ecart_motif: string;
+    motif: string | null;
+    commentaire: string;
 }
 
 const props = defineProps<{
@@ -59,7 +53,7 @@ const props = defineProps<{
      */
     destinationAttendueId: string | number | null;
     lignes: LigneProp[];
-    typesEcart: TypeEcartOption[];
+    motifsEcart: CatalogueMotifsEcart;
 }>();
 
 const emit = defineEmits<{
@@ -88,11 +82,10 @@ watch(
                     quantite_chargee: chargee,
                     quantite_retournee: retournee,
                     quantite_attendue: attendue,
-                    quantite_recevable_max: l.quantite_recevable_max ?? null,
                     // Une saisie antérieure (brouillon, réception invalidée) n'est jamais reprise.
                     quantite_recue: null,
-                    ecart_type: null,
-                    ecart_motif: '',
+                    motif: null,
+                    commentaire: '',
                 };
             });
         }
@@ -110,10 +103,6 @@ function ecartReception(idx: number): number | null {
     return calculerEcart(l.quantite_recue, l.quantite_attendue);
 }
 
-function onQuantiteChanged(idx: number): void {
-    receptionLignes.value[idx].ecart_type = qualifierEcart(ecartReception(idx));
-}
-
 function submit() {
     if (processing.value) return;
 
@@ -122,21 +111,26 @@ function submit() {
             article: l.produit_nom,
             quantite: l.quantite_recue,
             ecart: ecartReception(idx),
-            motif: l.ecart_motif,
+            motif: l.motif,
+            commentaire: l.commentaire,
         })),
     );
     if (dialogErrors.value.length) return;
 
     processing.value = true;
+    // Le sens n'est jamais envoyé : le serveur le calcule (ADR 0081, ECLOG-001).
     router.post(
         `/backoffice/logistique/${props.transfertId}/statut/avancer`,
         {
             destination_attendue_id: props.destinationAttendueId,
-            lignes: receptionLignes.value.map((l) => ({
+            lignes: receptionLignes.value.map((l, idx) => ({
                 id: l.id,
                 quantite_recue: l.quantite_recue,
-                ecart_type: l.ecart_type,
-                ecart_motif: l.ecart_motif.trim() || null,
+                ecarts: ecartsSaisis(
+                    ecartReception(idx),
+                    l.motif,
+                    l.commentaire,
+                ),
             })),
         },
         {
@@ -175,7 +169,8 @@ function submit() {
     >
         <p class="mb-4 text-sm text-muted-foreground">
             Renseignez les quantités reçues à destination (0 si rien n'a été
-            reçu). Tout écart doit avoir un motif.
+            reçu, la marchandise cassée n'est pas comptée). Le type d'écart est
+            calculé ; choisissez le motif de tout écart.
             <template v-if="avecRetours">
                 La marchandise déjà revenue au site source est déduite : elle ne
                 peut plus être réceptionnée.
@@ -205,9 +200,9 @@ function submit() {
                 <!-- Reçu -->
                 <col style="width: 70px" />
                 <!-- Écart -->
-                <col style="width: 180px" />
+                <col style="width: 120px" />
                 <!-- Type -->
-                <col style="width: 220px" />
+                <col style="width: 260px" />
                 <!-- Motif -->
             </colgroup>
             <thead>
@@ -251,11 +246,10 @@ function submit() {
                             :aria-label="`Quantité reçue : ${l.produit_nom}`"
                             v-model="receptionLignes[idx].quantite_recue"
                             :min="0"
-                            :max="l.quantite_recevable_max ?? undefined"
+                            :max="l.quantite_attendue"
                             :use-grouping="false"
                             class="w-full"
                             input-class="w-full text-center"
-                            @update:model-value="onQuantiteChanged(idx)"
                         />
                     </td>
                     <td
@@ -265,37 +259,24 @@ function submit() {
                     >
                         {{ formaterEcart(ecartReception(idx)) }}
                     </td>
-                    <td data-label="Type" data-wide class="px-2 py-3">
-                        <Select
-                            v-model="receptionLignes[idx].ecart_type"
-                            :options="typesEcart"
-                            option-label="label"
-                            option-value="value"
-                            placeholder="—"
-                            append-to="self"
-                            :overlay-style="{
-                                width: '100%',
-                                maxWidth: 'calc(100vw - 2rem)',
-                            }"
-                            :pt="{
-                                optionLabel: {
-                                    class: 'whitespace-normal [overflow-wrap:anywhere]',
-                                },
-                            }"
-                            class="w-full"
-                        />
+                    <td data-label="Type" class="px-2 py-3">
+                        <SensEcartBadge :ecart="ecartReception(idx)" />
                     </td>
                     <td data-label="Motif" data-wide class="px-2 py-3">
-                        <InputText
-                            :aria-label="`Motif : ${l.produit_nom}`"
-                            v-model="receptionLignes[idx].ecart_motif"
-                            :placeholder="
-                                motifObligatoire(ecartReception(idx))
-                                    ? 'Motif (obligatoire)…'
-                                    : 'Motif (optionnel)…'
+                        <MotifEcartSelect
+                            v-model:motif="receptionLignes[idx].motif"
+                            v-model:commentaire="
+                                receptionLignes[idx].commentaire
                             "
-                            :maxlength="500"
-                            class="w-full"
+                            :options="
+                                motifsProposes(
+                                    motifsEcart,
+                                    'reception_transfert',
+                                    ecartReception(idx),
+                                )
+                            "
+                            :article="l.produit_nom"
+                            :obligatoire="motifObligatoire(ecartReception(idx))"
                         />
                     </td>
                 </tr>
