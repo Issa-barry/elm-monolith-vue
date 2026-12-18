@@ -10,6 +10,8 @@ use App\Models\CommandeVenteRetourLigne;
 use App\Models\EcartRepartition;
 use App\Models\MouvementStock;
 use App\Models\ReceptionAchatLigne;
+use App\Models\SortieStockLigne;
+use App\Models\SortieStockRetour;
 use App\Models\TransfertLigne;
 use App\Models\TransfertRetourLigne;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,7 +30,8 @@ use Illuminate\Support\Collection;
  *    `source_type` : CommandeVenteLigne (Vente), CommandeVenteRetourLigne (Retour livraison),
  *    TransfertLigne (Transfert), TransfertRetourLigne (Retour transfert, ADR 0029), et
  *    ReceptionAchatLigne / CommandeAchatLigne (Réception achat — réceptions multiples depuis
- *    ADR 0021, et entrées historiques de la réception unique).
+ *    ADR 0021, et entrées historiques de la réception unique), SortieStockLigne (Sortie de stock)
+ *    et SortieStockRetour (Retour de sortie, ADR 0079).
  */
 class MouvementStockMotifService
 {
@@ -41,6 +44,11 @@ class MouvementStockMotifService
     public const KEY_RETOUR_TRANSFERT = 'retour_transfert';
 
     public const KEY_RECEPTION_ACHAT = 'reception_achat';
+
+    /** Bon de sortie de stock remis, et retour d'une sortie (ADR 0079, lot 3). */
+    public const KEY_SORTIE_STOCK = 'sortie_stock';
+
+    public const KEY_RETOUR_SORTIE_STOCK = 'retour_sortie_stock';
 
     public const KEY_INCONNU = 'inconnu';
 
@@ -55,6 +63,8 @@ class MouvementStockMotifService
         TransfertRetourLigne::class => self::KEY_RETOUR_TRANSFERT,
         ReceptionAchatLigne::class => self::KEY_RECEPTION_ACHAT,
         CommandeAchatLigne::class => self::KEY_RECEPTION_ACHAT,
+        SortieStockLigne::class => self::KEY_SORTIE_STOCK,
+        SortieStockRetour::class => self::KEY_RETOUR_SORTIE_STOCK,
     ];
 
     private const LIBELLES_SOURCES = [
@@ -63,6 +73,8 @@ class MouvementStockMotifService
         self::KEY_RETOUR_LIVRAISON => 'Retour livraison',
         self::KEY_RETOUR_TRANSFERT => 'Retour transfert',
         self::KEY_RECEPTION_ACHAT => 'Réception achat',
+        self::KEY_SORTIE_STOCK => 'Sortie de stock',
+        self::KEY_RETOUR_SORTIE_STOCK => 'Retour de sortie',
     ];
 
     /**
@@ -172,8 +184,9 @@ class MouvementStockMotifService
 
         $referencesAchat = self::referencesAchat($mouvements);
         $referencesPertes = self::referencesPertesChargement($mouvements);
+        $referencesSorties = self::referencesSorties($mouvements);
 
-        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes) {
+        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes, $referencesSorties) {
             [$key, $baseLabel] = self::classify($m->source_type, $m->notes);
 
             // Perte déclarée au chargement (ADR 0081, ECLOG-008) : motif Casse ou Perte, avec
@@ -195,6 +208,7 @@ class MouvementStockMotifService
                 self::KEY_RETOUR_LIVRAISON => self::avecReference($baseLabel, $referencesRetour->get($m->source_id)),
                 self::KEY_RETOUR_TRANSFERT => self::avecReference($baseLabel, $referencesRetourTransfert->get($m->source_id)),
                 self::KEY_RECEPTION_ACHAT => self::avecReference($baseLabel, $referencesAchat->get($m->source_type.'|'.$m->source_id)),
+                self::KEY_SORTIE_STOCK, self::KEY_RETOUR_SORTIE_STOCK => self::avecReference($baseLabel, $referencesSorties->get($m->source_type.'|'.$m->source_id)),
                 // Motifs manuels : le texte brut des notes (ex: "Autre : détail saisi")
                 // est plus précis que le libellé générique du cas — jamais tronqué ici.
                 default => (string) $m->notes !== '' ? (string) $m->notes : $baseLabel,
@@ -245,6 +259,8 @@ class MouvementStockMotifService
             $motif === self::KEY_RETOUR_LIVRAISON => $query->where('source_type', CommandeVenteRetourLigne::class),
             $motif === self::KEY_RETOUR_TRANSFERT => $query->where('source_type', TransfertRetourLigne::class),
             $motif === self::KEY_RECEPTION_ACHAT => $query->whereIn('source_type', [ReceptionAchatLigne::class, CommandeAchatLigne::class]),
+            $motif === self::KEY_SORTIE_STOCK => $query->where('source_type', SortieStockLigne::class),
+            $motif === self::KEY_RETOUR_SORTIE_STOCK => $query->where('source_type', SortieStockRetour::class),
             MotifAjustementStock::tryFrom($motif) !== null => self::whereNotesMotif($query, MotifAjustementStock::from($motif)),
             // Clé inconnue (jamais proposée par optionsDisponibles()) : filtre ignoré
             // plutôt qu'un "aucun résultat" silencieux si le menu et les données divergent.
@@ -325,6 +341,27 @@ class MouvementStockMotifService
                 ->with('saisie.operation')
                 ->get()
                 ->mapWithKeys(fn (EcartRepartition $p) => [$p->id => $p->saisie?->operation?->getAttribute('reference')]);
+    }
+
+    /**
+     * Numéro du bon de sortie (BS-…), indexé par « source_type|source_id » : ligne de sortie remise
+     * ou retour de sortie.
+     */
+    private static function referencesSorties(Collection $mouvements): Collection
+    {
+        $ligneIds = $mouvements->where('source_type', SortieStockLigne::class)->pluck('source_id')->filter()->unique();
+        $retourIds = $mouvements->where('source_type', SortieStockRetour::class)->pluck('source_id')->filter()->unique();
+
+        $parLigne = $ligneIds->isEmpty()
+            ? collect()
+            : SortieStockLigne::whereIn('id', $ligneIds)->with('sortie:id,numero')->get()
+                ->mapWithKeys(fn (SortieStockLigne $l) => [SortieStockLigne::class.'|'.$l->id => $l->sortie?->numero]);
+        $parRetour = $retourIds->isEmpty()
+            ? collect()
+            : SortieStockRetour::whereIn('id', $retourIds)->with('sortie:id,numero')->get()
+                ->mapWithKeys(fn (SortieStockRetour $r) => [SortieStockRetour::class.'|'.$r->id => $r->sortie?->numero]);
+
+        return $parLigne->merge($parRetour);
     }
 
     private static function avecReference(string $base, ?string $reference): string

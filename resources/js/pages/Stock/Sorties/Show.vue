@@ -1,0 +1,745 @@
+<script setup lang="ts">
+import StatusDot from '@/components/StatusDot.vue';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { useFlashToast } from '@/composables/useFlashToast';
+import AppLayout from '@/layouts/AppLayout.vue';
+import { formatGNF } from '@/lib/utils';
+import { type BreadcrumbItem } from '@/types';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import {
+    ArrowLeft,
+    Ban,
+    CheckCircle2,
+    FileText,
+    PackageCheck,
+    Pencil,
+    Undo2,
+} from 'lucide-vue-next';
+import Dialog from 'primevue/dialog';
+import Select from 'primevue/select';
+import Textarea from 'primevue/textarea';
+import { useToast } from 'primevue/usetoast';
+import { computed, ref } from 'vue';
+
+interface Ligne {
+    id: string;
+    libelle: string;
+    reference: string | null;
+    quantite: number;
+    qte_retournee: number;
+    retournable: number;
+    numero_serie: string | null;
+    repere: string | null;
+    categorie_nom: string | null;
+    valeur_unitaire: number | null;
+    montant: number | null;
+    disponible: number | null;
+}
+interface Retour {
+    id: string;
+    date: string;
+    quantite: number;
+    libelle: string | null;
+    motif: string;
+    montant: number | null;
+    par: string | null;
+}
+interface Sortie {
+    id: string;
+    numero: string;
+    statut: string;
+    statut_label: string;
+    date_intervention: string;
+    date_remise: string | null;
+    site_nom: string;
+    destination: string;
+    destination_label: string;
+    beneficiaire: string;
+    proprietaire_nom: string | null;
+    motif_label: string;
+    observations: string | null;
+    imputation_label: string | null;
+    montant: number | null;
+    montant_estime: number | null;
+    montant_estime_partiel: boolean;
+    regle_validation: {
+        role_label?: string;
+        plafond?: number | null;
+        plafond_illimite?: boolean;
+    } | null;
+    journal: {
+        etape: string;
+        par: string | null;
+        le: string;
+        motif?: string;
+    }[];
+    lignes: Ligne[];
+    retours: Retour[];
+    actions: {
+        modifier: boolean;
+        valider: boolean;
+        motif_non_validable: string | null;
+        remettre: boolean;
+        annuler: boolean;
+        retour: boolean;
+    };
+}
+
+const props = defineProps<{ sortie: Sortie }>();
+
+useFlashToast();
+const toast = useToast();
+
+const breadcrumbs: BreadcrumbItem[] = [
+    { title: 'Sorties de stock', href: '/backoffice/stock/sorties' },
+    { title: props.sortie.numero, href: '#' },
+];
+
+const estRemise = computed(() => props.sortie.statut === 'remise');
+const url = computed(() => `/backoffice/stock/sorties/${props.sortie.id}`);
+
+function aujourdhui(): string {
+    const d = new Date();
+    const mois = String(d.getMonth() + 1).padStart(2, '0');
+    const jour = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mois}-${jour}`;
+}
+
+function refus(errors: Record<string, string>) {
+    toast.add({
+        severity: 'error',
+        summary: 'Action refusée',
+        detail: Object.values(errors)[0],
+        group: 'top',
+        life: 7000,
+    });
+}
+
+// ── Valider ─────────────────────────────────────────────────────────────────
+const validerOuvert = ref(false);
+const validationEnCours = ref(false);
+function valider() {
+    validationEnCours.value = true;
+    router.patch(
+        `${url.value}/valider`,
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => (validerOuvert.value = false),
+            onError: (errors) => {
+                validerOuvert.value = false;
+                refus(errors);
+            },
+            onFinish: () => (validationEnCours.value = false),
+        },
+    );
+}
+
+// ── Remettre ────────────────────────────────────────────────────────────────
+const remettreOuvert = ref(false);
+const remettreForm = useForm({ date_remise: aujourdhui() });
+function remettre() {
+    remettreForm.patch(`${url.value}/remettre`, {
+        preserveScroll: true,
+        onSuccess: () => (remettreOuvert.value = false),
+        onError: (errors) => {
+            if (!errors.date_remise) {
+                remettreOuvert.value = false;
+                refus(errors);
+            }
+        },
+    });
+}
+
+// ── Annuler ─────────────────────────────────────────────────────────────────
+const annulerOuvert = ref(false);
+const annulerForm = useForm({ motif: '' });
+function annuler() {
+    annulerForm.patch(`${url.value}/annuler`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            annulerOuvert.value = false;
+            annulerForm.reset();
+        },
+        onError: (errors) => {
+            if (!errors.motif) {
+                annulerOuvert.value = false;
+                refus(errors);
+            }
+        },
+    });
+}
+
+// ── Retour ──────────────────────────────────────────────────────────────────
+const lignesRetournables = computed(() =>
+    props.sortie.lignes
+        .filter((l) => l.retournable > 0)
+        .map((l) => ({
+            value: l.id,
+            label: `${l.libelle} (${l.retournable} retournable${l.retournable > 1 ? 's' : ''})`,
+        })),
+);
+const retourOuvert = ref(false);
+const retourForm = useForm({
+    ligne_id: null as string | null,
+    quantite: 1,
+    date: aujourdhui(),
+    motif: '',
+});
+function ouvrirRetour() {
+    retourForm.reset();
+    retourForm.clearErrors();
+    if (lignesRetournables.value.length === 1) {
+        retourForm.ligne_id = lignesRetournables.value[0].value;
+    }
+    retourOuvert.value = true;
+}
+function enregistrerRetour() {
+    retourForm.post(`${url.value}/retours`, {
+        preserveScroll: true,
+        onSuccess: () => (retourOuvert.value = false),
+        onError: (errors) => {
+            const champs = ['ligne_id', 'quantite', 'date', 'motif'];
+            if (!Object.keys(errors).some((cle) => champs.includes(cle))) {
+                retourOuvert.value = false;
+                refus(errors);
+            }
+        },
+    });
+}
+
+function montant(valeur: number | null): string {
+    return valeur === null ? '—' : formatGNF(valeur);
+}
+</script>
+
+<template>
+    <Head :title="`Sortie ${sortie.numero}`" />
+
+    <AppLayout :breadcrumbs="breadcrumbs" :hide-mobile-header="true">
+        <div class="mx-auto flex max-w-6xl flex-col gap-6 p-4 sm:p-6">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <Link
+                        href="/backoffice/stock/sorties"
+                        class="mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                        aria-label="Retour à la liste"
+                    >
+                        <ArrowLeft class="h-4 w-4" />
+                    </Link>
+                    <div>
+                        <h1
+                            class="flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight"
+                        >
+                            {{ sortie.numero }}
+                            <StatusDot
+                                :status="sortie.statut"
+                                :label="sortie.statut_label"
+                            />
+                        </h1>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                            {{ sortie.destination_label }} ·
+                            {{ sortie.beneficiaire }} · intervention du
+                            {{ sortie.date_intervention }}
+                        </p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <a
+                        :href="`${url}/pdf?preview=1`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        <Button variant="outline"
+                            ><FileText class="mr-2 h-4 w-4" />Bon PDF</Button
+                        >
+                    </a>
+                    <Link v-if="sortie.actions.modifier" :href="`${url}/edit`">
+                        <Button variant="outline"
+                            ><Pencil class="mr-2 h-4 w-4" />Modifier</Button
+                        >
+                    </Link>
+                    <Button
+                        v-if="sortie.actions.annuler"
+                        variant="outline"
+                        class="text-destructive hover:text-destructive"
+                        data-testid="action-annuler"
+                        @click="annulerOuvert = true"
+                        ><Ban class="mr-2 h-4 w-4" />Annuler</Button
+                    >
+                    <Button
+                        v-if="sortie.actions.retour"
+                        variant="outline"
+                        data-testid="action-retour"
+                        @click="ouvrirRetour"
+                        ><Undo2 class="mr-2 h-4 w-4" />Enregistrer un
+                        retour</Button
+                    >
+                    <Button
+                        v-if="sortie.actions.valider"
+                        data-testid="action-valider"
+                        @click="validerOuvert = true"
+                        ><CheckCircle2 class="mr-2 h-4 w-4" />Valider</Button
+                    >
+                    <Button
+                        v-if="sortie.actions.remettre"
+                        data-testid="action-remettre"
+                        @click="remettreOuvert = true"
+                        ><PackageCheck class="mr-2 h-4 w-4" />Remettre</Button
+                    >
+                </div>
+            </div>
+
+            <p
+                v-if="
+                    sortie.statut === 'demandee' &&
+                    sortie.actions.motif_non_validable
+                "
+                class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                data-testid="motif-non-validable"
+            >
+                {{ sortie.actions.motif_non_validable }}
+            </p>
+
+            <div class="rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+                <dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-3">
+                    <div>
+                        <dt class="text-muted-foreground">Site de sortie</dt>
+                        <dd class="font-medium">{{ sortie.site_nom }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-muted-foreground">Bénéficiaire</dt>
+                        <dd class="font-medium">{{ sortie.beneficiaire }}</dd>
+                        <dd
+                            v-if="sortie.proprietaire_nom"
+                            class="text-muted-foreground"
+                        >
+                            Propriétaire : {{ sortie.proprietaire_nom }}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-muted-foreground">Motif</dt>
+                        <dd class="font-medium">{{ sortie.motif_label }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-muted-foreground">
+                            {{ estRemise ? 'Valeur' : 'Valeur estimée' }}
+                        </dt>
+                        <dd class="font-medium tabular-nums">
+                            <template v-if="estRemise">{{
+                                montant(sortie.montant)
+                            }}</template>
+                            <template v-else
+                                >{{ montant(sortie.montant_estime) }}
+                                <span
+                                    v-if="sortie.montant_estime_partiel"
+                                    class="text-xs font-normal text-muted-foreground"
+                                    >(partielle : produit sans valeur
+                                    connue)</span
+                                ></template
+                            >
+                        </dd>
+                    </div>
+                    <div v-if="sortie.imputation_label">
+                        <dt class="text-muted-foreground">Imputation</dt>
+                        <dd class="font-medium">
+                            {{ sortie.imputation_label }}
+                        </dd>
+                    </div>
+                    <div v-if="sortie.date_remise">
+                        <dt class="text-muted-foreground">Date de remise</dt>
+                        <dd class="font-medium">{{ sortie.date_remise }}</dd>
+                    </div>
+                    <div v-if="sortie.observations" class="sm:col-span-3">
+                        <dt class="text-muted-foreground">Observations</dt>
+                        <dd>{{ sortie.observations }}</dd>
+                    </div>
+                </dl>
+                <ul
+                    class="mt-5 flex flex-wrap gap-x-6 gap-y-1 border-t pt-4 text-xs text-muted-foreground"
+                    data-testid="journal-sortie"
+                >
+                    <li v-for="etape in sortie.journal" :key="etape.etape">
+                        <span class="font-medium text-foreground">{{
+                            etape.etape
+                        }}</span>
+                        le {{ etape.le }}
+                        <template v-if="etape.par"
+                            >par {{ etape.par }}</template
+                        >
+                        <template v-if="etape.motif">
+                            — {{ etape.motif }}</template
+                        >
+                        <template
+                            v-if="
+                                etape.etape === 'Validée' &&
+                                sortie.regle_validation
+                            "
+                        >
+                            ({{ sortie.regle_validation.role_label }},
+                            {{
+                                sortie.regle_validation.plafond_illimite
+                                    ? 'sans limite'
+                                    : `plafond ${formatGNF(sortie.regle_validation.plafond ?? 0)}`
+                            }})</template
+                        >
+                    </li>
+                </ul>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border bg-card shadow-sm">
+                <table class="w-full min-w-[720px] text-sm">
+                    <thead
+                        class="border-b bg-muted/40 text-left text-xs text-muted-foreground"
+                    >
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Pièce</th>
+                            <th class="px-4 py-2 text-right font-medium">
+                                Quantité
+                            </th>
+                            <th
+                                v-if="!estRemise && sortie.statut !== 'annulee'"
+                                class="px-4 py-2 text-right font-medium"
+                            >
+                                Disponible au site
+                            </th>
+                            <th
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right font-medium"
+                            >
+                                Retournée
+                            </th>
+                            <th
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right font-medium"
+                            >
+                                Valeur unitaire
+                            </th>
+                            <th
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right font-medium"
+                            >
+                                Montant
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr v-for="ligne in sortie.lignes" :key="ligne.id">
+                            <td class="px-4 py-2">
+                                <div class="font-medium">
+                                    {{ ligne.libelle }}
+                                </div>
+                                <div class="text-xs text-muted-foreground">
+                                    <template v-if="ligne.reference"
+                                        >Réf. {{ ligne.reference }}</template
+                                    >
+                                    <template v-if="ligne.numero_serie">
+                                        · N° de série
+                                        {{ ligne.numero_serie }}</template
+                                    >
+                                    <template v-if="ligne.repere">
+                                        · Repère {{ ligne.repere }}</template
+                                    >
+                                    <template v-if="ligne.categorie_nom">
+                                        · {{ ligne.categorie_nom }}</template
+                                    >
+                                </div>
+                            </td>
+                            <td class="px-4 py-2 text-right tabular-nums">
+                                {{ ligne.quantite }}
+                            </td>
+                            <td
+                                v-if="!estRemise && sortie.statut !== 'annulee'"
+                                class="px-4 py-2 text-right tabular-nums"
+                                :class="{
+                                    'text-amber-600 dark:text-amber-400':
+                                        sortie.statut === 'demandee' &&
+                                        (ligne.disponible ?? 0) <
+                                            ligne.quantite,
+                                }"
+                            >
+                                {{ ligne.disponible }}
+                            </td>
+                            <td
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right tabular-nums"
+                            >
+                                {{ ligne.qte_retournee }}
+                            </td>
+                            <td
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right tabular-nums"
+                            >
+                                {{ montant(ligne.valeur_unitaire) }}
+                            </td>
+                            <td
+                                v-if="estRemise"
+                                class="px-4 py-2 text-right tabular-nums"
+                            >
+                                {{ montant(ligne.montant) }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div
+                v-if="sortie.retours.length > 0"
+                class="overflow-x-auto rounded-xl border bg-card shadow-sm"
+            >
+                <h2 class="border-b px-4 py-3 text-sm font-semibold">
+                    Retours
+                </h2>
+                <table class="w-full min-w-[640px] text-sm">
+                    <tbody class="divide-y">
+                        <tr v-for="retour in sortie.retours" :key="retour.id">
+                            <td class="px-4 py-2">{{ retour.date }}</td>
+                            <td class="px-4 py-2">{{ retour.libelle }}</td>
+                            <td class="px-4 py-2 text-right tabular-nums">
+                                {{ retour.quantite }}
+                            </td>
+                            <td class="px-4 py-2 text-muted-foreground">
+                                {{ retour.motif }}
+                            </td>
+                            <td class="px-4 py-2 text-right tabular-nums">
+                                {{ montant(retour.montant) }}
+                            </td>
+                            <td class="px-4 py-2 text-xs text-muted-foreground">
+                                {{ retour.par }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <Dialog
+            v-model:visible="validerOuvert"
+            modal
+            header="Valider la sortie"
+            :closable="!validationEnCours"
+            :style="{ width: '460px', maxWidth: '95vw' }"
+        >
+            <p class="text-sm text-muted-foreground">
+                Les quantités seront réservées au site
+                {{ sortie.site_nom }} jusqu’à la remise ou l’annulation.
+            </p>
+            <template #footer>
+                <Button
+                    variant="outline"
+                    :disabled="validationEnCours"
+                    @click="validerOuvert = false"
+                    >Fermer</Button
+                >
+                <Button :disabled="validationEnCours" @click="valider">
+                    <span
+                        v-if="validationEnCours"
+                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    Valider
+                </Button>
+            </template>
+        </Dialog>
+
+        <Dialog
+            v-model:visible="remettreOuvert"
+            modal
+            header="Remettre les pièces"
+            :closable="!remettreForm.processing"
+            :style="{ width: '460px', maxWidth: '95vw' }"
+        >
+            <p class="mb-4 text-sm text-muted-foreground">
+                Le stock du site sera diminué des quantités de la sortie, au
+                coût moyen du moment.
+            </p>
+            <Label for="date-remise" class="mb-1.5 block text-sm"
+                >Date de remise</Label
+            >
+            <input
+                id="date-remise"
+                v-model="remettreForm.date_remise"
+                type="date"
+                :max="aujourdhui()"
+                class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            />
+            <p
+                v-if="remettreForm.errors.date_remise"
+                class="mt-1 text-xs text-destructive"
+            >
+                {{ remettreForm.errors.date_remise }}
+            </p>
+            <template #footer>
+                <Button
+                    variant="outline"
+                    :disabled="remettreForm.processing"
+                    @click="remettreOuvert = false"
+                    >Fermer</Button
+                >
+                <Button :disabled="remettreForm.processing" @click="remettre">
+                    <span
+                        v-if="remettreForm.processing"
+                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    Remettre
+                </Button>
+            </template>
+        </Dialog>
+
+        <Dialog
+            v-model:visible="annulerOuvert"
+            modal
+            header="Annuler la sortie"
+            :closable="!annulerForm.processing"
+            :style="{ width: '480px', maxWidth: '95vw' }"
+        >
+            <Label for="motif-annulation" class="mb-1.5 block text-sm"
+                >Motif d’annulation</Label
+            >
+            <Textarea
+                id="motif-annulation"
+                v-model="annulerForm.motif"
+                rows="3"
+                class="w-full"
+                :invalid="!!annulerForm.errors.motif"
+            />
+            <p
+                v-if="annulerForm.errors.motif"
+                class="mt-1 text-xs text-destructive"
+            >
+                {{ annulerForm.errors.motif }}
+            </p>
+            <template #footer>
+                <Button
+                    variant="outline"
+                    :disabled="annulerForm.processing"
+                    @click="annulerOuvert = false"
+                    >Fermer</Button
+                >
+                <Button
+                    variant="destructive"
+                    :disabled="annulerForm.processing"
+                    @click="annuler"
+                >
+                    <span
+                        v-if="annulerForm.processing"
+                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    Annuler la sortie
+                </Button>
+            </template>
+        </Dialog>
+
+        <Dialog
+            v-model:visible="retourOuvert"
+            modal
+            header="Enregistrer un retour"
+            :closable="!retourForm.processing"
+            :style="{ width: '520px', maxWidth: '95vw' }"
+        >
+            <p class="mb-4 text-sm text-muted-foreground">
+                La pièce revient dans le stock du site à la valeur de sa sortie.
+            </p>
+            <div class="space-y-4">
+                <div>
+                    <Label for="retour-ligne" class="mb-1.5 block text-sm"
+                        >Pièce</Label
+                    >
+                    <Select
+                        v-model="retourForm.ligne_id"
+                        input-id="retour-ligne"
+                        :options="lignesRetournables"
+                        option-label="label"
+                        option-value="value"
+                        placeholder="Choisir la pièce"
+                        class="w-full"
+                        :invalid="!!retourForm.errors.ligne_id"
+                    />
+                    <p
+                        v-if="retourForm.errors.ligne_id"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ retourForm.errors.ligne_id }}
+                    </p>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <Label
+                            for="retour-quantite"
+                            class="mb-1.5 block text-sm"
+                            >Quantité</Label
+                        >
+                        <input
+                            id="retour-quantite"
+                            v-model.number="retourForm.quantite"
+                            type="number"
+                            min="1"
+                            step="1"
+                            class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        />
+                        <p
+                            v-if="retourForm.errors.quantite"
+                            class="mt-1 text-xs text-destructive"
+                        >
+                            {{ retourForm.errors.quantite }}
+                        </p>
+                    </div>
+                    <div>
+                        <Label for="retour-date" class="mb-1.5 block text-sm"
+                            >Date</Label
+                        >
+                        <input
+                            id="retour-date"
+                            v-model="retourForm.date"
+                            type="date"
+                            :max="aujourdhui()"
+                            class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        />
+                        <p
+                            v-if="retourForm.errors.date"
+                            class="mt-1 text-xs text-destructive"
+                        >
+                            {{ retourForm.errors.date }}
+                        </p>
+                    </div>
+                </div>
+                <div>
+                    <Label for="retour-motif" class="mb-1.5 block text-sm"
+                        >Motif</Label
+                    >
+                    <Textarea
+                        id="retour-motif"
+                        v-model="retourForm.motif"
+                        rows="2"
+                        class="w-full"
+                        :invalid="!!retourForm.errors.motif"
+                    />
+                    <p
+                        v-if="retourForm.errors.motif"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ retourForm.errors.motif }}
+                    </p>
+                </div>
+            </div>
+            <template #footer>
+                <Button
+                    variant="outline"
+                    :disabled="retourForm.processing"
+                    @click="retourOuvert = false"
+                    >Fermer</Button
+                >
+                <Button
+                    :disabled="retourForm.processing"
+                    @click="enregistrerRetour"
+                >
+                    <span
+                        v-if="retourForm.processing"
+                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    Enregistrer le retour
+                </Button>
+            </template>
+        </Dialog>
+    </AppLayout>
+</template>

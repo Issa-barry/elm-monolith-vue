@@ -92,6 +92,8 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     preparee: 'bg-teal-500',
     // Précommande remise au client par retrait (CommandeVente::statutAffichage(), affichage seul).
     retiree: 'bg-emerald-500',
+    // Bon de sortie de stock remis : pièces sorties du stock (StatutSortieStock::REMISE, ADR 0079).
+    remise: 'bg-emerald-500',
     // MessageLog.status (App\Enums\MessageLogStatus) — "sent" = Nimba a accepté
     // l'envoi, jamais une confirmation de livraison (pas de statut "delivered"
     // en P1, cf. docblock de l'enum) : même couleur "en cours" que "envoye".
@@ -174,6 +176,8 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     partiellement_paye: 'bg-orange-500',
     partiellement_verse: 'bg-orange-500',
     en_attente: 'bg-orange-500',
+    // Bon de sortie de stock en attente de validation (StatutSortieStock::DEMANDEE, ADR 0079).
+    demandee: 'bg-orange-500',
     // Contrôle des encaissements : anomalie détectée, pas encore prise en charge.
     nouvelle: 'bg-amber-500',
     // Précommande en cours de préparation (StatutCommandeVente::A_PREPARER).

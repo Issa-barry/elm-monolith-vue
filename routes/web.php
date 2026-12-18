@@ -332,6 +332,18 @@ use App\Http\Controllers\Sites\Onboarding\StoreOnboardingSiteController;
 use App\Http\Controllers\Sites\ShowSiteController;
 use App\Http\Controllers\Sites\StoreSiteController;
 use App\Http\Controllers\Sites\UpdateSiteController;
+use App\Http\Controllers\Stock\Sorties\ActiverSortiesStockController;
+use App\Http\Controllers\Stock\Sorties\AnnulerSortieStockController;
+use App\Http\Controllers\Stock\Sorties\CreateSortieStockController;
+use App\Http\Controllers\Stock\Sorties\EditSortieStockController;
+use App\Http\Controllers\Stock\Sorties\IndexSortieStockController;
+use App\Http\Controllers\Stock\Sorties\PdfSortieStockController;
+use App\Http\Controllers\Stock\Sorties\RemettreSortieStockController;
+use App\Http\Controllers\Stock\Sorties\ShowSortieStockController;
+use App\Http\Controllers\Stock\Sorties\StoreRetourSortieStockController;
+use App\Http\Controllers\Stock\Sorties\StoreSortieStockController;
+use App\Http\Controllers\Stock\Sorties\UpdateSortieStockController;
+use App\Http\Controllers\Stock\Sorties\ValiderSortieStockController;
 use App\Http\Controllers\Testing\CommissionE2eDiagnosticController;
 use App\Http\Controllers\Testing\CommissionE2eFixturesController;
 use App\Http\Controllers\TransfertLogistiqueController;
@@ -955,6 +967,20 @@ Route::prefix('backoffice')->group(function () {
                 ->name('produits.variantes.index');
             Route::put('produits/{produit}/variantes', BulkUpdateProduitVarianteController::class)
                 ->name('produits.variantes.bulk-update');
+
+            // Bons de sortie de stock vers un véhicule ou un usage interne (ADR 0079, lot 3).
+            Route::get('stock/sorties', IndexSortieStockController::class)->name('stock.sorties.index');
+            Route::post('stock/sorties/activer', ActiverSortiesStockController::class)->name('stock.sorties.activer');
+            Route::get('stock/sorties/create', CreateSortieStockController::class)->name('stock.sorties.create');
+            Route::post('stock/sorties', StoreSortieStockController::class)->name('stock.sorties.store');
+            Route::get('stock/sorties/{sortie}', ShowSortieStockController::class)->name('stock.sorties.show');
+            Route::get('stock/sorties/{sortie}/edit', EditSortieStockController::class)->name('stock.sorties.edit');
+            Route::put('stock/sorties/{sortie}', UpdateSortieStockController::class)->name('stock.sorties.update');
+            Route::patch('stock/sorties/{sortie}/valider', ValiderSortieStockController::class)->name('stock.sorties.valider');
+            Route::patch('stock/sorties/{sortie}/remettre', RemettreSortieStockController::class)->name('stock.sorties.remettre');
+            Route::patch('stock/sorties/{sortie}/annuler', AnnulerSortieStockController::class)->name('stock.sorties.annuler');
+            Route::post('stock/sorties/{sortie}/retours', StoreRetourSortieStockController::class)->name('stock.sorties.retours.store');
+            Route::get('stock/sorties/{sortie}/pdf', PdfSortieStockController::class)->name('stock.sorties.pdf');
 
             // Galerie photo produit — indépendante du formulaire principal, cf.
             // Produits\Medias\*.

@@ -84,6 +84,7 @@ Chaque document technique indique en tête son **statut** :
 - [Date métier des mouvements de stock](stock-mouvements-date.md)
 - [Valorisation du stock au coût moyen (CUMP)](stock-valorisation.md)
 - [Destinations de sortie du catalogue (codé, non déployé)](stock-destinations-sortie.md)
+- [Sorties de stock : bons de sortie vers un véhicule ou un usage interne (codé, non déployé)](stock-sorties.md)
 - [Tableau de bord du stock](tableau-de-bord-stock.md)
 - [Tableau de bord des écarts de stock](tableau-de-bord-ecarts.md)
 - [Capacités de chargement des véhicules](capacites-vehicule.md)
