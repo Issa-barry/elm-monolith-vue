@@ -3,13 +3,19 @@
 namespace Tests\Feature\Stock;
 
 use App\Enums\MotifRetourTransfert;
+use App\Enums\NatureValorisation;
+use App\Enums\StatutCommandeAchat;
 use App\Enums\StatutTransfert;
 use App\Features\ModuleFeature;
+use App\Models\CommandeAchat;
 use App\Models\EcartRegularisation;
 use App\Models\EcartRepartition;
 use App\Models\EcartSaisie;
+use App\Models\EntrepriseTierce;
+use App\Models\Fournisseur;
 use App\Models\MouvementStock;
 use App\Models\Organization;
+use App\Models\ProduitVariante;
 use App\Models\Site;
 use App\Models\TransfertActivite;
 use App\Models\TransfertLigne;
@@ -17,9 +23,13 @@ use App\Models\TransfertLogistique;
 use App\Models\TransfertRetourLigne;
 use App\Models\User;
 use App\Models\VarianteStock;
+use App\Models\VarianteValorisation;
 use App\Models\Vehicule;
+use App\Services\Achats\ReceptionAchatService;
 use App\Services\MouvementStockMotifService;
+use App\Services\Stock\RapprochementValorisationService;
 use App\Services\Stock\RegularisationEcartsService;
+use App\Services\Stock\ValorisationStockService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\TransfertRetourService;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
@@ -28,6 +38,7 @@ use App\Support\Stock\Ecarts\MotifEcart;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -59,6 +70,9 @@ class RegularisationEcartsTransfertTest extends TestCase
     private User $admin;
 
     private string $varianteId;
+
+    /** CUMP d'ouverture de la valorisation, avant le départ du transfert ; null : variante non valorisée. */
+    private ?float $cumpOuverture = null;
 
     protected function setUp(): void
     {
@@ -426,6 +440,71 @@ class RegularisationEcartsTransfertTest extends TestCase
         $this->assertSame(EcartSaisie::STATUT_REMPLACE, EcartSaisie::where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->sole()->statut);
     }
 
+    // ── Valorisation au CUMP (ADR 0079) ───────────────────────────────────────
+
+    public function test_la_provenance_confirmee_ne_change_pas_la_valeur_et_la_provenance_inconnue_entre_au_cump(): void
+    {
+        $this->cumpOuverture = 1_000;
+        $transfert = $this->recuAvecExcedent(2);
+        $this->assertValorisation(100, 100_000, 1_000);
+        // Un achat change le CUMP entre le départ et la décision.
+        $this->acheter(10, 2_000);
+        $this->assertValorisation(110, 120_000, 1_090.9091);
+        $part = $this->part(MotifEcart::EXCEDENT_CONSTATE);
+
+        // Transfert non enregistré du site source vers la destination : la valeur ne bouge pas.
+        $this->decider($transfert, $part, DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE, 2)->assertSessionHasNoErrors();
+        $this->assertValorisation(110, 120_000, 1_090.9091);
+        $mouvements = MouvementStock::where('source_type', EcartRegularisation::class)->get();
+        $this->assertTrue($mouvements->every(fn ($m) => $m->nature_valorisation === NatureValorisation::TRANSFERT && $m->valorisation_quantite === 0 && (float) $m->valorisation_valeur === 0.0));
+
+        // La compensation annule exactement : aucun effet non plus.
+        $this->compenser($transfert, EcartRegularisation::sole(), 'Erreur de décision')->assertSessionHasNoErrors();
+        $this->assertValorisation(110, 120_000, 1_090.9091);
+
+        // Provenance inconnue : une entrée au CUMP du moment, comme un ajustement d'inventaire.
+        $this->decider($transfert, $part->fresh(), DecisionRegularisation::PROVENANCE_INCONNUE, 2, 'Origine non retrouvée')->assertSessionHasNoErrors();
+        $this->assertValorisation(112, 122_181.82, 1_090.9091);
+
+        $this->assertRapprochementSansEcart();
+    }
+
+    public function test_retrouve_au_site_source_et_retour_reviennent_a_la_valeur_de_la_sortie_et_se_compensent_exactement(): void
+    {
+        $this->cumpOuverture = 1_000;
+        $transfert = $this->recu(25, [['motif' => 'erreur_chargement', 'quantite' => 5]]);
+        // Les 5 non reçus ont quitté la valeur à la réception, comme une perte.
+        $this->assertValorisation(95, 95_000, 1_000);
+        $this->acheter(10, 2_000);
+        $this->assertValorisation(105, 115_000, 1_095.2381);
+        $part = $this->part(MotifEcart::ERREUR_CHARGEMENT);
+
+        // Retrouvé au site source : à la valeur unitaire de la sortie au départ (1 000), pas au CUMP
+        // du moment (1 095,24), comme un retour au site source (STK-022 b).
+        $this->decider($transfert, $part, DecisionRegularisation::RETROUVE_SITE_SOURCE, 3)->assertSessionHasNoErrors();
+        $this->assertValorisation(108, 118_000, 1_092.5926);
+        $entree = MouvementStock::where('source_type', EcartRegularisation::class)->sole();
+        $this->assertSame(NatureValorisation::RETOUR, $entree->nature_valorisation);
+        $this->assertEqualsWithDelta(1_000, (float) $entree->valeur_unitaire, 0.0001);
+
+        $this->retourner($transfert, 2);
+        $this->assertValorisation(110, 120_000, 1_090.9091);
+
+        // La compensation du retour retire la valeur que le retour a ajoutée, pas le CUMP du moment.
+        $retour = EcartRegularisation::where('decision', DecisionRegularisation::RETOUR_SITE_SOURCE->value)->sole();
+        $this->compenser($transfert, $retour, 'Retour saisi par erreur')->assertSessionHasNoErrors();
+        $this->assertValorisation(108, 118_000, 1_092.5926);
+        $sortie = MouvementStock::where('source_type', EcartRegularisation::class)->where('source_id', $retour->fresh()->compensee_par_id)->sole();
+        $this->assertSame(NatureValorisation::ANNULATION, $sortie->nature_valorisation);
+        $this->assertEqualsWithDelta(1_000, (float) $sortie->valeur_unitaire, 0.0001);
+
+        $retrouve = EcartRegularisation::where('decision', DecisionRegularisation::RETROUVE_SITE_SOURCE->value)->sole();
+        $this->compenser($transfert, $retrouve, 'Décision prise par erreur')->assertSessionHasNoErrors();
+        $this->assertValorisation(105, 115_000, 1_095.2381);
+
+        $this->assertRapprochementSansEcart();
+    }
+
     // ── Permissions et sites (ADR 0081, section 9 ; REGUL-008) ────────────────
 
     public function test_chaque_decision_exige_sa_permission_sans_dispense_de_role(): void
@@ -647,6 +726,9 @@ class RegularisationEcartsTransfertTest extends TestCase
             'site_id' => $this->source->id,
             'qte_stock' => 100,
         ]);
+        if ($this->cumpOuverture !== null) {
+            ValorisationStockService::ouvrir(ProduitVariante::findOrFail($this->varianteId), (string) $this->cumpOuverture, 'Inventaire initial', 'Inventaire du 18/12/2026', 100, $this->admin);
+        }
 
         $transfert = TransfertLogistique::create([
             'organization_id' => $this->org->id,
@@ -694,6 +776,48 @@ class RegularisationEcartsTransfertTest extends TestCase
     private function recuAvecExcedent(int $excedent, bool $approuver = true): TransfertLogistique
     {
         return $this->recu(30, [], $excedent, $approuver);
+    }
+
+    /** Réception d'un achat au site source, au coût donné : change le CUMP (STK-021). */
+    private function acheter(int $qte, float $prix): void
+    {
+        $entreprise = EntrepriseTierce::create(['organization_id' => $this->org->id, 'raison_sociale' => 'FOURNISSEUR '.Str::random(4)]);
+        $fournisseur = Fournisseur::create(['organization_id' => $this->org->id, 'entreprise_tierce_id' => $entreprise->id, 'is_active' => true]);
+        $commande = CommandeAchat::create([
+            'organization_id' => $this->org->id,
+            'site_id' => $this->source->id,
+            'fournisseur_id' => $fournisseur->id,
+            'total_commande' => $qte * $prix,
+            'statut' => StatutCommandeAchat::VALIDEE,
+            'validee_at' => now(),
+        ]);
+        $ligne = $commande->lignes()->create([
+            'variante_id' => $this->varianteId,
+            'qte' => $qte,
+            'prix_achat_snapshot' => $prix,
+            'total_ligne' => $qte * $prix,
+            'libelle_snapshot' => 'Bidon',
+        ]);
+
+        app(ReceptionAchatService::class)->receptionner($commande->fresh(), $this->admin, [
+            'date_reception' => now()->toDateString(),
+            'lignes' => [['id' => $ligne->id, 'qte_recue' => $qte]],
+        ]);
+    }
+
+    private function assertValorisation(int $quantite, float $valeur, float $cump): void
+    {
+        $v = VarianteValorisation::where('produit_variante_id', $this->varianteId)->sole();
+        $this->assertSame($quantite, $v->quantite, 'quantité valorisée');
+        $this->assertEqualsWithDelta($valeur, (float) $v->valeur, 0.001, 'valeur valorisée');
+        $this->assertEqualsWithDelta($cump, (float) $v->cump, 0.0001, 'CUMP');
+    }
+
+    private function assertRapprochementSansEcart(): void
+    {
+        foreach (app(RapprochementValorisationService::class)->rapprocher($this->org->id) as $ligne) {
+            $this->assertSame([], $ligne['ecarts'], implode(' ; ', $ligne['ecarts']));
+        }
     }
 
     private function retourner(TransfertLogistique $transfert, int $quantite): void

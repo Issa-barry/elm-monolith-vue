@@ -6,6 +6,7 @@ use App\Enums\StatutTransfert;
 use App\Models\EcartRegularisation;
 use App\Models\EcartRepartition;
 use App\Models\EcartSaisie;
+use App\Models\MouvementStock;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetourLigne;
@@ -15,6 +16,7 @@ use App\Services\TransfertActiviteService;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\TraitementEcart;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,9 @@ use LogicException;
  * sous ces verrous, deux décisions simultanées ne peuvent pas toutes deux aboutir et une même
  * quantité n'est jamais régularisée deux fois (REGUL-010). Chaque mouvement a pour origine sa
  * décision (index unique des mouvements) : aucune double entrée ni sortie.
+ *
+ * Valorisation (ADR 0079) : voir valorisation() pour les décisions, compenserRetour() pour la
+ * compensation d'un retour ; une décision compensée est annulée à la valeur exacte de ses mouvements.
  */
 final class RegularisationEcartsService
 {
@@ -171,6 +176,7 @@ final class RegularisationEcartsService
                     sourceType: EcartRegularisation::class,
                     sourceId: $id,
                     userId: $auteurId,
+                    valorisation: self::valorisation($decision, $sens, $quantite, $transfert, $part),
                 );
             }
 
@@ -369,6 +375,15 @@ final class RegularisationEcartsService
 
         self::exigerDisponible($variante, $transfert->site_source_id, $transfert->organization_id, $decision->quantite, 'La marchandise retournée n\'est plus disponible au site source', 'corrigez d\'abord le stock du site par un ajustement d\'inventaire.');
 
+        // Valorisation (ADR 0079) : à la valeur unitaire de l'entrée du retour, pas au CUMP du moment,
+        // pour retirer exactement la valeur que le retour a ajoutée.
+        $entreeRetour = MouvementStock::where('source_type', TransfertRetourLigne::class)
+            ->where('source_id', $decision->source_id)
+            ->where('site_id', $transfert->site_source_id)
+            ->where('type', 'entree')
+            ->whereNull('annule_par_id')
+            ->first();
+
         MouvementStockService::appliquer(
             varianteId: $variante,
             siteId: $transfert->site_source_id,
@@ -378,6 +393,7 @@ final class RegularisationEcartsService
             sourceType: EcartRegularisation::class,
             sourceId: $compensationId,
             userId: $auteurId,
+            valorisation: $entreeRetour ? ContexteValorisation::annulationPartielle($entreeRetour) : null,
         );
 
         $ligne->update(['quantite_retournee' => (int) $ligne->quantite_retournee - $decision->quantite]);
@@ -418,6 +434,24 @@ final class RegularisationEcartsService
                 ->values()
                 ->all(),
         ];
+    }
+
+    /**
+     * Valorisation d'un mouvement de décision (ADR 0079). Le transfert est réceptionné : rien de la
+     * ligne n'est en transit, et le manque de la réception a déjà quitté la valeur comme une perte.
+     *  - Provenance confirmée : transfert non enregistré du site source vers la destination ; les
+     *    deux mouvements passent par le transit dans la même transaction, la valeur ne change pas.
+     *  - Retrouvé au site source : la marchandise revient, à la valeur unitaire de la sortie de la
+     *    ligne au départ, comme un retour au site source (STK-022 b).
+     *  - Provenance inconnue : entrée au CUMP du moment, comme un ajustement d'inventaire.
+     */
+    private static function valorisation(DecisionRegularisation $decision, string $sens, int $quantite, TransfertLogistique $transfert, EcartRepartition $part): ?ContexteValorisation
+    {
+        return match ($decision) {
+            DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE => ContexteValorisation::transfert($sens === 'sortie' ? $quantite : -$quantite),
+            DecisionRegularisation::RETROUVE_SITE_SOURCE => ContexteValorisation::retour(TransfertLigne::class, $part->saisie->ligne_id, $transfert->site_source_id),
+            default => null,
+        };
     }
 
     private static function site(TransfertLogistique $transfert, string $cote): string

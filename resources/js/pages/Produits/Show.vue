@@ -3,10 +3,12 @@ import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatGNF } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link } from '@inertiajs/vue3';
 import {
     ArrowLeft,
+    Calculator,
     History,
     Image,
     Info,
@@ -20,6 +22,9 @@ import { computed, ref } from 'vue';
 import AjusterStockModal from './partials/AjusterStockModal.vue';
 import GalerieMedias from './partials/GalerieMedias.vue';
 import HistoriqueModal from './partials/HistoriqueModal.vue';
+import OuvrirValorisationModal, {
+    type EtatQuantitesVariante,
+} from './partials/OuvrirValorisationModal.vue';
 import VarianteEditModal from './partials/VarianteEditModal.vue';
 import VariantesGroupees from './partials/VariantesGroupees.vue';
 
@@ -123,8 +128,28 @@ interface Produit {
     updated_at: string | null;
     stocks_par_site: SiteStock[];
     variante_stocks_detail: VarianteStockDetail[];
+    /** Somme des valeurs des variantes ouvertes ; null si aucune n'est valorisée (ADR 0079). */
+    valeur_stock: number | null;
+    /** Une partie seulement des variantes est valorisée. */
+    valorisation_partielle: boolean;
     variantes: Variante[];
     medias: Media[];
+}
+
+interface ValorisationVariante {
+    variante_id: string;
+    variante_libelle: string;
+    ouverte: boolean;
+    valorisation: {
+        quantite: number;
+        quantite_transit: number;
+        valeur: number;
+        cump: number;
+        ouverte_le: string | null;
+        origine: string | null;
+        ouverte_par: string | null;
+    } | null;
+    etat: EtatQuantitesVariante | null;
 }
 
 interface StockMouvement {
@@ -143,6 +168,11 @@ interface StockMouvement {
     created_at: string | null;
     createur_nom: string | null;
     is_initial?: boolean;
+    valorisation_nature: string | null;
+    valeur_unitaire: number | null;
+    valeur_totale: number | null;
+    valorisation_quantite: number | null;
+    valorisation_valeur: number | null;
 }
 
 interface MotifOption {
@@ -175,6 +205,7 @@ interface VarianteStockEntry {
 type ProductTab =
     | 'stock-sites'
     | 'stock-variantes'
+    | 'valorisation'
     | 'tarification'
     | 'photos'
     | 'variantes'
@@ -191,6 +222,8 @@ const props = defineProps<{
     sites_autorises: Site[];
     variante_stocks: VarianteStockEntry[];
     limites: { max_photos_produit: number };
+    valorisations: ValorisationVariante[];
+    can_ouvrir_valorisation: boolean;
 }>();
 
 const { can } = usePermissions();
@@ -198,6 +231,13 @@ const { can } = usePermissions();
 const showStockModal = ref(false);
 const showHistoriqueModal = ref(false);
 const showVarianteModal = ref(false);
+const valorisationAOuvrir = ref<ValorisationVariante | null>(null);
+const showValorisationModal = ref(false);
+
+function ouvrirValorisation(v: ValorisationVariante) {
+    valorisationAOuvrir.value = v;
+    showValorisationModal.value = true;
+}
 const varianteEnEdition = ref<Variante | null>(null);
 const activeProductTab = ref<ProductTab>(
     props.produit.has_stock && props.produit.stocks_par_site.length > 0
@@ -228,6 +268,14 @@ const productTabs = computed(() => {
             key: 'stock-variantes' as const,
             label: 'Stock variantes',
             icon: Layers,
+        });
+    }
+
+    if (props.produit.has_stock && props.valorisations.length > 0) {
+        tabs.push({
+            key: 'valorisation' as const,
+            label: 'Valorisation',
+            icon: Calculator,
         });
     }
 
@@ -540,6 +588,30 @@ const ajustements = props.mouvements.map((m) => ({
                                     </small>
                                 </span>
                             </div>
+                            <div
+                                v-if="produit.has_stock"
+                                class="flex items-start justify-between gap-4 py-3"
+                                data-testid="valeur-stock"
+                            >
+                                <span class="text-sm text-muted-foreground"
+                                    >Valeur du stock (coût moyen)</span
+                                >
+                                <span
+                                    class="text-right text-sm font-medium tabular-nums"
+                                >
+                                    {{
+                                        produit.valeur_stock !== null
+                                            ? formatGNF(produit.valeur_stock)
+                                            : 'Non valorisé'
+                                    }}
+                                    <small
+                                        v-if="produit.valorisation_partielle"
+                                        class="mt-0.5 block font-normal text-muted-foreground"
+                                    >
+                                        Variantes valorisées seulement
+                                    </small>
+                                </span>
+                            </div>
                         </div>
 
                         <div
@@ -831,6 +903,196 @@ const ajustements = props.mouvements.map((m) => ({
                         </div>
                     </div>
 
+                    <!-- ─── Valorisation au coût moyen (ADR 0079) ─── -->
+                    <div
+                        v-if="
+                            activeProductTab === 'valorisation' &&
+                            produit.has_stock
+                        "
+                        id="product-panel-valorisation"
+                        role="tabpanel"
+                        aria-labelledby="product-tab-valorisation"
+                        class="overflow-hidden rounded-xl border border-border/70 bg-card p-4 shadow-none sm:rounded-2xl sm:p-6 sm:shadow-sm"
+                    >
+                        <div class="mb-5">
+                            <h2 class="text-sm font-semibold">
+                                Valorisation au coût moyen
+                            </h2>
+                            <p class="mt-1 text-xs text-muted-foreground">
+                                Coût unitaire moyen pondéré, commun à toutes les
+                                agences. La quantité valorisée comprend le stock
+                                en transit.
+                            </p>
+                        </div>
+                        <div
+                            class="overflow-x-auto rounded-xl border border-border/60"
+                        >
+                            <table class="w-full text-sm">
+                                <thead class="bg-muted/30">
+                                    <tr
+                                        class="border-b text-xs text-muted-foreground"
+                                    >
+                                        <th
+                                            class="px-4 py-3 text-left font-medium"
+                                        >
+                                            Variante
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-right font-medium"
+                                        >
+                                            Quantité valorisée
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-right font-medium"
+                                        >
+                                            Coût moyen
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-right font-medium"
+                                        >
+                                            Valeur
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-left font-medium"
+                                        >
+                                            Ouverture
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border/50">
+                                    <tr
+                                        v-for="v in valorisations"
+                                        :key="v.variante_id"
+                                        :data-testid="`valorisation-${v.variante_id}`"
+                                    >
+                                        <td class="px-4 py-3 font-medium">
+                                            {{
+                                                v.variante_libelle ||
+                                                produit.nom
+                                            }}
+                                        </td>
+                                        <template v-if="v.valorisation">
+                                            <td
+                                                class="px-4 py-3 text-right tabular-nums"
+                                            >
+                                                {{
+                                                    formatQte(
+                                                        v.valorisation.quantite,
+                                                    )
+                                                }}
+                                                <small
+                                                    v-if="
+                                                        v.valorisation
+                                                            .quantite_transit !==
+                                                        0
+                                                    "
+                                                    class="block text-xs text-muted-foreground"
+                                                >
+                                                    dont
+                                                    {{
+                                                        formatQte(
+                                                            v.valorisation
+                                                                .quantite_transit,
+                                                        )
+                                                    }}
+                                                    en transit
+                                                </small>
+                                            </td>
+                                            <td
+                                                class="px-4 py-3 text-right tabular-nums"
+                                            >
+                                                {{
+                                                    formatGNF(
+                                                        v.valorisation.cump,
+                                                    )
+                                                }}
+                                            </td>
+                                            <td
+                                                class="px-4 py-3 text-right font-semibold tabular-nums"
+                                            >
+                                                {{
+                                                    formatGNF(
+                                                        v.valorisation.valeur,
+                                                    )
+                                                }}
+                                            </td>
+                                            <td
+                                                class="px-4 py-3 text-xs text-muted-foreground"
+                                            >
+                                                {{ v.valorisation.origine }}
+                                                <span
+                                                    v-if="
+                                                        v.valorisation
+                                                            .ouverte_le
+                                                    "
+                                                    class="block"
+                                                >
+                                                    {{
+                                                        formatDateShort(
+                                                            v.valorisation
+                                                                .ouverte_le,
+                                                        )
+                                                    }}
+                                                    <template
+                                                        v-if="
+                                                            v.valorisation
+                                                                .ouverte_par
+                                                        "
+                                                    >
+                                                        ·
+                                                        {{
+                                                            v.valorisation
+                                                                .ouverte_par
+                                                        }}
+                                                    </template>
+                                                </span>
+                                            </td>
+                                        </template>
+                                        <template v-else>
+                                            <td
+                                                class="px-4 py-3 text-right text-muted-foreground tabular-nums"
+                                            >
+                                                {{
+                                                    formatQte(
+                                                        v.etat?.quantite ?? 0,
+                                                    )
+                                                }}
+                                            </td>
+                                            <td
+                                                colspan="2"
+                                                class="px-4 py-3 text-right text-muted-foreground"
+                                            >
+                                                Non valorisé
+                                            </td>
+                                            <td class="px-4 py-3">
+                                                <Button
+                                                    v-if="
+                                                        can_ouvrir_valorisation &&
+                                                        v.etat
+                                                    "
+                                                    variant="outline"
+                                                    size="sm"
+                                                    class="h-8"
+                                                    :data-testid="`ouvrir-valorisation-${v.variante_id}`"
+                                                    @click="
+                                                        ouvrirValorisation(v)
+                                                    "
+                                                >
+                                                    Ouvrir la valorisation
+                                                </Button>
+                                                <span
+                                                    v-else
+                                                    class="text-xs text-muted-foreground"
+                                                    >—</span
+                                                >
+                                            </td>
+                                        </template>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <!-- ─── Prix ─── -->
                     <div
                         v-if="activeProductTab === 'tarification'"
@@ -1082,6 +1344,15 @@ const ajustements = props.mouvements.map((m) => ({
             :can-augmenter="can_augmenter_stock"
             :can-diminuer="can_diminuer_stock"
             :variante-stocks="variante_stocks"
+        />
+        <OuvrirValorisationModal
+            v-if="valorisationAOuvrir?.etat"
+            v-model:visible="showValorisationModal"
+            :produit-id="produit.id"
+            :produit-nom="produit.nom"
+            :variante-id="valorisationAOuvrir.variante_id"
+            :variante-libelle="valorisationAOuvrir.variante_libelle"
+            :etat="valorisationAOuvrir.etat"
         />
         <VarianteEditModal
             v-model:visible="showVarianteModal"

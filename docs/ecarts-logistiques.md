@@ -172,6 +172,17 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 - Mouvements : chaque mouvement d'une décision a pour origine la décision elle-même
   (`source_type` = `EcartRegularisation`) ; il s'affiche dans l'historique du stock et Stat-Stock
   sous « Écart logistique (décision) — référence du transfert » (clé `ecart_logistique`).
+- Valorisation (ADR 0079, variante dont la valorisation est ouverte). À la réception, ce qui
+  manque a déjà quitté la valeur au CUMP, comme une perte ; rien de la ligne n'est plus en
+  transit. Ensuite :
+  - **Provenance du site source confirmée** : transfert non enregistré, nature « Transfert » ; la
+    valeur de l'organisation ne change pas ;
+  - **Retrouvé au site source** : à la valeur unitaire de la sortie de la ligne au départ, comme
+    un retour au site source (STK-022 b), et non au CUMP du moment ;
+  - **Provenance inconnue** : entrée au CUMP du moment, comme un ajustement d'inventaire ;
+  - **Compensation** : contre-mouvements à la valeur exacte des mouvements de la décision ; celle
+    d'un retour au site source sort à la valeur unitaire de l'entrée du retour (nature
+    « Annulation »), ce qui retire exactement la valeur que le retour avait ajoutée.
 - Historique du transfert : `regularisation_decidee` et `regularisation_compensee` (produit, motif
   de l'écart, décision, quantité, commentaire ou motif, sites touchés, identifiants de l'équipe et
   du véhicule du constat).

@@ -126,8 +126,10 @@ class UserTest extends TestCase
      * décision D9, PAIE-011) = 262,
      * puis `logistique.changer_destination` (07/12/2026, changement de destination d'un transfert parti,
      * ADR 0077) = 263,
+     * puis `produits.ouvrir_valorisation` (15/12/2026, ouverture de la valorisation au CUMP,
+     * ADR 0079) = 264,
      * puis `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance` et
-     * `logistique.annuler_regularisation` (18/12/2026, régularisation des écarts, ADR 0081) = 266.
+     * `logistique.annuler_regularisation` (18/12/2026, régularisation des écarts, ADR 0081) = 267.
      */
     public function test_permissions_map_returns_211_keys(): void
     {
@@ -137,7 +139,7 @@ class UserTest extends TestCase
         $map = $user->permissionsMap();
 
         $this->assertCount(PermissionCatalog::totalCount(), $map);
-        $this->assertCount(266, $map);
+        $this->assertCount(267, $map);
     }
 
     public function test_permissions_map_keys_follow_resource_dot_action_format(): void

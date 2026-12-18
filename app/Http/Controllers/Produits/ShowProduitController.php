@@ -16,6 +16,7 @@ use App\Services\StockStatutService;
 use App\Support\Produits\ProduitFormOptions;
 use App\Support\Produits\ProduitModificationsHistory;
 use App\Support\Produits\ProduitVarianteOptionsFormatter;
+use App\Support\Stock\Valorisation\PresentationValorisation;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -160,7 +161,7 @@ class ShowProduitController extends Controller
                     ? trim(($m->createur->prenom ?? '').' '.($m->createur->nom ?? ''))
                     : null,
                 'is_initial' => false,
-            ])
+            ] + PresentationValorisation::mouvement($m))
             ->toArray();
 
         $creation = AuditLog::where('auditable_type', Produit::class)
@@ -184,11 +185,21 @@ class ShowProduitController extends Controller
                 'created_at' => $creation->created_at?->toISOString(),
                 'createur_nom' => $creation->actor_name_snapshot,
                 'is_initial' => true,
+                'valorisation_nature' => null,
+                'valeur_unitaire' => null,
+                'valeur_totale' => null,
+                'valorisation_quantite' => null,
+                'valorisation_valeur' => null,
             ];
             $motifsDisponibles[] = ['value' => 'stock_initial', 'label' => 'Stock initial'];
         }
 
         $variantePrincipale = $produit->variantes->firstWhere('is_default', true) ?? $produit->variantes->first();
+
+        // Valorisation au CUMP (ADR 0079) : par variante ; la valeur du stock n'additionne que les
+        // variantes ouvertes, jamais une valeur supposée pour les autres.
+        $valorisations = PresentationValorisation::variantes($produit);
+        $ouvertes = collect($valorisations)->where('ouverte', true);
 
         // Badges d'en-tête ("Rupture" / "Stock faible — N alerte(s)") : surface d'ALERTE, filtrée
         // aux couples variante × site à la fois disponibles ET avec alerte active — un site en
@@ -250,6 +261,8 @@ class ShowProduitController extends Controller
                 'updated_at' => $produit->updated_at?->toISOString(),
                 'stocks_par_site' => $stocksParSite,
                 'variante_stocks_detail' => $varianteStocksDetail,
+                'valeur_stock' => $ouvertes->isNotEmpty() ? round($ouvertes->sum(fn (array $v) => $v['valorisation']['valeur']), 2) : null,
+                'valorisation_partielle' => $ouvertes->isNotEmpty() && $ouvertes->count() < count($valorisations),
                 'medias' => $produit->medias->map(fn ($m) => [
                     'id' => $m->id,
                     'url' => $m->url,
@@ -282,6 +295,8 @@ class ShowProduitController extends Controller
             'can_diminuer_stock' => $canDiminuer,
             'sites_autorises' => $sitesAutorisesRaw->values(),
             'variante_stocks' => $varianteStocksParSiteEtVariante,
+            'valorisations' => $valorisations,
+            'can_ouvrir_valorisation' => $hasStock && $user->can('produits.ouvrir_valorisation'),
             'limites' => ProduitFormOptions::limites($orgId),
         ]);
     }

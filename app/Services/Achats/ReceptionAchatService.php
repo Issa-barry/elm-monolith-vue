@@ -11,6 +11,8 @@ use App\Models\ReceptionAchatLigne;
 use App\Models\User;
 use App\Services\MouvementStockService;
 use App\Services\ReferenceNumeroService;
+use App\Services\Stock\ValorisationStockService;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +23,8 @@ use Illuminate\Validation\ValidationException;
  * - Le stock entre dès l'enregistrement, sur l'AGENCE DE LA COMMANDE (jamais choisie à la
  *   réception), par la primitive unique MouvementStockService::appliquer().
  * - Chaque quantité est bornée par le reliquat de sa ligne, relu sous verrou.
- * - Le coût unitaire (prix de la commande) est figé sur la ligne de réception.
+ * - Le coût unitaire (prix de la commande) est figé sur la ligne de réception ; il recalcule le
+ *   CUMP de la variante quand sa valorisation est ouverte (ADR 0079, STK-021).
  * - Le `prix_achat` de la variante est mis à jour, sauf s'il atteindrait le prix de vente d'un
  *   produit soumis à la règle de marge (ProduitService) : la réception n'est alors jamais bloquée,
  *   un avertissement est renvoyé.
@@ -38,6 +41,8 @@ class ReceptionAchatService
      */
     public function receptionner(CommandeAchat $commande, User $user, array $data): array
     {
+        $this->ouvrirValorisations($commande, $user, $data);
+
         return DB::transaction(function () use ($commande, $user, $data) {
             $commande = CommandeAchat::whereKey($commande->id)->lockForUpdate()->firstOrFail();
 
@@ -99,6 +104,8 @@ class ReceptionAchatService
                     sourceId: $receptionLigne->id,
                     userId: $user->id,
                     date: $data['date_reception'],
+                    // CUMP recalculé au coût de la ligne de réception (ADR 0079, STK-021).
+                    valorisation: ContexteValorisation::achat($ligne->prix_achat_snapshot),
                 );
 
                 $receptionLigne->update(['mouvement_stock_id' => $mouvement->id]);
@@ -117,6 +124,39 @@ class ReceptionAchatService
 
             return ['reception' => $reception, 'avertissements' => $avertissements];
         });
+    }
+
+    /**
+     * Première réception d'achat d'une variante non valorisée dont le stock de l'organisation est
+     * nul ou négatif : ouvre sa valorisation au coût de la ligne (ADR 0079), dans une transaction
+     * séparée, avant celle de la réception (cf. ValorisationStockService::ouvrirAvantReceptionAchat()).
+     * Une variante qui a déjà du stock n'est jamais ouverte ici.
+     *
+     * @param  array{lignes?: list<array{id: string, qte_recue: int}>}  $data
+     */
+    private function ouvrirValorisations(CommandeAchat $commande, User $user, array $data): void
+    {
+        // Contrôles de la réception rejoués sans verrou (ils le sont sous verrou ensuite) : une
+        // saisie refusée n'ouvre aucune valorisation.
+        if (! $commande->isReceptionnable() || $commande->site_id === null) {
+            return;
+        }
+
+        $quantites = collect($data['lignes'] ?? [])
+            ->groupBy('id')
+            ->map(fn ($saisies) => $saisies->sum(fn ($saisie) => (int) ($saisie['qte_recue'] ?? 0)));
+
+        CommandeAchatLigne::where('commande_achat_id', $commande->id)
+            ->whereIn('id', $quantites->keys()->all())
+            ->whereNotNull('variante_id')
+            ->get()
+            ->filter(fn (CommandeAchatLigne $ligne) => $quantites->get($ligne->id) > 0 && $quantites->get($ligne->id) <= $ligne->reliquat())
+            ->each(fn (CommandeAchatLigne $ligne) => ValorisationStockService::ouvrirAvantReceptionAchat(
+                $ligne->variante_id,
+                (string) $ligne->prix_achat_snapshot,
+                $commande,
+                $user->id,
+            ));
     }
 
     /**

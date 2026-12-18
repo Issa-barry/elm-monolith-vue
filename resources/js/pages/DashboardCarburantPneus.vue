@@ -196,7 +196,7 @@ const breadcrumbs: BreadcrumbItem[] = [
                     v-for="o in onglets"
                     :key="o.key"
                     type="button"
-                    class="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                    class="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none"
                     :class="ongletClass(o.key)"
                     :aria-current="onglet === o.key ? 'page' : undefined"
                     :data-testid="`onglet-${o.key}`"

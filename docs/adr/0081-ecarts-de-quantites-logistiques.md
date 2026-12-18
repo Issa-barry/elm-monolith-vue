@@ -191,6 +191,13 @@ l'utilise au lieu d'une règle propre ; s'il ne l'est pas, rien ne change ici. C
 d'aucune décision de l'ADR 0079 : les mouvements créés passent par
 `MouvementStockService::appliquer()` et seront valorisés si le CUMP (STK-022) est retenu.
 
+Le CUMP retenu (P-VAL), les décisions de régularisation reçoivent ces natures (18/12/2026) :
+provenance du site source confirmée = transfert, nature (c) ; retrouvé au site source = retour
+d'une partie de la sortie au départ, nature (b), comme le retour après la réception (D18) ;
+provenance inconnue = nature (d), comme un ajustement ; compensation = contre-mouvement, nature (b),
+y compris pour un retour au site source (valeur unitaire de l'entrée du retour). Détail :
+[ecarts-logistiques.md](../ecarts-logistiques.md#mise-en-œuvre-de-la-régularisation-18122026).
+
 ## Conséquences
 
 - Les équipes doivent être prévenues : la casse se déduit de la quantité reçue ; un transfert ne
