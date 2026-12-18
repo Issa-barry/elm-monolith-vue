@@ -35,6 +35,22 @@ export type PartEcart = {
     commentaire: string | null;
 };
 
+/**
+ * Motif d'une ligne à l'écran. Seul, il couvre tout l'écart à qualifier (sa quantité est ignorée) ;
+ * à partir de deux, chacun porte sa quantité et la somme doit couvrir l'écart (ECLOG-004).
+ */
+export type PartSaisie = {
+    motif: string | null;
+    quantite: number | null;
+    commentaire: string;
+};
+
+/** Excédent physique déclaré à part de la quantité reçue (réception d'un transfert, ECLOG-010). */
+export type ExcedentSaisi = {
+    quantite: number | null;
+    commentaire: string;
+};
+
 export interface LigneSaisie {
     article: string;
     quantite: number | null;
@@ -45,6 +61,14 @@ export interface LigneSaisie {
     commentaire?: string;
     /** Part non préparée d'une précommande, posée par le serveur (ECLOG-006). */
     nonPrepare?: number;
+    /** Répartition entre plusieurs motifs ; à partir de deux parts, remplace motif et commentaire. */
+    parts?: PartSaisie[];
+    /** Excédent ouvert à l'écran ; null ou absent s'il n'est pas déclaré. */
+    excedent?: ExcedentSaisi | null;
+}
+
+export function partVide(): PartSaisie {
+    return { motif: null, quantite: null, commentaire: '' };
 }
 
 /** Écart d'une quantité saisie ; null tant qu'elle est vide (0 est une vraie valeur). */
@@ -108,6 +132,55 @@ export function ecartsSaisis(
     return [{ motif, quantite, commentaire: commentaire.trim() || null }];
 }
 
+/** Répartition envoyée : un seul motif couvre tout l'écart ; plusieurs portent chacun leur quantité. */
+export function ecartsRepartis(
+    ecart: number | null,
+    parts: PartSaisie[],
+    nonPrepare = 0,
+): PartEcart[] {
+    if (parts.length < 2) {
+        return ecartsSaisis(
+            ecart,
+            parts[0]?.motif ?? null,
+            parts[0]?.commentaire ?? '',
+            nonPrepare,
+        );
+    }
+    if (quantiteAQualifier(ecart, nonPrepare) === 0) return [];
+
+    return parts
+        .filter((p) => p.motif)
+        .map((p) => ({
+            motif: p.motif as string,
+            quantite: p.quantite ?? 0,
+            commentaire: p.commentaire.trim() || null,
+        }));
+}
+
+/** Quantité de l'écart encore à attribuer quand il est réparti entre plusieurs motifs. */
+export function resteARepartir(
+    ecart: number | null,
+    parts: PartSaisie[],
+    nonPrepare = 0,
+): number {
+    if (parts.length < 2) return 0;
+    const couvert = parts.reduce((s, p) => s + (p.quantite ?? 0), 0);
+
+    return quantiteAQualifier(ecart, nonPrepare) - couvert;
+}
+
+/** Champs de l'excédent envoyés ; aucun tant qu'il n'est pas déclaré (contrat inchangé sinon). */
+export function excedentEnvoye(
+    excedent: ExcedentSaisi | null | undefined,
+): Record<string, number | string | null> {
+    if (!excedent || !excedent.quantite || excedent.quantite <= 0) return {};
+
+    return {
+        quantite_excedent: excedent.quantite,
+        commentaire_excedent: excedent.commentaire.trim() || null,
+    };
+}
+
 export function formaterEcart(ecart: number | null): string {
     if (ecart === null) return '—';
     return ecart > 0 ? `+${ecart}` : String(ecart);
@@ -120,25 +193,75 @@ export function classeEcart(ecart: number | null): string {
 
 /** Messages à afficher avant l'envoi ; vide quand la saisie est complète. */
 export function erreursSaisie(lignes: LigneSaisie[]): string[] {
-    return lignes.flatMap(
-        ({ article, quantite, ecart, motif, commentaire, nonPrepare }) => {
-            if (quantite === null || quantite === undefined) {
-                return [
-                    `« ${article} » : saisissez la quantité (0 est accepté).`,
-                ];
-            }
-            if (!motifObligatoire(ecart, nonPrepare)) return [];
-            if (!motif || motif.trim() === '') {
-                return [
-                    `« ${article} » : indiquez le motif de l'écart (${formaterEcart(ecart)}).`,
-                ];
-            }
-            if (motif === MOTIF_AUTRE && (commentaire ?? '').trim() === '') {
-                return [
-                    `« ${article} » : précisez le motif « Autre » par un commentaire.`,
-                ];
-            }
-            return [];
-        },
-    );
+    return lignes.flatMap((ligne) => {
+        const { article, quantite } = ligne;
+        if (quantite === null || quantite === undefined) {
+            return [`« ${article} » : saisissez la quantité (0 est accepté).`];
+        }
+
+        return [...erreursMotifs(ligne), ...erreursExcedent(ligne)];
+    });
+}
+
+function erreursMotifs({
+    article,
+    ecart,
+    motif,
+    commentaire,
+    nonPrepare,
+    parts,
+}: LigneSaisie): string[] {
+    if (!motifObligatoire(ecart, nonPrepare)) return [];
+
+    if (parts && parts.length >= 2) {
+        if (parts.some((p) => !p.motif)) {
+            return [
+                `« ${article} » : indiquez le motif de chaque part de l'écart (${formaterEcart(ecart)}).`,
+            ];
+        }
+        if (parts.some((p) => !p.quantite || p.quantite <= 0)) {
+            return [
+                `« ${article} » : indiquez la quantité de chaque motif (au moins 1).`,
+            ];
+        }
+        if (
+            parts.some(
+                (p) => p.motif === MOTIF_AUTRE && p.commentaire.trim() === '',
+            )
+        ) {
+            return [
+                `« ${article} » : précisez le motif « Autre » par un commentaire.`,
+            ];
+        }
+        const couvert = parts.reduce((s, p) => s + (p.quantite ?? 0), 0);
+        const attendu = quantiteAQualifier(ecart, nonPrepare);
+        if (couvert !== attendu) {
+            return [
+                `« ${article} » : les motifs couvrent ${couvert} sur ${attendu} à qualifier (écart ${formaterEcart(ecart)}).`,
+            ];
+        }
+        return [];
+    }
+
+    if (!motif || motif.trim() === '') {
+        return [
+            `« ${article} » : indiquez le motif de l'écart (${formaterEcart(ecart)}).`,
+        ];
+    }
+    if (motif === MOTIF_AUTRE && (commentaire ?? '').trim() === '') {
+        return [
+            `« ${article} » : précisez le motif « Autre » par un commentaire.`,
+        ];
+    }
+    return [];
+}
+
+function erreursExcedent({ article, excedent }: LigneSaisie): string[] {
+    if (!excedent) return [];
+    if (!excedent.quantite || excedent.quantite <= 0) {
+        return [
+            `« ${article} » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.`,
+        ];
+    }
+    return [];
 }

@@ -7,7 +7,8 @@
   modifiable. Sortie des pertes au chargement et leur annulation (section 8) codées le
   18/12/2026. Décisions de régularisation, compensation, blocage de l'invalidation (REGUL-006,
   tranché le 18/12/2026 : aussi après un retour régularisé) et permissions codés le 18/12/2026.
-  Restent : composant de saisie commun, contrôle strict de l'API (cf. « Mise en œuvre » dans
+  Fenêtre de saisie commune aux quatre étapes (répartition entre motifs, excédent sur le web) codée
+  le 18/12/2026. Reste : contrôle strict de l'API (cf. « Mise en œuvre » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au

@@ -116,6 +116,12 @@ async function ouvrir(
             },
             transfert: { ...transfert, ...options.transfert },
             contexte: 'transferts',
+            // Toujours envoyé par le serveur (FicheRegularisations, ADR 0081) : aucun écart à régulariser.
+            regularisations: {
+                parts: [],
+                raison_decision_impossible: null,
+                raison_invalidation_impossible: null,
+            },
             // Motifs proposés par étape et par sens (ADR 0081, MotifEcart::catalogue()).
             motifs_ecart: {
                 chargement_vente: { manquant: [], surplus: [] },
