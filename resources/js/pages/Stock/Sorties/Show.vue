@@ -17,7 +17,9 @@ import {
     Undo2,
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
-import Select from 'primevue/select';
+// Importé sous ce nom : l'analyse HTML de SonarCloud prend <Select> pour un <select> natif sans id
+// (le libellé est relié par input-id).
+import ListeDeroulante from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
 import { computed, ref } from 'vue';
@@ -215,7 +217,9 @@ function montant(valeur: number | null): string {
 </script>
 
 <template>
-    <Head :title="`Sortie ${sortie.numero}`" />
+    <Head
+        ><title>Sortie {{ sortie.numero }}</title></Head
+    >
 
     <AppLayout :breadcrumbs="breadcrumbs" :hide-mobile-header="true">
         <div class="mx-auto flex max-w-6xl flex-col gap-6 p-4 sm:p-6">
@@ -492,6 +496,19 @@ function montant(valeur: number | null): string {
                     Retours
                 </h2>
                 <table class="w-full min-w-[640px] text-sm">
+                    <caption class="sr-only">
+                        Retours enregistrés sur cette sortie
+                    </caption>
+                    <thead class="sr-only">
+                        <tr>
+                            <th scope="col">Date</th>
+                            <th scope="col">Pièce</th>
+                            <th scope="col">Quantité</th>
+                            <th scope="col">Motif</th>
+                            <th scope="col">Valeur</th>
+                            <th scope="col">Enregistré par</th>
+                        </tr>
+                    </thead>
                     <tbody class="divide-y">
                         <tr v-for="retour in sortie.retours" :key="retour.id">
                             <td class="px-4 py-2">{{ retour.date }}</td>
@@ -645,7 +662,7 @@ function montant(valeur: number | null): string {
                     <Label for="retour-ligne" class="mb-1.5 block text-sm"
                         >Pièce</Label
                     >
-                    <Select
+                    <ListeDeroulante
                         v-model="retourForm.ligne_id"
                         input-id="retour-ligne"
                         :options="lignesRetournables"

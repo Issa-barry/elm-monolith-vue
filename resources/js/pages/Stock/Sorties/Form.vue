@@ -6,7 +6,9 @@ import { type BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-vue-next';
 import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
+// Importé sous ce nom : l'analyse HTML de SonarCloud prend <Select> pour un <select> natif sans id
+// (le libellé est relié par input-id).
+import ListeDeroulante from 'primevue/select';
 import { computed } from 'vue';
 
 interface Option {
@@ -156,7 +158,9 @@ function submit() {
 </script>
 
 <template>
-    <Head :title="titre" />
+    <Head
+        ><title>{{ titre }}</title></Head
+    >
 
     <AppLayout :breadcrumbs="breadcrumbs" :hide-mobile-header="true">
         <div
@@ -208,7 +212,7 @@ function submit() {
                                 Site de sortie
                                 <span class="text-destructive">*</span>
                             </Label>
-                            <Select
+                            <ListeDeroulante
                                 v-model="form.site_id"
                                 input-id="sortie-site"
                                 :options="options.sites"
@@ -255,7 +259,7 @@ function submit() {
                                 Destination
                                 <span class="text-destructive">*</span>
                             </Label>
-                            <Select
+                            <ListeDeroulante
                                 v-model="form.destination"
                                 input-id="sortie-destination"
                                 :options="options.destinations"
@@ -279,7 +283,7 @@ function submit() {
                                 Véhicule
                                 <span class="text-destructive">*</span>
                             </Label>
-                            <Select
+                            <ListeDeroulante
                                 v-model="form.vehicule_id"
                                 input-id="sortie-vehicule"
                                 :options="options.vehicules"
@@ -313,7 +317,7 @@ function submit() {
                                 Site bénéficiaire
                                 <span class="text-destructive">*</span>
                             </Label>
-                            <Select
+                            <ListeDeroulante
                                 v-model="form.site_beneficiaire_id"
                                 input-id="sortie-site-beneficiaire"
                                 :options="options.sites_beneficiaires"
@@ -344,7 +348,7 @@ function submit() {
                                 Motif
                                 <span class="text-destructive">*</span>
                             </Label>
-                            <Select
+                            <ListeDeroulante
                                 v-model="form.motif"
                                 input-id="sortie-motif"
                                 :options="options.motifs"
@@ -423,7 +427,7 @@ function submit() {
                                     class="mb-1 block text-xs text-muted-foreground sm:sr-only"
                                     >Produit</Label
                                 >
-                                <Select
+                                <ListeDeroulante
                                     v-model="ligne.variante_id"
                                     :input-id="`ligne-variante-${index}`"
                                     :options="optionsPour(index)"
