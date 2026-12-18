@@ -83,7 +83,8 @@ alerte à traiter (standard A8, rien n'est bloqué). Ici : la carte « Alertes s
 - **Entrées et sorties** (article choisi) : barres empilées par motif, une barre par jour jusqu'à
   31 jours, par mois au-delà (`TranchesPeriode`) ; entrées au-dessus de zéro (nuances de la couleur
   primaire), sorties en dessous (nuances de rose). Motifs : ceux de l'historique du stock (vente,
-  transfert, retour, réception d'achat, après production, perte, casse, don, correction…).
+  transfert, retour, réception d'achat, après production, perte, casse, don, correction, écart
+  logistique…).
 - **Stock par agence** (article choisi) : barres horizontales empilées disponible + réservé (somme
   = physique), du plus gros au plus petit stock physique. Une agence où l'article n'est pas
   disponible n'apparaît que si elle en a encore en stock, signalée dans l'infobulle. Au-delà de la

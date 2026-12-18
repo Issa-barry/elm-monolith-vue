@@ -4,7 +4,7 @@
 - **Statut** : accepté le 2026-10-16 (arbitrages A1 à A5 validés par le propriétaire du produit) —
   lot 1 (backend) et lot 2 (écran) livrés le 2026-10-16 — **A1 remplacé** et retour après la
   réception limité par l'[ADR 0081](0081-ecarts-de-quantites-logistiques.md) (D3, D18), codé le
-  2026-12-15
+  2026-12-15 — **A2 restreint** le 2026-12-18 (ADR 0081, REGUL-006)
 - **Périmètre** : `TransfertLogistique`, retour au site source avant clôture — cf.
   [retour-transfert.md](../retour-transfert.md)
 - **S'inspire de** : [ADR 0003](0003-retour-de-livraison-avant-encaissement.md) (retour de livraison
@@ -41,7 +41,9 @@ distincte, motif obligatoire, l'enregistrement par un utilisateur habilité vaut
      quand T = 0, donc aucun historique ne change. Le type d'écart qualifie cet écart net ;
    - l'invalidation d'une réception reste permise (**A2**) : le transfert revient en TRANSIT, les
      retours restent acquis, la nouvelle réception est bornée à C − T. Depuis l'ADR 0081, la
-     saisie d'écart invalidée reste au journal avec le statut « remplacé » (JOURNAL-002).
+     saisie d'écart invalidée reste au journal avec le statut « remplacé » (JOURNAL-002). Depuis le
+     18/12/2026 (ADR 0081, REGUL-006), elle est refusée tant qu'une régularisation avec mouvement,
+     retour après la réception compris, n'est pas compensée.
 4. **Stock** : une ENTRÉE au **site source** par ligne de retour
    (`MouvementStockService::reintegrerRetour()`, source `TransfertRetourLigne`), la SORTIE du départ
    reste intacte. Aucun filtre sur le type de produit, symétrique de `enregistrerSortieSource()`. La

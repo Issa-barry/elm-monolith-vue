@@ -159,6 +159,9 @@ final class PermissionCatalog
         'logistique.valider_reception' => 'Logistique — valider la réception',
         'logistique.enregistrer_retour' => 'Logistique — enregistrer un retour au site source',
         'logistique.changer_destination' => "Logistique — changer la destination d'un transfert parti",
+        'logistique.regulariser_ecarts' => 'Logistique — régulariser un écart de réception (provenance confirmée, retrouvé au site source, classer sans suite)',
+        'logistique.regulariser_ecarts_sans_provenance' => 'Logistique — régulariser un excédent de provenance inconnue (entrée en stock à destination)',
+        'logistique.annuler_regularisation' => "Logistique — compenser (annuler) une régularisation d'écart",
         'logistique.cloturer' => 'Logistique — clôturer',
         'rapports.read_own' => 'Rapports — consulter « Ma situation » (ses propres ventes, encaissements et caisse)',
         'rapports.read' => "Rapports — consulter le rapport d'activité de ses agences (tous les agents)",
@@ -258,6 +261,7 @@ final class PermissionCatalog
             'resources' => ['logistique', 'transferts', 'receptions', 'equipes-livraison'],
             'standalone' => [
                 'Chargement / Réception' => ['logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.changer_destination'],
+                'Écarts à régulariser' => ['logistique.regulariser_ecarts', 'logistique.regulariser_ecarts_sans_provenance', 'logistique.annuler_regularisation'],
                 'Commissions' => ['logistique.commission.verser', 'logistique.cloturer'],
             ],
         ],
