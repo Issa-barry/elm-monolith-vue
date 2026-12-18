@@ -46,7 +46,10 @@ Ces refus sont affichés dans le récapitulatif et **revérifiés côté serveur
    contre-mouvement — la marchandise n'a jamais réellement quitté le stock. (Si elle était réellement
    partie puis revenue, c'est un **retour**, pas cette procédure.) La quantité est rendue en entier,
    une seule fois, sans ramener à 0 un stock négatif : −5 + 3 = −2
-   ([TRF-STOCK-005 et 006](transfert-reception-stock.md#règles)).
+   ([TRF-STOCK-005 et 006](transfert-reception-stock.md#règles)). Les pertes déclarées au
+   chargement (casse, perte, détérioration, sorties à part depuis le 18/12/2026) et le surplus
+   accepté à la réception reviennent aussi : le récapitulatif les compte dans la quantité à
+   réintégrer ([ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-008, ECLOG-013, JOURNAL-003).
 4. **Commissions** non soldées annulées.
 5. **Cashback** encore en attente : transaction de gain supprimée et compteurs du client
    (`cashback_en_attente`, `total_cashback_gagne`, `cumul_achats`) remis à leur état d'avant la vente.

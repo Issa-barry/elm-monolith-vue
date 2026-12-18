@@ -12,12 +12,15 @@ use App\Models\CommandeVenteRetourLigne;
 use App\Models\CommissionEnveloppe;
 use App\Models\CommissionLogistique;
 use App\Models\CommissionPayment;
+use App\Models\EcartRepartition;
+use App\Models\EcartSaisie;
 use App\Models\MouvementStock;
 use App\Models\Organization;
 use App\Models\PieceComptable;
 use App\Models\ReceptionAchatLigne;
 use App\Models\VarianteStock;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -87,6 +90,8 @@ class PurgeTransactionsCommand extends Command
             'commission_payments' => $scoped(CommissionPayment::query())->count(),
             'cashback_transactions' => $scoped(CashbackTransaction::query())->count(),
             'mouvements_stock (vente/achat)' => $scoped(MouvementStock::whereIn('source_type', self::SOURCES_STOCK_A_EFFACER))->count(),
+            'mouvements_stock (pertes au chargement des ventes)' => $scoped(self::mouvementsPertesVentes())->count(),
+            'ecarts_saisies (ventes)' => $scoped(self::saisiesEcartsVentes())->count(),
             'compta_pieces (vente/commission/cashback)' => $scoped(PieceComptable::whereIn('type_evenement', self::EVENEMENTS_COMPTA_A_EFFACER))->count(),
         ];
 
@@ -153,6 +158,13 @@ class PurgeTransactionsCommand extends Command
             // concernés, transferts_logistiques reste intact.
             $scoped(MouvementStock::whereIn('source_type', self::SOURCES_STOCK_A_EFFACER))->delete();
 
+            // Pertes déclarées au chargement des ventes (ADR 0081, ECLOG-008), puis le journal des
+            // écarts des ventes (requêtes groupées : le modèle interdit la suppression unitaire,
+            // seule cette purge efface). Le journal et les pertes des transferts restent intacts.
+            $scoped(self::mouvementsPertesVentes())->delete();
+            $scoped(EcartRepartition::whereIn('ecart_saisie_id', $scoped(self::saisiesEcartsVentes())->select('id')))->delete();
+            $scoped(self::saisiesEcartsVentes())->delete();
+
             // Quantités en stock remises à zéro — conséquence logique de l'effacement de
             // l'historique des ventes/achats qui les faisait bouger.
             $scoped(VarianteStock::query())->update(['qte_stock' => 0]);
@@ -174,5 +186,21 @@ class PurgeTransactionsCommand extends Command
         $this->info('Ventes, achats, commissions et données dérivées effacés.');
 
         return self::SUCCESS;
+    }
+
+    /** @return Builder<EcartSaisie> saisies du journal des écarts dont l'opération est une vente */
+    private static function saisiesEcartsVentes(): Builder
+    {
+        return EcartSaisie::query()->where('operation_type', (new CommandeVente)->getMorphClass());
+    }
+
+    /** @return Builder<MouvementStock> sorties des pertes déclarées au chargement d'une vente et leurs annulations */
+    private static function mouvementsPertesVentes(): Builder
+    {
+        return MouvementStock::query()
+            ->where('source_type', EcartRepartition::class)
+            ->whereIn('source_id', EcartRepartition::query()
+                ->whereIn('ecart_saisie_id', self::saisiesEcartsVentes()->select('id'))
+                ->select('id'));
     }
 }

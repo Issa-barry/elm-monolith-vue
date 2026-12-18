@@ -21,7 +21,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place par l'API ; pas encore de champ sur le web |
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
 | Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens | en place, un motif par ligne ; la répartition entre plusieurs motifs passe par l'API |
-| Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | à venir : la perte est journalisée, le stock n'est pas encore diminué |
+| Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
 | Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | à venir |
 | Contrôle strict de l'API activé par un réglage | à venir |
 
@@ -55,7 +55,14 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   jamais choisi.
 - **ECLOG-008** — Au chargement, une part traitée en perte sort du stock du site source. Le contrôle
   de disponibilité porte sur chargé + pertes. Le réglage « ventes sans stock » s'applique aux ventes,
-  jamais aux transferts.
+  jamais aux transferts. Mise en œuvre (18/12/2026, `App\Services\Stock\PertesChargementService`) :
+  une sortie par part en perte, dans la transaction du chargement, rattachée à la part du journal
+  (`source_type` = `EcartRepartition`), avec le motif de stock **Casse** (Casse, Détérioration) ou
+  **Perte** (Perte) : l'historique du stock affiche « Casse au chargement — référence » et Stat-Stock
+  la compte dans « Pertes et casses ». Sans stock suffisant pour chargé + pertes, le chargement est
+  refusé, rien n'est écrit, et le message le rappelle. Un produit sans gestion de stock ne sort
+  rien. Exemple : 540 demandés, 500 chargés, 30 Casse + 10 Capacité du véhicule → 530 sortent du
+  stock (500 + 30), la part documentée reste au dépôt.
 - **ECLOG-009** — À la réception, une perte ne crée aucun mouvement : la marchandise est sortie au
   départ.
 - **ECLOG-010** — L'excédent physique d'un transfert se déclare dans un champ séparé de la
@@ -154,7 +161,10 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   l'invalidation) ; la nouvelle réception crée une nouvelle saisie. Une réception refusée reste
   active, avec le refus indiqué.
 - **JOURNAL-003** — Une annulation exceptionnelle de vente passe ses saisies au statut « annulé » et
-  annule les sorties de perte dans la même transaction.
+  annule les sorties de perte dans la même transaction. La perte revient en stock une seule fois
+  (contre-mouvement, `annule_par_id`) et figure dans la quantité à réintégrer du récapitulatif
+  (18/12/2026). La purge de formation (`transactions:purge`) efface les pertes et le journal des
+  ventes, jamais ceux des transferts.
 - **JOURNAL-004** — Tout mouvement de stock né d'un écart a pour origine sa part ou sa décision.
   Les pertes de chargement sont affichées sous Casse ou Perte ; les régularisations sous le motif
   « Écart logistique ».

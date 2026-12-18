@@ -10,6 +10,7 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
+use App\Services\Stock\PertesChargementService;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
@@ -82,7 +83,8 @@ class TransfertLogistiqueService
             };
             $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])]) : [];
 
-            self::validerPreconditions($transfert, $suivant);
+            // Pertes déclarées au chargement : contrôlées contre le disponible avec le chargé (ECLOG-008).
+            self::validerPreconditions($transfert, $suivant, PertesChargementService::quantitesParLigne($qualifies));
 
             $updates = ['statut' => $suivant->value];
 
@@ -300,7 +302,7 @@ class TransfertLogistiqueService
                 continue;
             }
 
-            JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $transfert, [
+            $saisie = JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $transfert, [
                 'organization_id' => $transfert->organization_id,
                 'produit_variante_id' => $ligne->variante_id,
                 'site_id' => $reception ? $transfert->site_destination_id : $transfert->site_source_id,
@@ -309,6 +311,12 @@ class TransfertLogistiqueService
                 'equipe_livraison_id' => $transfert->equipe_livraison_id,
                 'vehicule_id' => $transfert->vehicule_id,
             ]);
+
+            // Pertes du chargement sorties du stock du site source, jamais en négatif pour un
+            // transfert (ECLOG-008) ; la réception ne sort rien (ECLOG-009).
+            if (! $reception) {
+                PertesChargementService::sortir($saisie, allowNegative: false);
+            }
         }
     }
 
@@ -408,13 +416,14 @@ class TransfertLogistiqueService
 
     // ── Pré-conditions ────────────────────────────────────────────────────────
 
-    public static function validerPreconditions(TransfertLogistique $transfert, StatutTransfert $cible): void
+    /** @param  array<string, int>  $pertes  quantité perdue au chargement, par ligne (ECLOG-008) */
+    public static function validerPreconditions(TransfertLogistique $transfert, StatutTransfert $cible, array $pertes = []): void
     {
         $errors = [];
 
         match ($cible) {
             StatutTransfert::CHARGEMENT => self::checkChargement($transfert, $errors),
-            StatutTransfert::TRANSIT => self::checkTransit($transfert, $errors),
+            StatutTransfert::TRANSIT => self::checkTransit($transfert, $errors, $pertes),
             StatutTransfert::RECEPTION => self::checkReception($transfert, $errors),
             default => null,
         };
@@ -444,8 +453,10 @@ class TransfertLogistiqueService
      * CHARGEMENT → TRANSIT : toutes les quantités chargées doivent être renseignées, puis
      * (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
      * disponible du site source — cf. checkDisponibiliteStockSource().
+     *
+     * @param  array<string, int>  $pertes
      */
-    private static function checkTransit(TransfertLogistique $t, array &$errors): void
+    private static function checkTransit(TransfertLogistique $t, array &$errors, array $pertes = []): void
     {
         $t->loadMissing('lignes.variante.produit');
 
@@ -464,7 +475,7 @@ class TransfertLogistiqueService
             }
         }
 
-        self::checkDisponibiliteStockSource($t, $errors);
+        self::checkDisponibiliteStockSource($t, $errors, $pertes);
     }
 
     private static function nomArticle(TransfertLigne $ligne): string
@@ -482,16 +493,22 @@ class TransfertLogistiqueService
      * entre-temps) : chaque contrôle reste indispensable même si le précédent a déjà validé le
      * transfert à son étape.
      */
-    private static function checkDisponibiliteStockSource(TransfertLogistique $t, array &$errors): void
+    private static function checkDisponibiliteStockSource(TransfertLogistique $t, array &$errors, array $pertes = []): void
     {
         $t->loadMissing('lignes');
 
+        // Une perte déclarée au chargement sort aussi du stock du site source (ECLOG-008).
         $lignes = $t->lignes->map(fn ($l) => [
             'variante_id' => $l->variante_id,
-            'quantite' => $l->quantite_chargee,
+            'quantite' => (int) $l->quantite_chargee + ($pertes[$l->id] ?? 0),
         ])->all();
 
+        $avant = count($errors);
         self::verifierDisponibiliteLignes($t->site_source_id, $lignes, $errors);
+
+        if ($pertes !== [] && count($errors) > $avant) {
+            $errors[] = PertesChargementService::MESSAGE_DISPONIBILITE;
+        }
     }
 
     /**

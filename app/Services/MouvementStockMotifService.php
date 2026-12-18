@@ -7,6 +7,7 @@ use App\Models\CommandeAchatLigne;
 use App\Models\CommandeVenteLigne;
 use App\Models\CommandeVenteRetour;
 use App\Models\CommandeVenteRetourLigne;
+use App\Models\EcartRepartition;
 use App\Models\MouvementStock;
 use App\Models\ReceptionAchatLigne;
 use App\Models\TransfertLigne;
@@ -170,9 +171,23 @@ class MouvementStockMotifService
                 ->mapWithKeys(fn (TransfertRetourLigne $l) => [$l->id => $l->retour?->transfert?->reference]);
 
         $referencesAchat = self::referencesAchat($mouvements);
+        $referencesPertes = self::referencesPertesChargement($mouvements);
 
-        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat) {
+        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes) {
             [$key, $baseLabel] = self::classify($m->source_type, $m->notes);
+
+            // Perte déclarée au chargement (ADR 0081, ECLOG-008) : motif Casse ou Perte, avec
+            // l'opération chargée. Son contre-mouvement d'annulation (notes « Contre-mouvement — … »)
+            // s'affiche comme les autres annulations.
+            if ($m->source_type === EcartRepartition::class && $key !== self::KEY_INCONNU) {
+                $m->setAttribute('motif_type', $key);
+                $m->setAttribute('motif_label', self::avecReference(
+                    $baseLabel.' au chargement',
+                    $referencesPertes->get($m->source_id),
+                ));
+
+                return;
+            }
 
             $label = match ($key) {
                 self::KEY_VENTE => self::avecReference($baseLabel, $referencesVente->get($m->source_id)),
@@ -297,6 +312,19 @@ class MouvementStockMotifService
                 ->mapWithKeys(fn (CommandeAchatLigne $l) => [CommandeAchatLigne::class.'|'.$l->id => $l->commande?->reference]);
 
         return $parReception->merge($parCommande);
+    }
+
+    /** Référence de la vente ou du transfert dont le chargement a déclaré la perte, par part. */
+    private static function referencesPertesChargement(Collection $mouvements): Collection
+    {
+        $ids = $mouvements->where('source_type', EcartRepartition::class)->pluck('source_id')->filter()->unique();
+
+        return $ids->isEmpty()
+            ? collect()
+            : EcartRepartition::whereIn('id', $ids)
+                ->with('saisie.operation')
+                ->get()
+                ->mapWithKeys(fn (EcartRepartition $p) => [$p->id => $p->saisie?->operation?->getAttribute('reference')]);
     }
 
     private static function avecReference(string $base, ?string $reference): string
