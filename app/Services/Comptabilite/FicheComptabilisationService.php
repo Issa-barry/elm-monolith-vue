@@ -71,26 +71,40 @@ class FicheComptabilisationService
 
         $evenement = self::EVENEMENT_VALIDATION[$fiche->beneficiaire_type];
 
+        // Déductions réellement appliquées = brut − net. Quand les déductions dépassent le brut,
+        // la fiche ne doit rien (net 0) et l'excédent est reporté sur la fiche suivante (ADR 0010,
+        // ADR 0079 STK-066) : il reste au débit de l'avance jusqu'à la fiche qui l'impute (ligne
+        // REPORT). Créditer l'avance du total des déductions déséquilibrait la pièce, refusée.
+        $brut = (float) $fiche->montant_brut;
+        $net = (float) $fiche->montant_net;
+        $deductionsAppliquees = round($brut - $net, 2);
+        if ($brut <= 0.009) {
+            return null;
+        }
+
         $lignes = [
             [
                 'role' => 'charge_commission',
                 'sens' => 'debit',
-                'montant' => (float) $fiche->montant_brut,
-            ],
-            [
-                'role' => 'dette_tiers',
-                'sens' => 'credit',
-                'montant' => (float) $fiche->montant_net,
-                'tiers_type' => $fiche->beneficiaire_type,
-                'tiers_model' => $beneficiaire,
+                'montant' => $brut,
             ],
         ];
 
-        if ((float) $fiche->total_deductions > 0) {
+        if ($net > 0.009) {
+            $lignes[] = [
+                'role' => 'dette_tiers',
+                'sens' => 'credit',
+                'montant' => $net,
+                'tiers_type' => $fiche->beneficiaire_type,
+                'tiers_model' => $beneficiaire,
+            ];
+        }
+
+        if ($deductionsAppliquees > 0.009) {
             $lignes[] = [
                 'role' => 'avance_tiers_'.$fiche->beneficiaire_type,
                 'sens' => 'credit',
-                'montant' => (float) $fiche->total_deductions,
+                'montant' => $deductionsAppliquees,
                 'tiers_type' => $fiche->beneficiaire_type,
                 'tiers_model' => $beneficiaire,
             ];
