@@ -125,7 +125,9 @@ class UserTest extends TestCase
      * `comptabilite.annuler_paiement_salaire` (02/12/2026, annulation motivée d'un paiement de salaire,
      * décision D9, PAIE-011) = 262,
      * puis `logistique.changer_destination` (07/12/2026, changement de destination d'un transfert parti,
-     * ADR 0077) = 263.
+     * ADR 0077) = 263,
+     * puis `produits.ouvrir_valorisation` (15/12/2026, ouverture de la valorisation au CUMP,
+     * ADR 0079) = 264.
      */
     public function test_permissions_map_returns_211_keys(): void
     {
@@ -135,7 +137,7 @@ class UserTest extends TestCase
         $map = $user->permissionsMap();
 
         $this->assertCount(PermissionCatalog::totalCount(), $map);
-        $this->assertCount(263, $map);
+        $this->assertCount(264, $map);
     }
 
     public function test_permissions_map_keys_follow_resource_dot_action_format(): void

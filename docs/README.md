@@ -82,6 +82,7 @@ Chaque document technique indique en tête son **statut** :
 - [Écarts de quantités logistiques : motifs, journal et régularisation (en partie développé)](ecarts-logistiques.md)
 - [Disponibilité et alerte de stock faible](stock-alertes.md)
 - [Date métier des mouvements de stock](stock-mouvements-date.md)
+- [Valorisation du stock au coût moyen (CUMP)](stock-valorisation.md)
 - [Tableau de bord du stock](tableau-de-bord-stock.md)
 - [Tableau de bord des écarts de stock](tableau-de-bord-ecarts.md)
 - [Capacités de chargement des véhicules](capacites-vehicule.md)

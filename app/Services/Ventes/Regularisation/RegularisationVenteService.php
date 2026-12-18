@@ -28,6 +28,7 @@ use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\MouvementStockService;
 use App\Services\OtpService;
 use App\Services\Tresorerie\TresorerieDisponibiliteService;
+use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -416,6 +417,8 @@ class RegularisationVenteService
                     sourceType: CommandeVenteRetourLigne::class,
                     sourceId: $mouvementLigne->id,
                     userId: $user->id,
+                    // Valorisé à la valeur unitaire de la sortie de la ligne (ADR 0079, STK-022 b).
+                    valorisation: ContexteValorisation::retour(CommandeVenteLigne::class, $ligne->id, $commande->site_id),
                 );
             }
 
