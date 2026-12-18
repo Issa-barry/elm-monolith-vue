@@ -186,7 +186,9 @@ use App\Http\Controllers\Parrains\ParrainController;
 use App\Http\Controllers\PieceIdentiteController;
 use App\Http\Controllers\PrestataireController;
 use App\Http\Controllers\Produits\AjusterStockProduitController;
+use App\Http\Controllers\Produits\ApercuCategorieProduitController;
 use App\Http\Controllers\Produits\ArchiverProduitController;
+use App\Http\Controllers\Produits\Categories\ApercuSortiesCategorieController;
 use App\Http\Controllers\Produits\Categories\DestroyCategorieController;
 use App\Http\Controllers\Produits\Categories\IndexCategorieController;
 use App\Http\Controllers\Produits\Categories\StoreCategorieController;
@@ -887,6 +889,8 @@ Route::prefix('backoffice')->group(function () {
             Route::get('produits/categories', IndexCategorieController::class)->name('produits.categories.index');
             Route::post('produits/categories', StoreCategorieController::class)->name('produits.categories.store');
             Route::put('produits/categories/{categorie}', UpdateCategorieController::class)->name('produits.categories.update');
+            // Aperçu de l'effet d'un changement de réglage ou de parent (ADR 0079, STK-014).
+            Route::get('produits/categories/{categorie}/apercu-sorties', ApercuSortiesCategorieController::class)->name('produits.categories.apercu-sorties');
             Route::patch('produits/categories/{categorie}/toggle', ToggleCategorieController::class)->name('produits.categories.toggle');
             Route::delete('produits/categories/{categorie}', DestroyCategorieController::class)->name('produits.categories.destroy');
 
@@ -938,6 +942,9 @@ Route::prefix('backoffice')->group(function () {
             // Ouverture de la valorisation au CUMP d'une variante (ADR 0079).
             Route::post('produits/{produit}/variantes/{variante}/ouvrir-valorisation', OuvrirValorisationController::class)
                 ->name('produits.valorisation.ouvrir');
+            // Aperçu de l'effet d'un changement de catégorie sur les sorties (ADR 0079, STK-014).
+            Route::get('produits/{produit}/apercu-categorie', ApercuCategorieProduitController::class)
+                ->name('produits.apercu-categorie');
             Route::get('produits/{produit}/historique', HistoriqueProduitController::class)
                 ->name('produits.historique');
             Route::patch('produits/{produit}/archiver', ArchiverProduitController::class)

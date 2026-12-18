@@ -3,7 +3,8 @@
 - **Date** : 2026-12-15 (version 2, après la revue externe du même jour)
 - **Statut** : **proposé** — orientation validée par l'utilisateur le 15/12/2026. **P-VAL validé le
   15/12/2026** (CUMP à l'échelle de l'organisation, transit inclus) ; le **lot 1 (valorisation)**
-  est codé, non déployé ([stock-valorisation.md](../stock-valorisation.md)). Huit arbitrages
+  est codé, non déployé ([stock-valorisation.md](../stock-valorisation.md)) ; le **lot 2 (catalogue des
+  destinations de sortie)** est codé, non commité ([stock-destinations-sortie.md](../stock-destinations-sortie.md)). Huit arbitrages
   restent ouverts (section 14) ; les autres lots ne démarrent pas avant leur validation explicite.
 - **Périmètre** : catalogue (catégories), stock (valorisation, transferts, sorties), fiches
   Propriétaire, comptabilité, espace client. Premier cas d'usage : les pneus.
@@ -89,7 +90,7 @@ sont le premier paramétrage, jamais une fonction propre aux pneus.
 |---|---|
 | STK-001 | Chaque catégorie porte un réglage **« Sorties autorisées »** : `vehicule`, `interne`, `les_deux`, `aucune`, ou vide = **hérite** de la catégorie parente (`categories.parent_id`). |
 | STK-002 | Résolution : la catégorie du produit, puis ses parents, jusqu'à la première valeur renseignée. Racine sans valeur, ou produit **sans catégorie** (`produits.categorie_id` est facultatif) : `aucune`. Valeur par défaut sûre : un produit non configuré ne sort jamais par ce circuit. |
-| STK-003 | `aucune` : le produit ne sort que par ses circuits propres (vente, transfert logistique, transfert de stock, ajustement d'inventaire). **Un produit dont la catégorie autorise une destination ne se diminue par ajustement que pour un motif d'inventaire** : perte, casse, correction de stock (`MotifAjustementStock`). Les motifs « sortie exceptionnelle », « don » et « autre » sont refusés par le serveur pour ces produits : la consommation passe par une sortie. Le droit de diminuer reste régi par `DroitAjustementStock` ; l'ajustement est valorisé (STK-022) et visible au rapprochement. |
+| STK-003 | `aucune` : le produit ne sort que par ses circuits propres (vente, transfert logistique, transfert de stock, ajustement d'inventaire). **Une fois le circuit des sorties activé pour l'organisation (décision du 18/12/2026), un produit dont la catégorie autorise une destination ne se diminue par ajustement que pour un motif d'inventaire** : perte, casse, correction de stock (`MotifAjustementStock`). Les motifs « sortie exceptionnelle », « don » et « autre » sont refusés par le serveur pour ces produits : la consommation passe par une sortie. Le droit de diminuer reste régi par `DroitAjustementStock` ; l'ajustement est valorisé (STK-022) et visible au rapprochement. |
 | STK-004 | Pas de réglage par produit en V1 : un produit d'usage différent se range dans une autre catégorie. |
 | STK-005 | Le **type de produit** (`produit_types`) continue seul de dire si le produit est géré en stock (`gere_stock`) et s'il est achetable ; il n'intervient pas dans les destinations. Un produit non géré en stock ne sort jamais par ce circuit, quelle que soit sa catégorie. Les produits finis ne sortent pas par ce circuit parce que leur catégorie est réglée sur `aucune`. |
 
@@ -114,6 +115,17 @@ sont **à créer** (lot 2).
 | STK-013 | Une sortie **en cours** (demandée ou validée, pas encore remise) est **revérifiée à chaque étape**, dans la transaction de l'étape, après **lecture verrouillante de la chaîne de catégories** du produit (la catégorie et ses parents) : une modification concurrente de catégorie attend la fin de l'étape, ou l'étape voit la nouvelle règle. Si la destination n'est plus autorisée, l'étape est refusée avec un message qui nomme le produit et sa catégorie ; la demande peut être annulée. |
 | STK-014 | Avant d'enregistrer un changement de catégorie ou de réglage, l'écran indique son effet : nombre de produits concernés (héritage compris), quantité en stock, sorties en cours qui deviendraient refusées. Information seulement : le serveur applique STK-013. |
 | STK-015 | Permissions inchangées : `produits.update` pour la catégorie d'un produit, `categories.update` pour le réglage et le parent. |
+
+**Précisions du lot 2 (18/12/2026)** : le journal de la catégorie (STK-011) réutilise `audit_logs`
+(création et modification, parent et réglage). La lecture verrouillante de STK-013 se prend
+**après** le verrou de la ligne de stock du site, pour garder l’ordre site → produit de STK-026 ;
+l’ajustement (STK-003) lit la chaîne sans verrou, comme toute règle lue au moment de l’opération.
+L’aperçu (STK-014) ne compte pas encore les sorties en cours : leur décompte s’y ajoutera au lot 3,
+dès que le modèle des sorties existera. **Décision du 18/12/2026** : STK-003 ne s’applique qu’après
+l’**activation du circuit des sorties** pour l’organisation (date et auteur sur `organizations`,
+journal d’audit) ; avant, les ajustements gardent tous leurs motifs, à l’écran comme par l’API.
+L’activation (écran, permission) arrive avec le lot 3. L’écran d’historique d’une catégorie est
+reporté ; le journal est déjà enregistré.
 
 ## 2. Valorisation — CUMP (P-VAL validé le 15/12/2026)
 
@@ -323,7 +335,7 @@ Les lots 2 à 6 restent des propositions, soumises aux arbitrages de la section 
 |---|---|---|---|
 | 0 | Diagnostic production (`c:\tmp\diagnostic-pneus-stock.sql`), arbitrages | — | fait |
 | 1 | **Socle de valorisation au CUMP** : table et verrou, nature et valeur des mouvements, coût de réception, natures transmises par les transferts logistiques (perte à la réception, invalidation), retours et annulations, ouverture de la valorisation (déclarée ou à la première réception d'achat), commande de rapprochement en lecture seule, affichage du CUMP et des valeurs sur la fiche produit et dans l'historique (STK-020 à STK-029) | P-VAL | codé, non déployé |
-| 2 | Catalogue : `destinations_sortie`, héritage, audit de la catégorie, aperçu d'impact, limitation des motifs d'ajustement (STK-001 à STK-015) | 0 | proposé |
+| 2 | Catalogue : `categories.sorties_autorisees`, héritage, audit de la catégorie, aperçu d'impact, limitation des motifs d'ajustement (STK-001 à STK-015) | 0 | codé, non commité (sorties en cours de l’aperçu reportées au lot 3) |
 | 3 | Sorties : demande, validation par plafond, réservation, remise avec revérification du plafond, annulation, retour, PDF, règles de rôle | 1, 2, P-MOT, P-DEF | proposé |
 | 4 | Imputation : file des retenues, lignes de fiche, signature, comptabilité et rattrapage, espace client, onglet véhicule | 3, compte comptable, P-CPT, P-HF, P-PER, P-NEG | proposé |
 | 5 | Transferts de stock dépôt → agences, transit, clôture des non-reçus | 1, P-REC | proposé |
