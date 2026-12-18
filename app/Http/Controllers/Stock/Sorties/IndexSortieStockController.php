@@ -10,6 +10,7 @@ use App\Models\SortieStock;
 use App\Services\SiteScopeService;
 use App\Services\Stock\ActivationSortiesStockService;
 use App\Support\Periodes\Periode;
+use App\Support\Stock\Sorties\PerimetreConsultationSorties;
 use App\Support\Stock\Sorties\PresentationSortieStock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ use Inertia\Response;
  */
 class IndexSortieStockController extends Controller
 {
-    public function __invoke(Request $request, SiteScopeService $perimetre, PresentationSortieStock $presentation): Response
+    public function __invoke(Request $request, SiteScopeService $perimetre, PerimetreConsultationSorties $consultation, PresentationSortieStock $presentation): Response
     {
         $this->authorize('viewAny', SortieStock::class);
 
@@ -39,12 +40,7 @@ class IndexSortieStockController extends Controller
         $siteIds = array_values(array_filter((array) $request->input('site_ids', [])));
         $consultables = $perimetre->accessibleSiteIds($user);
 
-        $query = SortieStock::query()
-            ->where('organization_id', $orgId)
-            ->when($consultables->isNotEmpty() || ! $user->voitToutesLesAgences(), fn (Builder $q) => $q->where(fn (Builder $q) => $q
-                ->whereIn('site_id', $consultables->all() ?: [''])
-                ->orWhere('created_by', $user->id)
-                ->orWhere('validee_par', $user->id)))
+        $query = $consultation->appliquer(SortieStock::query(), $user)
             ->when($siteIds !== [], fn (Builder $q) => $q->whereIn('site_id', $siteIds))
             ->when($filters['statut'] ?? null, fn (Builder $q, string $statut) => $q->where('statut', $statut))
             ->when($filters['destination'] ?? null, fn (Builder $q, string $destination) => $q->where('destination', $destination))

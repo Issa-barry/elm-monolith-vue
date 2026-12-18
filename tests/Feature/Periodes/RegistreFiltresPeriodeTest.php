@@ -80,6 +80,7 @@ class RegistreFiltresPeriodeTest extends TestCase
     /** Routes à paramètre, couvertes par leur propre test. @var array<string, string> */
     public const COUVERTES_AILLEURS = [
         'vehicules.show' => 'tests/Feature/VehiculeSituationVentesTest.php',
+        'stock.sorties.pieces-vehicule' => 'tests/Feature/Stock/SortiesStockCircuitTest.php (JSON)',
         'users.show' => 'tests/Feature/Users/FicheAgentTest.php',
         'comptabilite.historique.entite' => 'tests/Feature/Periodes/RegistreFiltresPeriodeTest.php (JSON)',
         // Espace client : dates libres seulement, date de fin seule acceptée (contrat publié).

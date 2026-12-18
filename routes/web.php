@@ -340,6 +340,7 @@ use App\Http\Controllers\Stock\Sorties\CreateSortieStockController;
 use App\Http\Controllers\Stock\Sorties\EditSortieStockController;
 use App\Http\Controllers\Stock\Sorties\IndexSortieStockController;
 use App\Http\Controllers\Stock\Sorties\PdfSortieStockController;
+use App\Http\Controllers\Stock\Sorties\PiecesVehiculeController;
 use App\Http\Controllers\Stock\Sorties\RemettreSortieStockController;
 use App\Http\Controllers\Stock\Sorties\ShowSortieStockController;
 use App\Http\Controllers\Stock\Sorties\StoreRetourSortieStockController;
@@ -983,6 +984,8 @@ Route::prefix('backoffice')->group(function () {
             Route::patch('stock/sorties/{sortie}/annuler', AnnulerSortieStockController::class)->name('stock.sorties.annuler');
             Route::post('stock/sorties/{sortie}/retours', StoreRetourSortieStockController::class)->name('stock.sorties.retours.store');
             Route::get('stock/sorties/{sortie}/pdf', PdfSortieStockController::class)->name('stock.sorties.pdf');
+            // Onglet « Pièces » de la fiche véhicule (STK-068) : sorties remises vers ce véhicule.
+            Route::get('vehicules/{vehicule}/pieces', PiecesVehiculeController::class)->name('stock.sorties.pieces-vehicule');
 
             // Galerie photo produit — indépendante du formulaire principal, cf.
             // Produits\Medias\*.
