@@ -64,7 +64,7 @@ alerte à traiter (standard A8, rien n'est bloqué). Ici : la carte « Alertes s
 | En transit | quantités chargées des transferts au statut Transit vers les agences du filtre ; nombre de transferts | `transfert_lignes`, `transferts_logistiques` |
 | Alertes stock | couples article × agence **disponibles et à alerte active** dont le statut n'est pas « Disponible » ; ruptures, stocks faibles, négatifs | règle des badges (STOCK-ALERTE-007) |
 | Entrées / Sorties | mouvements de la période, hors paires annulées | `mouvements_stock` (date métier `date`) |
-| Pertes et casses | sorties aux motifs Perte et Casse | idem |
+| Pertes et casses | sorties aux motifs Perte et Casse, ajustements manuels et pertes déclarées au chargement d'une vente ou d'un transfert (ADR 0081, ECLOG-008, depuis le 18/12/2026) | idem |
 | Écarts de réception | manquants et surplus des transferts arrivés sur la période (`date_arrivee_reelle`) vers les agences du filtre : reçu + retourné − chargé ; plus de surplus pour les réceptions postérieures à l'ADR 0081 (D3) | `TransfertLigne::ecart`, jamais remis en stock (ADR 0032) |
 
 - **Statut** : `StockStatutService::statutPour(disponible, seuil)` — négatif, rupture, stock faible
