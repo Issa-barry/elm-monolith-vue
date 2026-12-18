@@ -1,8 +1,9 @@
 # Écarts de quantités logistiques
 
 > **Statut** : en partie développé, pas encore déployé (voir « Mise en œuvre ») · **Dernière
-> vérification** : 17/12/2026 (D2 révisée : surplus accepté à la réception d'une vente), d'après `App\Support\Stock\Ecarts`, `JournalEcartsService`,
-> `RegularisationEcartsService` et `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert}Test.php`
+> vérification** : 18/12/2026 (régularisation des transferts, compensation, REGUL-006), d'après
+> `App\Support\Stock\Ecarts`, `JournalEcartsService`, `RegularisationEcartsService` et
+> `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert,RegularisationEcartsTransfert}Test.php`
 
 Ce document décrit comment un écart de quantité est constaté, qualifié, tracé et régularisé au
 chargement et à la réception. Décision et raisons :
@@ -22,7 +23,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
 | Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens | en place, un motif par ligne ; la répartition entre plusieurs motifs passe par l'API |
 | Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
-| Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | à venir |
+| Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | en place (18/12/2026), web seulement |
 | Contrôle strict de l'API activé par un réglage | à venir |
 
 ## Les quatre étapes
@@ -129,9 +130,18 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   source est insuffisant : l'inventaire de la source est à faire d'abord.
 - **REGUL-005** — Une décision n'est jamais modifiée. Elle s'annule par **compensation**
   (`logistique.annuler_regularisation`, motif obligatoire) : contre-mouvements et décision
-  d'annulation au journal ; la part redevient « en attente ».
+  d'annulation au journal ; la part redevient « en attente ». Une décision ne se compense qu'une
+  fois ; une compensation ne se compense pas (une nouvelle décision se prend à la place). Les
+  mouvements de la décision sont annulés par contre-mouvements (`annule_par_id`). Un retour au site
+  source (REGUL-009) se compense aussi : sortie au site source rattachée à la compensation (l'entrée
+  du retour reste au journal) et quantité retournée de la ligne diminuée d'autant. Une compensation
+  qui retirerait du stock un site où la marchandise n'est plus disponible est refusée : le stock se
+  corrige d'abord par un ajustement d'inventaire.
 - **REGUL-006** — Tant qu'une décision avec mouvement n'est pas compensée, la réception ne peut pas
-  être invalidée.
+  être invalidée. Tranché le 18/12/2026 par le propriétaire du produit : cela vaut aussi pour un
+  retour après la réception ; toute correction passe par une compensation tracée. Un classement
+  sans suite, sans mouvement, ne bloque pas l'invalidation. Le refus est relu sous le verrou du
+  transfert, sur le web comme par l'API.
 - **REGUL-007** — Une régularisation ne crée ni ne modifie aucune commission et ne bloque pas la
   clôture du transfert ; une part en attente reste visible après la clôture.
 - **REGUL-008** — L'utilisateur doit couvrir chaque site dont le stock bouge : affecté au site, ou
@@ -142,17 +152,40 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   documentée ne peut pas revenir en stock par un retour. Le retour pendant la livraison (TRANSIT)
   ne change pas.
 - **REGUL-010** — La quantité d'une décision, retour compris, ne dépasse jamais la quantité de la
-  part encore en attente. Elle est relue sous le verrou du transfert, déjà pris par la réception,
+  part encore en attente. L'écran envoie aussi la quantité en attente qu'il affichait : si elle a
+  changé entre-temps (double envoi, autre décision, retour), la décision est refusée. Elle est relue sous le verrou du transfert, déjà pris par la réception,
   le retour et l'invalidation : deux décisions simultanées sur la même part ne peuvent pas toutes
   deux aboutir, et une même quantité n'est jamais régularisée deux fois. Toute correction ultérieure
   passe par une compensation (REGUL-005).
+
+### Mise en œuvre de la régularisation (18/12/2026)
+
+- Écran : section « Écarts à régulariser » de l'onglet Lignes de la fiche du transfert. Par part :
+  produit, motif, quantité, quantité en attente, statut, auteur et date du constat, véhicule,
+  commentaire, décisions prises et compensations. L'équipe du constat n'a pas de nom affichable :
+  son identifiant est conservé dans les données de la fiche et de l'historique (décision du
+  18/12/2026). Les boutons « Régulariser » et « Compenser » ne
+  s'affichent qu'à qui a la permission et couvre les sites concernés.
+- Statut d'une part : **En attente** tant qu'une quantité reste à décider, **Classé sans suite**
+  si seuls des classements la couvrent, **Régularisé** sinon ; relu après chaque décision ou
+  compensation.
+- Mouvements : chaque mouvement d'une décision a pour origine la décision elle-même
+  (`source_type` = `EcartRegularisation`) ; il s'affiche dans l'historique du stock et Stat-Stock
+  sous « Écart logistique (décision) — référence du transfert » (clé `ecart_logistique`).
+- Historique du transfert : `regularisation_decidee` et `regularisation_compensee` (produit, motif
+  de l'écart, décision, quantité, commentaire ou motif, sites touchés, identifiants de l'équipe et
+  du véhicule du constat).
+- Permissions : préréglage du seul rôle `admin_entreprise` (seeder et migration de données du
+  18/12/2026), jamais du manager (décision du 18/12/2026 : elles touchent au stock) ; les autres
+  rôles les reçoivent explicitement depuis « Rôles et permissions ». Le classement sans suite,
+  sans mouvement, ne demande aucun rattachement à un site.
 
 ## Journal
 
 | Table | Une ligne par | Contenu |
 |---|---|---|
 | `ecarts_saisies` | ligne d'opération × étape × passage | organisation, étape, ligne et opération d'origine, produit, site du constat, site d'origine, référence, saisie, écart, sens, auteur, équipe, véhicule, date ; statut actif / remplacé / annulé avec auteur, date et motif |
-| `ecarts_repartitions` | motif d'une saisie | motif, quantité, commentaire, traitement, mouvement de perte éventuel, statut de régularisation (en attente, régularisé, classé sans suite) |
+| `ecarts_repartitions` | motif d'une saisie | motif, quantité, commentaire, traitement, mouvement de perte éventuel, statut de régularisation (`en_attente`, `regularisee`, `classee_sans_suite`) |
 | `ecarts_regularisations` | décision | part, décision, quantité, mouvements créés, auteur, date, commentaire ; décision compensée et décision de compensation |
 
 - **JOURNAL-001** — Aucune ligne n'est supprimée ni réécrite. Seuls les champs d'annulation d'une

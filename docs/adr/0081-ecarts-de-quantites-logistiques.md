@@ -5,8 +5,9 @@
   produit le 15/12/2026. Codé le 15/12/2026, non déployé : qualification, plafonds, journal,
   remplacement et annulation, excédent par l'API, retour après réception (D18), écrans sans type
   modifiable. Sortie des pertes au chargement et leur annulation (section 8) codées le
-  18/12/2026. Restent : décisions de régularisation et compensation, permissions, contrôle strict
-  de l'API (cf. « Mise en œuvre » dans
+  18/12/2026. Décisions de régularisation, compensation, blocage de l'invalidation (REGUL-006,
+  tranché le 18/12/2026 : aussi après un retour régularisé) et permissions codés le 18/12/2026.
+  Restent : composant de saisie commun, contrôle strict de l'API (cf. « Mise en œuvre » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
@@ -172,7 +173,8 @@ idempotente (`annule_par_id`) : aucune double réintégration.
 - Trois permissions nouvelles et indépendantes, sans permission implicite ni dispense de rôle :
   `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance`,
   `logistique.annuler_regularisation`. L'utilisateur doit en plus couvrir chaque site dont le stock
-  bouge (affecté au site, ou agissant sur toutes les agences).
+  bouge (affecté au site, ou agissant sur toutes les agences). Préréglage : rôle `admin_entreprise`
+  seul (18/12/2026).
 
 ### 10. Commissions
 

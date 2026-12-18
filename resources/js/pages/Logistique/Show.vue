@@ -26,6 +26,9 @@ import ChangerDestinationDialog, {
     type DestinationPossible,
     type MotifChangementDestination,
 } from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
+import EcartsARegulariser, {
+    type Regularisations,
+} from '@/pages/Logistique/partials/EcartsARegulariser.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -222,6 +225,7 @@ const props = defineProps<{
     contexte: 'transferts' | 'receptions';
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    regularisations: Regularisations;
     can_avancer: boolean;
     can_valider_reception: boolean;
     can_annuler: boolean;
@@ -739,6 +743,8 @@ function activiteDotClass(action: string): string {
     if (action === 'versement_effectue') return 'bg-purple-500';
     if (action === 'destination_changee') return 'bg-sky-500';
     if (action === 'reception_saisie_effacee') return 'bg-zinc-400';
+    if (action === 'regularisation_decidee') return 'bg-emerald-500';
+    if (action === 'regularisation_compensee') return 'bg-amber-500';
     return 'bg-primary';
 }
 </script>
@@ -1489,6 +1495,18 @@ function activiteDotClass(action: string): string {
                             </li>
                         </ul>
                     </div>
+
+                    <!-- Écarts à régulariser, décisions et compensations (ADR 0081) -->
+                    <EcartsARegulariser
+                        v-if="
+                            activeDetailTab === 'lignes' &&
+                            regularisations.parts.length
+                        "
+                        :transfert-id="transfert.id"
+                        :regularisations="regularisations"
+                        :site-source-nom="transfert.site_source_nom"
+                        :site-destination-nom="transfert.site_destination_nom"
+                    />
 
                     <!-- ══ Commission logistique ═══════════════════════════════════════ -->
                     <div
@@ -2506,6 +2524,37 @@ function activiteDotClass(action: string): string {
                                 ({{ (activite.details.lignes ?? []).length }}
                                 ligne(s)) effacée : la nouvelle destination
                                 saisit sa propre réception.
+                            </p>
+                            <!-- Régularisation d'un écart ou sa compensation (ADR 0081) : détail figé -->
+                            <p
+                                v-if="
+                                    (activite.action ===
+                                        'regularisation_decidee' ||
+                                        activite.action ===
+                                            'regularisation_compensee') &&
+                                    activite.details
+                                "
+                                class="mt-1.5 text-xs"
+                                data-testid="activite-detail-regularisation"
+                            >
+                                {{ activite.details.produit }} ·
+                                {{ activite.details.motif_ecart }} :
+                                {{ activite.details.decision_label }}
+                                ({{ activite.details.quantite }})
+                                <span
+                                    v-if="activite.details.commentaire"
+                                    class="text-muted-foreground"
+                                >
+                                    —
+                                    {{
+                                        activite.action ===
+                                        'regularisation_compensee'
+                                            ? 'motif'
+                                            : 'commentaire'
+                                    }}
+                                    : «
+                                    {{ activite.details.commentaire }} »</span
+                                >
                             </p>
                             <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
                             <DetailEtapeActivite

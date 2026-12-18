@@ -3,8 +3,10 @@
 namespace App\Policies;
 
 use App\Enums\StatutTransfert;
+use App\Models\EcartRegularisation;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Support\Stock\Ecarts\DecisionRegularisation;
 
 class TransfertLogistiquePolicy
 {
@@ -177,6 +179,38 @@ class TransfertLogistiquePolicy
             && $user->isAssignedToSite($transfert->site_source_id);
     }
 
+    /**
+     * Prendre une décision de régularisation d'un écart depuis la fiche (ADR 0081, REGUL-003,
+     * REGUL-008). Chaque décision a sa permission, indépendante, sans dispense de rôle ; l'utilisateur
+     * doit en plus couvrir chaque site dont le stock bouge (affecté au site, ou agissant sur toutes
+     * les agences). L'état (accord de la réception, quantité en attente, stock) est relu par
+     * RegularisationEcartsService sous verrou.
+     */
+    public function deciderRegularisation(User $user, TransfertLogistique $transfert, DecisionRegularisation $decision): bool
+    {
+        if (! $decision->estDeFiche() || ! $user->can($decision->permission())) {
+            return false;
+        }
+
+        return $this->sameOrganization($user, $transfert)
+            && $this->couvreSites($user, $transfert, array_keys($decision->mouvements()));
+    }
+
+    /**
+     * Compenser une décision (REGUL-005) : `logistique.annuler_regularisation`, et les sites dont les
+     * contre-mouvements touchent le stock (ceux de la décision ; le site source pour un retour).
+     */
+    public function compenserRegularisation(User $user, TransfertLogistique $transfert, EcartRegularisation $regularisation): bool
+    {
+        if (! $user->can(DecisionRegularisation::PERMISSION_ANNULER)) {
+            return false;
+        }
+
+        return $this->sameOrganization($user, $transfert)
+            && $regularisation->organization_id === $transfert->organization_id
+            && $this->couvreSites($user, $transfert, array_keys($regularisation->decision->mouvements()));
+    }
+
     public function validerReceptionAdmin(User $user, TransfertLogistique $transfert): bool
     {
         return $transfert->isReception()
@@ -211,5 +245,22 @@ class TransfertLogistiquePolicy
     private function sameOrganization(User $user, TransfertLogistique $transfert): bool
     {
         return $user->organization_id === $transfert->organization_id;
+    }
+
+    /** @param  list<'source'|'destination'>  $cotes */
+    private function couvreSites(User $user, TransfertLogistique $transfert, array $cotes): bool
+    {
+        if ($user->agitSurToutesLesAgences()) {
+            return true;
+        }
+
+        foreach ($cotes as $cote) {
+            $siteId = $cote === 'source' ? $transfert->site_source_id : $transfert->site_destination_id;
+            if ($siteId === null || ! $user->isAssignedToSite($siteId)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

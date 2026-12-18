@@ -13,6 +13,7 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Notifications\StockAlerteNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -563,6 +564,36 @@ class MouvementStockService
         foreach ($mouvements as $mouvement) {
             self::annulerMouvement($mouvement);
         }
+    }
+
+    /**
+     * Annule tous les mouvements d'une origine, entrées et sorties, par contre-mouvements (cf.
+     * annulerMouvement()) : compensation d'une décision de régularisation d'écart (ADR 0081,
+     * REGUL-005). Les contre-mouvements, qui portent la même origine, ne sont jamais annulés à leur
+     * tour. Idempotent : un mouvement déjà annulé est un no-op.
+     *
+     * @return Collection<int, MouvementStock> mouvements annulés par cet appel
+     */
+    public static function annulerMouvementsDeSource(string $sourceType, string $sourceId): Collection
+    {
+        $mouvements = MouvementStock::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->whereNull('annule_par_id')
+            ->get();
+
+        $contreMouvements = MouvementStock::where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->whereNotNull('annule_par_id')
+            ->pluck('annule_par_id')
+            ->all();
+
+        $aAnnuler = $mouvements->reject(fn (MouvementStock $m) => in_array($m->id, $contreMouvements, true))->values();
+
+        foreach ($aAnnuler as $mouvement) {
+            self::annulerMouvement($mouvement);
+        }
+
+        return $aAnnuler;
     }
 
     /**
