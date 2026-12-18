@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import {
     MOTIFS_AUGMENTATION,
     MOTIFS_DIMINUTION,
+    MOTIFS_DIMINUTION_INVENTAIRE,
 } from '@/shared/motifs-ajustement-stock';
 import { useForm } from '@inertiajs/vue3';
 import { ArrowDown, ArrowUp, Lock, Package } from 'lucide-vue-next';
@@ -38,6 +39,9 @@ interface ProduitMin {
      * le sélecteur de variante ne s'affiche jamais (cf. Produits/Index.vue qui redirige les
      * produits à variantes vers la fiche produit plutôt que d'ouvrir ce modal). */
     variantes?: VarianteMin[];
+    /** Circuit des sorties activé et catégorie qui autorise une sortie (ADR 0079, STK-003) : diminution
+     * pour motif d'inventaire seulement. Le serveur refuse les autres motifs dans tous les cas. */
+    diminution_inventaire_seulement?: boolean;
 }
 
 interface Site {
@@ -189,7 +193,12 @@ const direction = computed<'augmenter' | 'diminuer' | ''>(() => {
 
 const motifOptions = computed(() => {
     if (direction.value === 'augmenter') return MOTIFS_AUGMENTATION;
-    if (direction.value === 'diminuer') return MOTIFS_DIMINUTION;
+    if (direction.value === 'diminuer')
+        return props.produit.diminution_inventaire_seulement
+            ? MOTIFS_DIMINUTION.filter((o) =>
+                  MOTIFS_DIMINUTION_INVENTAIRE.includes(o.value),
+              )
+            : MOTIFS_DIMINUTION;
     return [];
 });
 
@@ -546,6 +555,18 @@ function submit() {
                     class="text-xs text-destructive"
                 >
                     {{ form.errors.motif_type }}
+                </p>
+                <p
+                    v-else-if="
+                        direction === 'diminuer' &&
+                        produit.diminution_inventaire_seulement
+                    "
+                    class="text-xs text-muted-foreground"
+                    data-testid="stock-motif-inventaire"
+                >
+                    Ce produit sort du stock par un bon de sortie : une
+                    diminution par ajustement n’est possible que pour perte,
+                    casse ou correction de stock.
                 </p>
             </div>
 

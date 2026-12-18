@@ -15,6 +15,7 @@ use App\Services\AuditLogService;
 use App\Services\MediaService;
 use App\Services\MouvementStockService;
 use App\Services\ProduitService;
+use App\Services\Stock\DestinationsSortieService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -203,6 +204,9 @@ class ProduitController extends Controller
             ]);
         }
 
+        // STK-003 (ADR 0079), une fois le circuit des sorties activé : catégorie qui autorise une sortie → diminution pour motif d'inventaire seulement.
+        DestinationsSortieService::controlerMotifAjustement($produit, $hasAugmenter ? 'entree' : 'sortie', MotifAjustementStock::from($data['motif_type']));
+
         $notes = MotifAjustementStock::from($data['motif_type'])->toNotesString($data['motif_detail'] ?? '');
 
         if ($hasAugmenter) {
@@ -245,6 +249,8 @@ class ProduitController extends Controller
         return array_filter([
             'nom' => $produit->nom,
             'type' => $produit->produitType?->nom,
+            // Catégorie tracée (ADR 0079, STK-011) : elle décide des destinations de sortie du produit.
+            'categorie' => $produit->categorie?->nom,
             'statut' => $produit->statut?->label(),
             'prix_vente' => $variante?->prix_vente,
             'prix_achat' => $variante?->prix_achat,
