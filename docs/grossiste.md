@@ -276,6 +276,8 @@ seul le MÉCANISME de réception est désormais partagé) :
   `onFactureVenteEncaissee()`/`onFactureVenteEncaissementRetire()` deviennent des no-op pour ces
   commandes) et `CommissionEnveloppeGenerator::contexteDepuisCommandeVente()` (calcule désormais
   sur `quantite_livree`, jamais `quantite_chargee`, pour toute commande à réception explicite).
+  Depuis l'ADR 0081 (D2, 15/12/2026), la quantité acceptée ne dépasse jamais la quantité chargée
+  nette des retours : ni facture ni commission au-delà de ce qui est sorti du stock.
 - **Conséquence sur le déclenchement de la commission Transfert grossiste** (chantier précédent,
   même jour) : elle ne naît plus au chargement mais à la validation de réception —
   `CommissionTriggerService::onReceptionValidee()` (ex-`onReceptionDistributionValidee()`, renommé

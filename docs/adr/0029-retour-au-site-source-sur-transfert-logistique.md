@@ -2,7 +2,9 @@
 
 - **Date** : 2026-10-16
 - **Statut** : accepté le 2026-10-16 (arbitrages A1 à A5 validés par le propriétaire du produit) —
-  lot 1 (backend) et lot 2 (écran) livrés le 2026-10-16
+  lot 1 (backend) et lot 2 (écran) livrés le 2026-10-16 — **A1 remplacé** et retour après la
+  réception limité par l'[ADR 0081](0081-ecarts-de-quantites-logistiques.md) (D3, D18), codé le
+  2026-12-15
 - **Périmètre** : `TransfertLogistique`, retour au site source avant clôture — cf.
   [retour-transfert.md](../retour-transfert.md)
 - **S'inspire de** : [ADR 0003](0003-retour-de-livraison-avant-encaissement.md) (retour de livraison
@@ -28,13 +30,18 @@ distincte, motif obligatoire, l'enregistrement par un utilisateur habilité vaut
    ANNULE, CLOTURE et RETOURNE. Source de vérité unique : `TransfertLogistique::raisonRetourImpossible()`.
 3. **Quantités** — notations C = chargée, R = reçue, T = retournée (cumul) :
    - en TRANSIT (réception non effective) : retournable = C − T ;
-   - en RECEPTION : retournable = C − R − T (seul le non-reçu peut revenir) ;
-   - à la réception (TRANSIT → RECEPTION), si T > 0 : R ≤ C − T. Si T = 0, la règle antérieure
-     s'applique, surplus compris (**A1**) ;
+   - en RECEPTION : retournable = C − R − T (seul le non-reçu peut revenir). Depuis l'ADR 0081
+     (D18), pour une réception écrite au journal des écarts, seulement les parts « Ramené au site
+     source » ou « Erreur de chargement » encore en attente ; le retour vaut alors décision de
+     régularisation, tracée au journal ;
+   - à la réception (TRANSIT → RECEPTION) : R ≤ C − T dans tous les cas (ADR 0081, D3). Jusqu'à
+     l'ADR 0081, un surplus restait permis quand T = 0 (**A1**, remplacé) ; l'excédent physique se
+     déclare désormais à part et reste hors stock ;
    - **écart = R + T − C** (manquant si négatif, surplus si positif) — identique à l'ancien R − C
      quand T = 0, donc aucun historique ne change. Le type d'écart qualifie cet écart net ;
    - l'invalidation d'une réception reste permise (**A2**) : le transfert revient en TRANSIT, les
-     retours restent acquis, la nouvelle réception est bornée à C − T.
+     retours restent acquis, la nouvelle réception est bornée à C − T. Depuis l'ADR 0081, la
+     saisie d'écart invalidée reste au journal avec le statut « remplacé » (JOURNAL-002).
 4. **Stock** : une ENTRÉE au **site source** par ligne de retour
    (`MouvementStockService::reintegrerRetour()`, source `TransfertRetourLigne`), la SORTIE du départ
    reste intacte. Aucun filtre sur le type de produit, symétrique de `enregistrerSortieSource()`. La
@@ -74,7 +81,8 @@ distincte, motif obligatoire, l'enregistrement par un utilisateur habilité vaut
 - **Réintégrer au site destination / traiter le renvoi après réception comme un retour** : c'est un
   transfert inverse, à étudier séparément.
 - **Recalculer la commission comme en Vente** : contraire à COMM-007 sans décision explicite.
-- **Toujours borner R à C − T** : aurait supprimé le surplus, écart aujourd'hui prévu.
+- **Toujours borner R à C − T** : aurait supprimé le surplus, écart alors prévu. Retenu ensuite par
+  l'ADR 0081 (D3), avec une déclaration d'excédent à part.
 - **Refuser l'invalidation dès qu'un retour existe** : bloquant sans nécessité, la borne à la
   nouvelle réception suffit à garder les quantités cohérentes.
 

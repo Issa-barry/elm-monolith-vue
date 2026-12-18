@@ -103,9 +103,11 @@ même principe de barème dynamique au transfert logistique interne.
   - Écart de réception vs chargement : décision produit du 30/08/2026, la facture est
     **recalculée sur le réceptionné**, jamais figée au chargement — le client n'est jamais facturé
     au-delà de ce qu'il a accepté (garde-fou : refusé si le nouveau total tomberait sous ce qui est
-    déjà encaissé). Contrairement à l'écart de chargement, un écart de réception ne réajuste
+    déjà encaissé). Contrairement à l'écart de chargement, un manquant de réception ne réajuste
     **jamais** le stock physique — les unités refusées restent sorties du stock, leur sort
-    physique est traité hors de ce système.
+    physique est traité hors de ce système. Un surplus accepté par le client (plus que le chargé,
+    ADR 0081, D2 révisée le 17/12/2026) est facturé, commissionné et sort du stock du site à la
+    validation de la réception ([ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-013).
   - Commission d'une commande à réception explicite : la validation de réception est son
     **unique** déclencheur, jamais conditionné au paramètre organisation
     `Parametre::getDeclencheurCommissionVente()` (qui ne régit plus que les commandes sans

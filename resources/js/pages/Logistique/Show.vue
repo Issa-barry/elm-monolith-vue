@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
+import DetailEtapeActivite from '@/components/commande-vente/DetailEtapeActivite.vue';
+import MotifEcartSelect from '@/components/stock/MotifEcartSelect.vue';
+import SensEcartBadge from '@/components/stock/SensEcartBadge.vue';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -8,12 +11,16 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { lignesRetour, texteRetour } from '@/lib/activiteVente';
 import {
+    type CatalogueMotifsEcart,
     calculerEcart,
     classeEcart,
+    ecartsSaisis,
     erreursSaisie,
     formaterEcart,
     motifObligatoire,
+    motifsProposes,
 } from '@/lib/saisieQuantites';
 import ChangerDestinationDialog, {
     type DestinationPossible,
@@ -45,7 +52,6 @@ import {
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
-import InputText from 'primevue/inputtext';
 import { useToast } from 'primevue/usetoast';
 import {
     computed,
@@ -200,11 +206,6 @@ interface CommissionLivreurGenerique {
     statut_dot_class: string;
 }
 
-interface TypeEcartOption {
-    value: string;
-    label: string;
-}
-
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 interface Activite {
@@ -219,7 +220,8 @@ interface Activite {
 const props = defineProps<{
     transfert: Transfert;
     contexte: 'transferts' | 'receptions';
-    types_ecart: TypeEcartOption[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
     can_avancer: boolean;
     can_valider_reception: boolean;
     can_annuler: boolean;
@@ -393,7 +395,8 @@ interface ChargementLigne {
     quantite_demandee: number | null;
     /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
     quantite_chargee: number | null;
-    motif_ecart_chargement: string;
+    motif: string | null;
+    commentaire: string;
 }
 const chargementLignes = ref<ChargementLigne[]>([]);
 
@@ -406,7 +409,8 @@ watch(showChargementDialog, (open) => {
             produit_nom: l.produit_nom,
             quantite_demandee: l.quantite_demandee,
             quantite_chargee: null,
-            motif_ecart_chargement: '',
+            motif: null,
+            commentaire: '',
         }));
     }
 });
@@ -460,7 +464,8 @@ function submitChargement() {
             article: l.produit_nom,
             quantite: l.quantite_chargee,
             ecart: ecartChargement(l),
-            motif: l.motif_ecart_chargement,
+            motif: l.motif,
+            commentaire: l.commentaire,
         })),
     );
     if (dialogErrors.value.length) return;
@@ -469,10 +474,15 @@ function submitChargement() {
     router.post(
         `/backoffice/logistique/${props.transfert.id}/statut/avancer`,
         {
+            // Le sens n'est jamais envoyé : le serveur le calcule (ADR 0081, ECLOG-001).
             lignes: chargementLignes.value.map((l) => ({
                 id: l.id,
                 quantite_chargee: l.quantite_chargee,
-                motif_ecart_chargement: l.motif_ecart_chargement.trim() || null,
+                ecarts: ecartsSaisis(
+                    ecartChargement(l),
+                    l.motif,
+                    l.commentaire,
+                ),
             })),
         },
         {
@@ -2075,7 +2085,8 @@ function activiteDotClass(action: string): string {
         >
             <p class="mb-4 text-sm text-muted-foreground">
                 Renseignez les quantités réellement chargées dans le véhicule (0
-                si rien n'a été chargé). Tout écart doit avoir un motif.
+                si rien n'a été chargé). Le type d'écart est calculé ;
+                choisissez le motif de tout écart.
             </p>
             <div
                 v-if="dialogErrors.length"
@@ -2100,6 +2111,7 @@ function activiteDotClass(action: string): string {
                             Qté chargée
                         </th>
                         <th class="px-2 pb-2 text-center font-medium">Écart</th>
+                        <th class="px-2 pb-2 text-left font-medium">Type</th>
                         <th class="pb-2 text-left font-medium">Motif</th>
                     </tr>
                 </thead>
@@ -2135,19 +2147,26 @@ function activiteDotClass(action: string): string {
                         >
                             {{ formaterEcart(ecartChargement(l)) }}
                         </td>
+                        <td data-label="Type" class="px-2 py-2.5">
+                            <SensEcartBadge :ecart="ecartChargement(l)" />
+                        </td>
                         <td data-label="Motif" data-wide class="py-2.5">
-                            <InputText
-                                :aria-label="`Motif : ${l.produit_nom}`"
-                                v-model="
-                                    chargementLignes[idx].motif_ecart_chargement
+                            <MotifEcartSelect
+                                v-model:motif="chargementLignes[idx].motif"
+                                v-model:commentaire="
+                                    chargementLignes[idx].commentaire
                                 "
-                                :placeholder="
+                                :options="
+                                    motifsProposes(
+                                        motifs_ecart,
+                                        'chargement_transfert',
+                                        ecartChargement(l),
+                                    )
+                                "
+                                :article="l.produit_nom"
+                                :obligatoire="
                                     motifObligatoire(ecartChargement(l))
-                                        ? 'Motif (obligatoire)…'
-                                        : 'Motif (optionnel)…'
                                 "
-                                :maxlength="500"
-                                class="w-full"
                             />
                         </td>
                     </tr>
@@ -2206,7 +2225,7 @@ function activiteDotClass(action: string): string {
             :transfert-id="transfert.id"
             :destination-attendue-id="transfert.site_destination_id"
             :lignes="transfert.lignes"
-            :types-ecart="types_ecart"
+            :motifs-ecart="motifs_ecart"
         />
 
         <!-- ══ Dialog : Approuver la réception (validation admin, génère la
@@ -2488,6 +2507,41 @@ function activiteDotClass(action: string): string {
                                 ligne(s)) effacée : la nouvelle destination
                                 saisit sa propre réception.
                             </p>
+                            <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
+                            <DetailEtapeActivite
+                                :action="activite.action"
+                                :details="activite.details"
+                            />
+                            <ul
+                                v-if="
+                                    (activite.action === 'retour_enregistre' ||
+                                        activite.action === 'retourne') &&
+                                    lignesRetour(activite.details?.lignes)
+                                        .length
+                                "
+                                class="mt-1.5 space-y-0.5 text-xs tabular-nums"
+                                data-testid="activite-detail-retour"
+                            >
+                                <li
+                                    v-for="(l, i) in lignesRetour(
+                                        activite.details?.lignes,
+                                    )"
+                                    :key="i"
+                                >
+                                    {{ texteRetour(l) }}
+                                </li>
+                                <li
+                                    v-if="activite.details?.motif"
+                                    class="text-muted-foreground"
+                                >
+                                    Motif : {{ activite.details.motif
+                                    }}<span v-if="activite.details.commentaire">
+                                        ({{
+                                            activite.details.commentaire
+                                        }})</span
+                                    >
+                                </li>
+                            </ul>
                             <time
                                 class="mt-1 block text-xs text-muted-foreground/80"
                                 >{{ activite.created_at }}</time

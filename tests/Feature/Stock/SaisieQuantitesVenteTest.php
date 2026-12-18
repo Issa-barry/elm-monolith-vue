@@ -6,6 +6,7 @@ use App\Enums\NatureOperation;
 use App\Enums\StatutCommandeVente;
 use App\Models\CommandeVente;
 use App\Models\CommandeVenteLigne;
+use App\Models\EcartSaisie;
 use App\Models\MouvementStock;
 use App\Models\Site;
 use App\Models\VarianteStock;
@@ -151,6 +152,7 @@ class SaisieQuantitesVenteTest extends TestCase
             VarianteStock::orderBy('id')->pluck('qte_stock')->all(),
             MouvementStock::count(),
             $commande->activites()->count(),
+            EcartSaisie::where('statut', EcartSaisie::STATUT_ACTIF)->count(),
         ];
     }
 
@@ -202,11 +204,34 @@ class SaisieQuantitesVenteTest extends TestCase
         [$commande, $champs] = $this->aLEtape($etape);
         $avant = $this->etat($commande);
 
-        foreach ([[0, null, '-10'], [9, '   ', '-1'], [11, null, '+1']] as [$quantite, $motif, $ecart]) {
+        // Un surplus exige aussi un motif à la réception (ADR 0081, D2 révisée le 17/12/2026).
+        $cas = [[0, null, '-10'], [9, '   ', '-1'], [11, null, '+1']];
+
+        foreach ($cas as [$quantite, $motif, $ecart]) {
             $this->poster($commande, $this->saisie($commande, $champs, [10, $quantite], $motif))
                 ->assertSessionHasErrors(['statut' => "« Bidon » : indiquez le motif de l'écart ({$ecart})."]);
             $this->assertEquals($avant, $this->etat($commande));
         }
+    }
+
+    /**
+     * ADR 0081, D2 révisée le 17/12/2026 : le client peut accepter plus que le chargé ; l'ancien
+     * écran (motif libre → « Autre ») est accepté, le surplus est facturé et sort du stock.
+     */
+    public function test_la_reception_d_une_vente_accepte_un_surplus_motive(): void
+    {
+        $commande = $this->enLivraison();
+
+        $this->poster($commande, $this->saisie($commande, self::RECEPTION, [10, 11], 'Ajout du client'))
+            ->assertSessionHasNoErrors();
+
+        [, $bidon] = $this->lignes($commande);
+        $this->assertSame(11, $bidon->quantite_livree);
+        $this->assertSame(StatutCommandeVente::LIVREE, $commande->fresh()->statut);
+        $this->assertSame(
+            [90, 89],
+            array_map(fn (string $id) => (int) VarianteStock::where('produit_variante_id', $id)->value('qte_stock'), $this->varianteIds),
+        );
     }
 
     #[DataProvider('etapes')]

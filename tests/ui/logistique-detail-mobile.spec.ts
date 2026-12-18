@@ -69,6 +69,8 @@ const transfert = {
         notes: null,
         est_reception_complete: false,
     })),
+    // Retours au site source (ADR 0029) : la fiche lit toujours la liste, vide ici.
+    retours: [],
 };
 
 async function ouvrir(
@@ -81,6 +83,7 @@ async function ouvrir(
         cancel?: boolean;
         update?: boolean;
         dark?: boolean;
+        activites?: Record<string, unknown>[];
     } = {},
 ) {
     const manifest = JSON.parse(
@@ -113,26 +116,42 @@ async function ouvrir(
             },
             transfert: { ...transfert, ...options.transfert },
             contexte: 'transferts',
-            types_ecart: [
-                { value: 'conforme', label: 'Conforme' },
-                { value: 'manquant', label: 'Manquant' },
-                { value: 'surplus', label: 'Surplus' },
-            ],
+            // Motifs proposés par étape et par sens (ADR 0081, MotifEcart::catalogue()).
+            motifs_ecart: {
+                chargement_vente: { manquant: [], surplus: [] },
+                chargement_transfert: {
+                    manquant: [
+                        { value: 'non_prepare', label: 'Non préparé' },
+                        { value: 'autre', label: 'Autre' },
+                    ],
+                    surplus: [{ value: 'autre', label: 'Autre' }],
+                },
+                reception_transfert: {
+                    manquant: [
+                        { value: 'casse', label: 'Casse' },
+                        { value: 'autre', label: 'Autre' },
+                    ],
+                    surplus: [],
+                },
+                reception_vente: { manquant: [], surplus: [] },
+            },
             can_avancer: options.advance ?? false,
             can_valider_reception: options.receive ?? false,
             can_annuler: options.cancel ?? false,
             can_update: options.update ?? false,
             can_valider_reception_admin: options.admin ?? false,
-            activites: Array.from({ length: 25 }, (_, i) => ({
-                id: i,
-                action: i ? 'statut_avance' : 'creation',
-                action_label: i
-                    ? 'a validé une étape du transfert'
-                    : 'a créé le transfert',
-                user_nom: 'Moussa SIDIBÉ',
-                details: null,
-                created_at: `07/09/2026 ${10 + Math.floor(i / 6)}:00`,
-            })),
+            activites:
+                options.activites ??
+                Array.from({ length: 25 }, (_, i) => ({
+                    id: i,
+                    action: i ? 'statut_avance' : 'creation',
+                    action_label: i
+                        ? 'a validé une étape du transfert'
+                        : 'a créé le transfert',
+                    user_nom: 'Moussa SIDIBÉ',
+                    details: null,
+                    created_at: `07/09/2026 ${10 + Math.floor(i / 6)}:00`,
+                })),
         },
     };
     await page.addInitScript(
@@ -296,6 +315,110 @@ test('historique : panneau mobile, contenu défilant et fermeture accessible', a
     await expect(dialog).toHaveCount(0);
 });
 
+test('historique : quantités, écarts et motifs du chargement, de la réception, de l’invalidation et du retour', async ({
+    page,
+}, info) => {
+    const ligne = (
+        quantite: number,
+        reference: number,
+        motifs: { code: string; motif: string; quantite: number }[] = [],
+    ) => ({
+        produit: 'Bidon 20 L',
+        reference,
+        quantite,
+        ecart: quantite - reference,
+        sens: quantite < reference ? 'manquant' : 'conforme',
+        excedent: 0,
+        motifs: motifs.map((m) => ({ ...m, commentaire: null })),
+    });
+    const activite = (
+        id: number,
+        action: string,
+        action_label: string,
+        details: Record<string, unknown>,
+    ) => ({
+        id,
+        action,
+        action_label,
+        user_nom: 'Moussa SIDIBÉ',
+        details,
+        created_at: `17/12/2026 1${id}:00`,
+    });
+    await page.setViewportSize({ width: 413, height: 800 });
+    await ouvrir(page, {
+        activites: [
+            activite(1, 'chargement_valide', 'a validé le chargement', {
+                etape: 'chargement_transfert',
+                quantite: 535,
+                lignes: [
+                    ligne(535, 540, [
+                        {
+                            code: 'non_prepare',
+                            motif: 'Non préparé',
+                            quantite: 5,
+                        },
+                    ]),
+                ],
+            }),
+            activite(2, 'reception_validee', 'a validé la réception', {
+                etape: 'reception_transfert',
+                quantite: 525,
+                lignes: [
+                    ligne(525, 535, [
+                        { code: 'casse', motif: 'Casse', quantite: 10 },
+                    ]),
+                ],
+            }),
+            activite(3, 'reception_invalidee', 'a invalidé la réception', {
+                etape: 'reception_transfert',
+                motif: 'Réception renvoyée en livraison',
+                quantite: 525,
+                lignes: [ligne(525, 535)],
+            }),
+            activite(4, 'retour_enregistre', 'a enregistré un retour', {
+                motif: 'Refus à la réception',
+                commentaire: null,
+                quantite: 30,
+                lignes: [
+                    {
+                        produit: 'Bidon 20 L',
+                        quantite: 30,
+                        quantite_chargee: 535,
+                    },
+                ],
+            }),
+        ],
+    });
+    await page.getByRole('button', { name: 'Actions du transfert' }).click();
+    await page.getByRole('menuitem', { name: /Historique/ }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Historique du transfert');
+
+    const details = dialog.getByTestId('activite-detail-etape');
+    await expect(details).toHaveCount(3);
+    for (const d of await details.all()) {
+        await d.locator('summary').click();
+    }
+    await expect(dialog).toContainText(
+        'Bidon 20 L : 535 chargées sur 540 demandées',
+    );
+    await expect(dialog).toContainText('Écart −5 : Non préparé 5');
+    await expect(dialog).toContainText(
+        'Bidon 20 L : 525 reçues sur 535 attendues',
+    );
+    await expect(dialog).toContainText('Écart −10 : Casse 10');
+    await expect(dialog).toContainText(
+        'Bidon 20 L : 525 reçues annulées sur 535 attendues',
+    );
+    await expect(dialog.getByTestId('activite-detail-retour')).toContainText(
+        'Bidon 20 L : 30 retournées sur 535 chargées',
+    );
+    await expect(dialog.getByTestId('activite-detail-retour')).toContainText(
+        'Motif : Refus à la réception',
+    );
+    await page.screenshot({ path: info.outputPath('historique-etapes.png') });
+});
+
 test('annulation : confirmation et POST seulement après accord explicite', async ({
     page,
 }) => {
@@ -369,24 +492,19 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
     await submit.click();
     await expect(dialog).toContainText("indiquez le motif de l'écart (-150)");
     expect(payloads).toHaveLength(0);
+    // Le type est calculé (ADR 0081) : seul le motif se choisit, dans la liste de l'étape.
+    await expect(dialog).toContainText('Manquant');
     await dialog
-        .getByRole('textbox', { name: /^Motif/ })
+        .getByRole('combobox', { name: /^Motif/ })
         .first()
-        .fill('Rupture');
+        .click();
+    await page.getByRole('option', { name: 'Non préparé' }).click();
     await submit.click();
     await expect.poll(() => payloads.length).toBe(1);
-    expect(
-        (
-            payloads[0].body.lignes as {
-                id: number;
-                quantite_chargee: number;
-                motif_ecart_chargement: string | null;
-            }[]
-        )[0],
-    ).toEqual({
+    expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_chargee: 850,
-        motif_ecart_chargement: 'Rupture',
+        ecarts: [{ motif: 'non_prepare', quantite: 150, commentaire: null }],
     });
 });
 
@@ -415,7 +533,12 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     await dialog.locator('#reception-qte-1').fill('950');
     await dialog.locator('#reception-qte-1').blur();
     await dialog
-        .getByRole('textbox', { name: /^Motif/ })
+        .getByRole('combobox', { name: /^Motif/ })
+        .first()
+        .click();
+    await page.getByRole('option', { name: 'Casse' }).click();
+    await dialog
+        .getByRole('textbox', { name: /^Commentaire/ })
         .first()
         .fill('Dix cartons non réceptionnés');
     expect(
@@ -429,8 +552,13 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_recue: 950,
-        ecart_type: 'manquant',
-        ecart_motif: 'Dix cartons non réceptionnés',
+        ecarts: [
+            {
+                motif: 'casse',
+                quantite: 50,
+                commentaire: 'Dix cartons non réceptionnés',
+            },
+        ],
     });
 });
 

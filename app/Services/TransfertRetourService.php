@@ -8,6 +8,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetour;
 use App\Models\TransfertRetourLigne;
+use App\Services\Stock\RegularisationEcartsService;
 use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,7 @@ class TransfertRetourService
                 'created_by' => $userId,
             ]);
 
+            $lignesTrace = [];
             foreach ($demandes as $ligneId => $quantite) {
                 /** @var TransfertLigne $ligne */
                 $ligne = $transfert->lignes->firstWhere('id', $ligneId);
@@ -90,8 +92,19 @@ class TransfertRetourService
                 ]);
 
                 $ligne->update(['quantite_retournee' => (int) $ligne->quantite_retournee + $quantite]);
+                $lignesTrace[] = [
+                    'produit' => self::libelle($ligne),
+                    'quantite' => $quantite,
+                    'quantite_chargee' => (int) $ligne->quantite_chargee,
+                ];
 
                 self::reintegrerStock($transfert, $ligne, $retourLigne, $userId);
+
+                // Après la réception, le retour vaut décision de régularisation des parts « Ramené
+                // au site source » ou « Erreur de chargement » (ADR 0081, D18), tracée au journal.
+                if ($transfert->isReception()) {
+                    RegularisationEcartsService::imputerRetour($ligne, $retourLigne, $quantite, $userId);
+                }
             }
 
             $retourTotal = $transfert->isTransit()
@@ -110,6 +123,8 @@ class TransfertRetourService
                     'motif' => $motif->label(),
                     'commentaire' => $commentaire,
                     'quantite' => $retour->quantite_totale,
+                    // Détail figé par produit, écrit dans la transaction du retour.
+                    'lignes' => $lignesTrace,
                 ],
             );
 
@@ -160,7 +175,7 @@ class TransfertRetourService
             if ($quantite > $retournable) {
                 $libelle = self::libelle($ligne);
                 $detail = $transfert->isReception()
-                    ? "chargé : {$ligne->quantite_chargee}, reçu : {$ligne->quantite_recue}, déjà retourné : {$ligne->quantite_retournee}"
+                    ? "chargé : {$ligne->quantite_chargee}, reçu : {$ligne->quantite_recue}, déjà retourné : {$ligne->quantite_retournee} ; après la réception, seules les quantités déclarées « Ramené au site source » ou « Erreur de chargement » reviennent"
                     : "chargé : {$ligne->quantite_chargee}, déjà retourné : {$ligne->quantite_retournee}";
 
                 throw ValidationException::withMessages([

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Stock;
 
 use App\Enums\StatutTransfert;
+use App\Enums\TypeEcartLogistique;
 use App\Features\ModuleFeature;
 use App\Models\EquipeLivraison;
 use App\Models\EquipeLivreur;
@@ -215,18 +216,27 @@ class SaisieQuantitesTransfertTest extends TestCase
         }
     }
 
-    public function test_un_type_d_ecart_inconnu_ou_absent_est_refuse(): void
+    /**
+     * ADR 0081 (ECLOG-001) : un type inconnu reste refusé ; un type absent ou falsifié est remplacé
+     * par le sens calculé à partir des quantités.
+     */
+    public function test_le_type_d_ecart_est_calcule_par_le_serveur(): void
     {
         $transfert = $this->enTransit();
-        $saisie = $this->reception($transfert, [10, 10]);
+        $saisie = $this->reception($transfert, [10, 8], 'Deux bidons manquants');
 
         $saisie[0]['ecart_type'] = 'inexistant';
         $this->poster($transfert, $saisie)->assertSessionHasErrors('lignes.0.ecart_type');
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
 
         $saisie[0]['ecart_type'] = null;
-        $this->poster($transfert, $saisie)->assertSessionHasErrors('statut');
+        $saisie[1]['ecart_type'] = 'surplus';
+        $this->poster($transfert, $saisie)->assertSessionHasNoErrors();
 
-        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        [$pack, $bidon] = $this->lignes($transfert);
+        $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
+        $this->assertSame(TypeEcartLogistique::CONFORME, $pack->ecart_type);
+        $this->assertSame(TypeEcartLogistique::MANQUANT, $bidon->ecart_type);
     }
 
     // ── Web : motif d'un écart ────────────────────────────────────────────────
@@ -237,7 +247,10 @@ class SaisieQuantitesTransfertTest extends TestCase
         $transfert = $this->aLEtape($etape);
         $avant = $this->etat($transfert);
 
-        foreach ([[0, null, '-10'], [9, '   ', '-1'], [11, null, '+1']] as [$quantite, $motif, $ecart]) {
+        // Un surplus n'existe qu'au chargement : la réception est bornée au chargé (ADR 0081, D3).
+        $cas = [[0, null, '-10'], [9, '   ', '-1'], ...($etape === 'chargement' ? [[11, null, '+1']] : [])];
+
+        foreach ($cas as [$quantite, $motif, $ecart]) {
             $this->poster($transfert, $this->{$etape}($transfert, [10, $quantite], $motif))
                 ->assertSessionHasErrors(['statut' => "« Bidon » : indiquez le motif de l'écart ({$ecart})."]);
             $this->assertEquals($avant, $this->etat($transfert));

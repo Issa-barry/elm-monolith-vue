@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\TypeEcartLogistique;
+use App\Models\EcartSaisie;
 use App\Models\TransfertActivite;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Notifications\EcartReceptionTransfertNotification;
 use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
+use App\Support\Stock\Ecarts\EtapeEcart;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -22,8 +24,9 @@ use Throwable;
  * aucun stock, mouvement, commission ni statut n'est modifié ici — l'écart reste traité
  * manuellement.
  *
- * Une ligne est en écart quand l'écart chiffré (reçu + retourné − chargé, ADR 0029) est non nul ou
- * quand un type d'écart autre que « Conforme » a été déclaré (casse ou perte comptée comme reçue).
+ * Une ligne est en écart quand l'écart chiffré (reçu + retourné − chargé, ADR 0029) est non nul,
+ * quand son type n'est pas « Conforme » (le sens calculé depuis l'ADR 0081 ; casse ou perte sur les
+ * réceptions antérieures) ou quand un excédent a été déclaré à part (ADR 0081, ECLOG-010).
  * Le constat est établi sous le verrou de la réception, l'envoi part après le commit : une
  * réception refusée ou annulée ne signale rien, et une double soumission ne repasse jamais par la
  * transition (TransfertLogistiqueService::avancerStatut()).
@@ -66,9 +69,19 @@ class TransfertEcartReceptionService
     {
         $transfert->load(['lignes.variante.produit', 'siteSource:id,nom', 'siteDestination:id,nom']);
 
+        // Excédent déclaré à part de la quantité reçue (ADR 0081, ECLOG-010) : lu au journal, écrit
+        // juste avant dans la même transaction.
+        $excedents = EcartSaisie::query()
+            ->where('ligne_type', (new TransfertLigne)->getMorphClass())
+            ->whereIn('ligne_id', $transfert->lignes->modelKeys())
+            ->where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)
+            ->where('statut', EcartSaisie::STATUT_ACTIF)
+            ->pluck('quantite_excedent', 'ligne_id');
+
         $lignes = $transfert->lignes
             ->filter(fn (TransfertLigne $l) => $l->hasEcart()
-                || ($l->ecart_type !== null && $l->ecart_type !== TypeEcartLogistique::CONFORME))
+                || ($l->ecart_type !== null && $l->ecart_type !== TypeEcartLogistique::CONFORME)
+                || (int) ($excedents[$l->id] ?? 0) > 0)
             ->map(fn (TransfertLigne $l) => [
                 'produit' => $l->variante?->produit?->nom ?? 'Produit',
                 'variante' => $l->variante?->libelle ?: null,
@@ -79,6 +92,7 @@ class TransfertEcartReceptionService
                 'ecart_type' => $l->ecart_type?->value,
                 'ecart_type_label' => $l->ecart_label,
                 'ecart_motif' => $l->ecart_motif,
+                'quantite_excedent' => (int) ($excedents[$l->id] ?? 0),
             ])
             ->values()
             ->all();

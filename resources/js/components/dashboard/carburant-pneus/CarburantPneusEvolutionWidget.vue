@@ -138,9 +138,7 @@ watch(
 
 <template>
     <div :class="CARTE_APOLLO">
-        <div
-            class="mb-5 flex min-h-[33px] items-start justify-between gap-4"
-        >
+        <div class="mb-5 flex min-h-[33px] items-start justify-between gap-4">
             <h2 :class="TITRE_GRAPHIQUE_APOLLO">
                 Évolution des dépenses validées
             </h2>
@@ -154,7 +152,7 @@ watch(
         ></Chart>
         <div
             v-else
-            class="flex min-h-32 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-surface-300 bg-surface-50/50 px-5 py-6 text-center dark:border-surface-700 dark:bg-surface-900/30"
+            class="border-surface-300 bg-surface-50/50 dark:border-surface-700 dark:bg-surface-900/30 flex min-h-32 flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-5 py-6 text-center"
             data-testid="evolution-vide"
         >
             <i

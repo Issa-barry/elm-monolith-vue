@@ -102,6 +102,7 @@ amende ou remplace.
 | [0078](0078-commission-des-transferts-reservee-aux-produits-fabricables.md) | Commission des transferts réservée aux produits Fabricable | 2026-12-08 | Accepté (codé) |
 | [0079](0079-moteur-commun-de-stock-et-sorties.md) | Moteur commun de stock : transferts, sorties et imputation à la destination | 2026-12-15 | Proposé ; lot 1 (valorisation au CUMP) codé |
 | [0080](0080-nombre-de-commandes-entre-deux-pleins.md) | Nombre de commandes entre deux pleins d'un véhicule | 2026-12-13 | Accepté (codé) |
+| [0081](0081-ecarts-de-quantites-logistiques.md) | Écarts de quantités logistiques : qualification, répartition, journal et régularisation | 2026-12-15 | Accepté, en partie codé |
 
-Dernier numéro attribué : **0080**. Le **0079** (module de gestion des matériels, annoncé par
-l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) est codé. Le prochain ADR sera le **0081**.
+Dernier numéro attribué : **0081**. Le **0079** (module de gestion des matériels, annoncé par
+l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) est codé. Le prochain ADR sera le **0082**.
