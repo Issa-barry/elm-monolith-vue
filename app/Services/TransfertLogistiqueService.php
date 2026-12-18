@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
+use App\Services\Stock\RegularisationEcartsService;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
@@ -323,10 +324,13 @@ class TransfertLogistiqueService
     /**
      * Renvoie une réception en livraison pour une nouvelle saisie (web et API), sous le verrou du
      * transfert : entrée à destination retirée, signalements retirés, saisies de réception passées
-     * au statut remplacé (ADR 0081, JOURNAL-002). Les retours déjà enregistrés restent acquis (ADR
-     * 0029, A2) : la nouvelle réception est bornée à chargé − retourné.
+     * au statut remplacé (ADR 0081, JOURNAL-002). Les retours faits pendant la livraison restent acquis
+     * (ADR 0029, A2) : la nouvelle réception est bornée à chargé − retourné. Refusée tant qu'une
+     * régularisation avec mouvement, retour après la réception compris, n'est pas compensée (REGUL-006).
      *
      * @return bool false si le transfert n'est plus en réception (statut relu sous verrou)
+     *
+     * @throws ValidationException si une régularisation avec mouvement n'est pas compensée
      */
     public static function invaliderReception(TransfertLogistique $transfert, ?string $auteurId): bool
     {
@@ -335,6 +339,10 @@ class TransfertLogistiqueService
             if (! $verrouille->isReception()) {
                 return false;
             }
+
+            // REGUL-006 (tranché le 18/12/2026) : une régularisation avec mouvement, retour au site
+            // source compris, se compense d'abord ; la réception n'est jamais invalidée par-dessus.
+            RegularisationEcartsService::refuserInvalidationSiRegularisee($verrouille);
 
             MouvementStockService::supprimerEntreeDestination($verrouille);
             TransfertEcartReceptionService::retirerSignalements($verrouille);

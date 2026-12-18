@@ -64,6 +64,16 @@ final class ContexteValorisation
     }
 
     /**
+     * Contre-mouvement d'une partie d'un mouvement, sans effet sur le transit : la quantité retirée,
+     * à la valeur unitaire du mouvement visé. Compensation d'un retour au site source dont l'entrée
+     * est partagée entre plusieurs écarts (ADR 0081, REGUL-005) : elle reste en place.
+     */
+    public static function annulationPartielle(MouvementStock $mouvementVise): self
+    {
+        return new self(NatureValorisation::ANNULATION, mouvementAnnule: $mouvementVise, calculerDepuisEtat: true);
+    }
+
+    /**
      * Contre-mouvement d'une réception de transfert invalidée : la marchandise reçue quitte le site
      * et la quantité de la ligne revient en transit. L'effet est recalculé depuis l'état de la ligne
      * (retours enregistrés depuis la réception compris), à la valeur unitaire du mouvement annulé.

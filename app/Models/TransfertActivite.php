@@ -54,6 +54,8 @@ class TransfertActivite extends Model
         'retourne' => 'a enregistré le retour total au site source (transfert retourné)',
         'destination_changee' => 'a changé la destination du transfert',
         'reception_saisie_effacee' => 'a effacé la réception commencée par l\'ancienne destination',
+        'regularisation_decidee' => 'a régularisé un écart de réception',
+        'regularisation_compensee' => 'a compensé une régularisation d\'écart',
     ];
 
     public function getActionLabelAttribute(): string

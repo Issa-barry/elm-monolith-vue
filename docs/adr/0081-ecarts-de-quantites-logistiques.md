@@ -5,8 +5,9 @@
   produit le 15/12/2026. Codé le 15/12/2026, non déployé : qualification, plafonds, journal,
   remplacement et annulation, excédent par l'API, retour après réception (D18), écrans sans type
   modifiable. Sortie des pertes au chargement et leur annulation (section 8) codées le
-  18/12/2026. Restent : décisions de régularisation et compensation, permissions, contrôle strict
-  de l'API (cf. « Mise en œuvre » dans
+  18/12/2026. Décisions de régularisation, compensation, blocage de l'invalidation (REGUL-006,
+  tranché le 18/12/2026 : aussi après un retour régularisé) et permissions codés le 18/12/2026.
+  Restent : composant de saisie commun, contrôle strict de l'API (cf. « Mise en œuvre » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
@@ -172,7 +173,8 @@ idempotente (`annule_par_id`) : aucune double réintégration.
 - Trois permissions nouvelles et indépendantes, sans permission implicite ni dispense de rôle :
   `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance`,
   `logistique.annuler_regularisation`. L'utilisateur doit en plus couvrir chaque site dont le stock
-  bouge (affecté au site, ou agissant sur toutes les agences).
+  bouge (affecté au site, ou agissant sur toutes les agences). Préréglage : rôle `admin_entreprise`
+  seul (18/12/2026).
 
 ### 10. Commissions
 
@@ -188,6 +190,13 @@ indépendant du `TransfertLogistique`. Si l'ADR 0079 est accepté, son transfert
 l'utilise au lieu d'une règle propre ; s'il ne l'est pas, rien ne change ici. Cet ADR ne dépend
 d'aucune décision de l'ADR 0079 : les mouvements créés passent par
 `MouvementStockService::appliquer()` et seront valorisés si le CUMP (STK-022) est retenu.
+
+Le CUMP retenu (P-VAL), les décisions de régularisation reçoivent ces natures (18/12/2026) :
+provenance du site source confirmée = transfert, nature (c) ; retrouvé au site source = retour
+d'une partie de la sortie au départ, nature (b), comme le retour après la réception (D18) ;
+provenance inconnue = nature (d), comme un ajustement ; compensation = contre-mouvement, nature (b),
+y compris pour un retour au site source (valeur unitaire de l'entrée du retour). Détail :
+[ecarts-logistiques.md](../ecarts-logistiques.md#mise-en-œuvre-de-la-régularisation-18122026).
 
 ## Conséquences
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Stock\Ecarts\DecisionRegularisation;
 use App\Support\Stock\Ecarts\MotifEcart;
 use App\Support\Stock\Ecarts\TraitementEcart;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -22,6 +23,9 @@ class EcartRepartition extends Model
 
     /** Toute la quantité de la part est couverte par des décisions non compensées. */
     public const REGULARISATION_REGULARISEE = 'regularisee';
+
+    /** Toute la quantité est couverte, uniquement par des classements sans suite. */
+    public const REGULARISATION_CLASSEE_SANS_SUITE = 'classee_sans_suite';
 
     private const CHAMPS_MODIFIABLES = ['regularisation_statut', 'updated_at'];
 
@@ -73,11 +77,53 @@ class EcartRepartition extends Model
         return $this->hasMany(EcartRegularisation::class, 'ecart_repartition_id');
     }
 
+    /**
+     * Décisions en vigueur : ni compensées, ni compensations elles-mêmes (une compensation ne couvre
+     * aucune quantité, elle en libère).
+     */
+    public function decisionsEnVigueur(): HasMany
+    {
+        return $this->regularisations()
+            ->whereNull('compensee_par_id')
+            ->where('decision', '!=', DecisionRegularisation::COMPENSATION->value);
+    }
+
     /** Quantité de la part que n'a encore couverte aucune décision non compensée (REGUL-010). */
     public function quantiteEnAttente(): int
     {
-        $decidee = (int) $this->regularisations()->whereNull('compensee_par_id')->sum('quantite');
+        $decidee = (int) $this->decisionsEnVigueur()->sum('quantite');
 
         return max(0, $this->quantite - $decidee);
+    }
+
+    /**
+     * Statut relu des décisions en vigueur, après une décision ou une compensation : en attente tant
+     * qu'une quantité reste à décider, classée sans suite si seuls des classements sans suite la
+     * couvrent, régularisée sinon.
+     */
+    public function actualiserStatutRegularisation(): void
+    {
+        if ($this->quantiteEnAttente() > 0) {
+            $statut = self::REGULARISATION_EN_ATTENTE;
+        } else {
+            $autre = $this->decisionsEnVigueur()
+                ->where('decision', '!=', DecisionRegularisation::CLASSEE_SANS_SUITE->value)
+                ->exists();
+            $statut = $autre ? self::REGULARISATION_REGULARISEE : self::REGULARISATION_CLASSEE_SANS_SUITE;
+        }
+
+        if ($this->regularisation_statut !== $statut) {
+            $this->update(['regularisation_statut' => $statut]);
+        }
+    }
+
+    public function statutRegularisationLabel(): ?string
+    {
+        return match ($this->regularisation_statut) {
+            self::REGULARISATION_EN_ATTENTE => 'En attente',
+            self::REGULARISATION_REGULARISEE => 'Régularisé',
+            self::REGULARISATION_CLASSEE_SANS_SUITE => 'Classé sans suite',
+            default => null,
+        };
     }
 }

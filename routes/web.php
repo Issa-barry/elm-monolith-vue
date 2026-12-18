@@ -174,6 +174,8 @@ use App\Http\Controllers\InstallWizard\VerifyTokenInstallWizardController;
 use App\Http\Controllers\LivreurController;
 use App\Http\Controllers\Livreurs\UpdateLivreurController;
 use App\Http\Controllers\Logistique\ChangerDestinationTransfertController;
+use App\Http\Controllers\Logistique\CompenserRegularisationEcartController;
+use App\Http\Controllers\Logistique\DeciderRegularisationEcartController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
 use App\Http\Controllers\Logistique\OuvrirTransfertRedirigeController;
@@ -1429,6 +1431,10 @@ Route::prefix('backoffice')->group(function () {
 
             // Retour au site source de tout ou partie de la marchandise (ADR 0029)
             Route::post('logistique/{transfert_logistique}/retour', EnregistrerRetourTransfertController::class)->name('logistique.retour.store');
+
+            // Régularisation des écarts de réception et compensation (ADR 0081, REGUL-003, REGUL-005)
+            Route::post('logistique/{transfert_logistique}/ecarts/{part}/regularisations', DeciderRegularisationEcartController::class)->name('logistique.ecarts.regularisations.store');
+            Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/compensation', CompenserRegularisationEcartController::class)->name('logistique.regularisations.compensation.store');
 
             // Changement de destination d'un transfert parti (ADR 0077)
             Route::post('logistique/{transfert_logistique}/destination', ChangerDestinationTransfertController::class)->name('logistique.destination.update');
