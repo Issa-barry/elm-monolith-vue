@@ -141,9 +141,7 @@ class ValorisationConcurrenceTest extends TestCase
     {
         $limite = microtime(true) + $secondes;
         while (! file_exists($this->dossier.'/'.$fichier) && microtime(true) < $limite) {
-            if (file_exists($this->dossier.'/b_erreur')) {
-                $this->fail('Le sous-processus a échoué : '.file_get_contents($this->dossier.'/b_erreur'));
-            }
+            $this->echouerSiErreurDuSousProcessus();
             usleep(5000);
         }
         $this->assertFileExists($this->dossier.'/'.$fichier, "Signal « {$fichier} » jamais reçu.");
@@ -153,8 +151,14 @@ class ValorisationConcurrenceTest extends TestCase
     {
         $this->attendre('b_fini', 60);
         proc_close($processus);
-        if (file_exists($this->dossier.'/b_erreur')) {
-            $this->fail('Le sous-processus a échoué : '.file_get_contents($this->dossier.'/b_erreur'));
+        $this->echouerSiErreurDuSousProcessus();
+    }
+
+    private function echouerSiErreurDuSousProcessus(): void
+    {
+        $fichier = $this->dossier.'/b_erreur';
+        if (file_exists($fichier)) {
+            $this->fail('Le sous-processus a échoué : '.file_get_contents($fichier));
         }
     }
 

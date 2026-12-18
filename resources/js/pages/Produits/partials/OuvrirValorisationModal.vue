@@ -109,21 +109,36 @@ function submit() {
             data-testid="valorisation-quantites"
         >
             <table class="w-full text-sm">
+                <caption class="sr-only">
+                    Quantités constatées par emplacement
+                </caption>
+                <thead class="sr-only">
+                    <tr>
+                        <th scope="col">Emplacement</th>
+                        <th scope="col">Quantité</th>
+                    </tr>
+                </thead>
                 <tbody class="divide-y divide-border/50">
                     <tr v-for="s in etat.sites" :key="s.site_id">
-                        <td class="px-4 py-2">{{ s.site_nom ?? '—' }}</td>
+                        <th scope="row" class="px-4 py-2 text-left font-normal">
+                            {{ s.site_nom ?? '—' }}
+                        </th>
                         <td class="px-4 py-2 text-right tabular-nums">
                             {{ s.quantite }}
                         </td>
                     </tr>
                     <tr>
-                        <td class="px-4 py-2">En transit</td>
+                        <th scope="row" class="px-4 py-2 text-left font-normal">
+                            En transit
+                        </th>
                         <td class="px-4 py-2 text-right tabular-nums">
                             {{ etat.quantite_transit }}
                         </td>
                     </tr>
                     <tr class="bg-muted/30 font-semibold">
-                        <td class="px-4 py-2">Quantité valorisée</td>
+                        <th scope="row" class="px-4 py-2 text-left">
+                            Quantité valorisée
+                        </th>
                         <td
                             class="px-4 py-2 text-right tabular-nums"
                             data-testid="valorisation-quantite-totale"

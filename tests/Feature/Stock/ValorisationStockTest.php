@@ -279,11 +279,7 @@ class ValorisationStockTest extends TestCase
     {
         $commande = $this->commandeAchat(10, 500_000);
 
-        try {
-            $this->receptionner($commande, 11);
-            $this->fail('La réception au-delà du reliquat aurait dû être refusée.');
-        } catch (ValidationException) {
-        }
+        $this->assertThrows(fn () => $this->receptionner($commande, 11), ValidationException::class);
 
         $this->assertNull($this->valorisation());
     }
