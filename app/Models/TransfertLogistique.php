@@ -240,7 +240,8 @@ class TransfertLogistique extends Model
      * Source de vérité unique de l'éligibilité au retour (ADR 0029) — relue par la Policy, l'écran
      * et TransfertRetourService. Un retour n'est possible qu'une fois la marchandise partie et
      * avant la clôture : en TRANSIT (quantité retournable = chargée − retournée) ou en RECEPTION
-     * (chargée − reçue − retournée, seul ce qui n'a pas été reçu peut revenir).
+     * (seul ce qui n'a pas été reçu, et depuis l'ADR 0081 seulement les parts « Ramené au site
+     * source » ou « Erreur de chargement » en attente, cf. TransfertLigne::quantite_retournable).
      */
     public function raisonRetourImpossible(): ?string
     {
@@ -254,7 +255,7 @@ class TransfertLogistique extends Model
         if ($this->lignes->every(fn (TransfertLigne $l) => $l->quantite_retournable <= 0)) {
             return $this->isTransit()
                 ? 'Toute la marchandise chargée a déjà été retournée.'
-                : 'Toute la marchandise chargée a été reçue ou déjà retournée.';
+                : 'Rien ne peut revenir au site source : la marchandise a été reçue ou déjà retournée, et seul un écart déclaré « Ramené au site source » ou « Erreur de chargement » revient après la réception.';
         }
 
         return null;

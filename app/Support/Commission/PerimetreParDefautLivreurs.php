@@ -34,7 +34,7 @@ use Illuminate\Support\Carbon;
 final class PerimetreParDefautLivreurs
 {
     /** Code du filtre Période pour « Toutes les périodes ». */
-    public const TOUTES = 'toutes';
+    public const TOUTES = CommissionPeriodeFilter::TOUTES;
 
     public const LIBELLE = 'Quinzaine en cours et quinzaines non soldées';
 

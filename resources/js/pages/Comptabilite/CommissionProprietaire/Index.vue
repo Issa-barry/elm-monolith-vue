@@ -18,6 +18,8 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import {
     ajouterStatutsEtPeriodes,
     libellePeriodes,
+    optionsPeriodes,
+    periodeUniqueSelectionnee,
 } from '@/lib/commissionFiltres';
 import { type BreadcrumbItem } from '@/types';
 import type { CommissionIndexSummary, FicheAPayer } from '@/types/commission';
@@ -146,10 +148,7 @@ const filterFields = computed((): FilterField[] => [
         label: 'Période',
         type: 'multi-select' as const,
         searchable: true,
-        options: props.periodes_disponibles.map((p) => ({
-            value: p.code,
-            label: p.label,
-        })),
+        options: optionsPeriodes(props.periodes_disponibles),
     },
 ]);
 
@@ -239,7 +238,7 @@ const periodContextLabel = computed(() =>
 
 // Le statut d'une période n'a de sens que pour UNE période sélectionnée.
 const periodeUnique = computed(() =>
-    props.selected_periodes?.length === 1 ? props.selected_periodes[0] : null,
+    periodeUniqueSelectionnee(props.selected_periodes ?? []),
 );
 
 const indexSummary = computed<CommissionIndexSummary>(() => ({

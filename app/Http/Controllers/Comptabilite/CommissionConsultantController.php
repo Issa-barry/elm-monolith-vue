@@ -95,7 +95,7 @@ class CommissionConsultantController extends Controller
             'filtre_consultant_id' => $meta['filtre_consultant_id'],
             'filtre_processus' => $meta['filtre_processus'],
             'processus_options' => CommissionProcessusFilter::options(),
-            'selected_periodes' => $meta['filtre_periodes'],
+            'selected_periodes' => CommissionPeriodeFilter::selection($request->input('periode', [])),
             'periodes_disponibles' => $periodesDisponibles,
             'consultants_options' => $meta['consultants_options'],
             'can_payer' => auth()->user()->can('comptabilite.payer'),

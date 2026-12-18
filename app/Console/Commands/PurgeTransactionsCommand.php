@@ -16,7 +16,9 @@ use App\Models\MouvementStock;
 use App\Models\Organization;
 use App\Models\PieceComptable;
 use App\Models\ReceptionAchatLigne;
+use App\Models\ValorisationOuverture;
 use App\Models\VarianteStock;
+use App\Models\VarianteValorisation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -156,6 +158,11 @@ class PurgeTransactionsCommand extends Command
             // Quantités en stock remises à zéro — conséquence logique de l'effacement de
             // l'historique des ventes/achats qui les faisait bouger.
             $scoped(VarianteStock::query())->update(['qte_stock' => 0]);
+
+            // Valorisation au CUMP (ADR 0079) : elle décrit les stocks remis à zéro ci-dessus,
+            // elle est effacée avec eux. Une variante redevient non valorisée.
+            $scoped(VarianteValorisation::query())->delete();
+            $scoped(ValorisationOuverture::query())->delete();
 
             // Compteurs de numérotation des commandes (périodes YYYY-MM) — partagés entre
             // toutes les organisations, donc uniquement remis à zéro sur une purge globale

@@ -8,6 +8,7 @@ use App\Jobs\NotifierChargementValideTransfertJob;
 use App\Models\TransfertLogistique;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -39,6 +40,10 @@ class TransfertStatutController extends Controller
             'lignes.*.quantite_recue' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.ecart_type' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.ecart_motif' => ['sometimes', 'nullable', 'string', 'max:500'],
+            // Répartition de l'écart entre motifs et excédent de réception (ADR 0081) ; sans elle,
+            // l'ancien type et le motif libre sont convertis, le type n'étant jamais cru.
+            ...SaisieEcarts::regles(),
+            ...SaisieEcarts::reglesExcedent(),
             // Destination affichée à l'ouverture de la réception (ADR 0077) : obligatoire sur le web,
             // la fenêtre de réception l'envoie toujours. L'API reste tolérante jusqu'au lot 3.
             'destination_attendue_id' => [
@@ -74,7 +79,11 @@ class TransfertStatutController extends Controller
             StatutTransfert::RECEPTION => 'cloture',
             default => 'statut_change',
         };
-        TransfertActiviteService::log($transfert_logistique, $action);
+        // Le chargement et la réception sont tracés par le service, dans leur transaction, avec le
+        // détail par produit (TracabiliteEtapesTransfert) : jamais une seconde fois ici.
+        if (! in_array($action, ['chargement_valide', 'reception_validee'], true)) {
+            TransfertActiviteService::log($transfert_logistique, $action);
+        }
 
         // Notifications transactionnelles SMS/WhatsApp (cf. rapport
         // notifications de commande, 07/09/2026) — même point métier exact que

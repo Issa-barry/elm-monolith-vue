@@ -19,7 +19,7 @@ service).
 |---|---|---|
 | Brouillon, En chargement | non | rien n'est parti |
 | Livraison en cours (`transit`) | oui | chargée − retournée |
-| Réceptionné (`reception`) | oui | chargée − reçue − retournée |
+| Réceptionné (`reception`) | oui | chargée − reçue − retournée ; pour une réception au journal des écarts, seulement les parts « Ramené au site source » ou « Erreur de chargement » encore en attente (ADR 0081, D18) |
 | Clôturé, Annulé, Retourné | non | — |
 
 En TRANSIT, une quantité reçue déjà saisie (brouillon de réception, reliquat d'une réception
@@ -45,21 +45,29 @@ Une seule transaction (`TransfertRetourService::enregistrer()`), sous verrou du 
 4. **Traçabilité** — `transfert_retours` (qui, quand, motif, commentaire, site de réintégration,
    quantité, retour total) et `transfert_retour_lignes` ; journal d'activité du transfert
    (`retour_enregistre` / `retourne`).
+5. **Régularisation (après la réception)** — le retour vaut décision « Retour au site source » sur
+   les parts en attente, « Ramené au site source » d'abord (`ecarts_regularisations`, origine : la
+   ligne de retour). Une part entièrement couverte passe au statut « régularisée ». Relu sous le
+   verrou du transfert : une même quantité n'est jamais régularisée deux fois (ADR 0081,
+   REGUL-009, REGUL-010). Une marchandise déclarée cassée, perdue ou dont l'écart est seulement
+   documenté ne revient jamais en stock par un retour.
 
 ## Réception et écarts
 
-- **Écart = reçue + retournée − chargée** : négatif = manquant, positif = surplus, 0 = conforme. Sans
-  retour, c'est l'ancien écart reçue − chargée.
-- **Réception bornée** : dès qu'une ligne a un retour, la quantité reçue ne peut dépasser
-  chargée − retournée (`TransfertLogistiqueService::checkReception()`). Sans retour, un surplus reste
-  permis, comme avant.
+- **Écart = reçue + retournée − chargée** : négatif = manquant, 0 = conforme. La quantité reçue ne
+  compte que la marchandise en bon état ; le sens et les motifs suivent
+  [ecarts-logistiques.md](ecarts-logistiques.md) (ADR 0081).
+- **Réception bornée** : la quantité reçue ne peut jamais dépasser chargée − retournée, retour ou non
+  (ADR 0081, D3, qui remplace l'arbitrage A1). L'excédent physique se déclare à part et reste hors
+  stock jusqu'à sa régularisation.
 - **Invalidation de la réception** (« renvoyer en livraison ») : toujours permise. Les retours
-  restent acquis ; la nouvelle réception est soumise à la même borne.
+  restent acquis ; la nouvelle réception est soumise à la même borne. La saisie d'écart invalidée
+  reste au journal avec le statut « remplacé ».
 - **Saisies par étape** : la quantité chargée n'est modifiable qu'en chargement, la réception qu'en
   livraison en cours.
 - **Signalement des écarts** ([ADR 0032](adr/0032-signalement-ecarts-reception-transfert.md)) : une
-  réception dont une ligne a un écart non nul ou un type d'écart autre que « Conforme » (surplus
-  compris) notifie le réceptionnaire, le créateur, l'agence source (`logistique.update`) et les
+  réception dont une ligne a un écart non nul, un type d'écart autre que « Conforme » ou un excédent
+  déclaré notifie le réceptionnaire, le créateur, l'agence source (`logistique.update`) et les
   administrateurs — dans l'application (cloche web, API mobile), par push et par email. Un seul
   signalement par réception, regroupant les lignes. L'écart reste **traité manuellement** : rien
   n'est réintégré ni régularisé. Une invalidation retire les signalements non lus de la cloche.
@@ -79,7 +87,8 @@ Aucun retour ne recalcule ni n'annule une commission :
 `App\Enums\MotifRetourTransfert` : refus de réception, erreur de chargement, livraison ou transfert
 impossible, autre (**commentaire obligatoire**). **Pas de « produit endommagé »** : la marchandise
 retournée rejoint le stock disponible ; une marchandise abîmée en est sortie par un ajustement de
-stock « Casse » (ou constatée en écart `CASSE` à la réception).
+stock « Casse » (ou constatée à la réception comme manquant de motif « Casse », qui n'entre pas en
+stock à destination).
 
 ## Permission et autorisations
 
@@ -116,6 +125,9 @@ quantite}`. La fiche transfert (`Logistique/Show`) reçoit `can_enregistrer_reto
 - onglet **Lignes produits** : colonne « Retourné » dès le premier retour, carte « Retours au site
   source » (motif, date, auteur, site, détail par produit, commentaire) ;
 - statut **Retourné** : bandeau orange à la place du suivi des étapes ;
+- **Historique du transfert** : chaque retour y figure avec son motif, son commentaire et, depuis le
+  17/12/2026, la quantité retournée et chargée par produit, figées à l'enregistrement
+  ([ecarts-logistiques.md](ecarts-logistiques.md), JOURNAL-006) ;
 - `partials/ReceptionDialog.vue` (fiche et liste) : quantité reçue vide à l'ouverture, à saisir
   ([ADR 0074](adr/0074-saisie-explicite-des-quantites.md)), plafonnée par `quantite_recevable_max`,
   colonne « Retourné », écart et type d'écart calculés sur reçu + retourné − chargé, motif

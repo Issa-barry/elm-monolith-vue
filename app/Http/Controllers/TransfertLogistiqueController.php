@@ -8,7 +8,6 @@ use App\Enums\ProduitStatut;
 use App\Enums\SiteStatut;
 use App\Enums\StatutCommission;
 use App\Enums\StatutTransfert;
-use App\Enums\TypeEcartLogistique;
 use App\Jobs\NotifierLivreursTransfertJob;
 use App\Models\CommissionEnveloppe;
 use App\Models\CommissionEnveloppePart;
@@ -29,6 +28,7 @@ use App\Services\TransfertLogistiqueService;
 use App\Services\VehiculeCapaciteService;
 use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Periodes\Periode;
+use App\Support\Stock\Ecarts\MotifEcart;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -223,7 +223,8 @@ class TransfertLogistiqueController extends Controller
             'is_admin' => $toutesAgences,
             'user_site_ids' => $toutesAgences ? [] : $siteIds->values()->map(fn ($id) => (string) $id)->all(),
             'can_create' => auth()->user()->can('create', TransfertLogistique::class),
-            'types_ecart' => TypeEcartLogistique::options(),
+            // Motifs d'écart proposés selon l'étape et le sens calculé (ADR 0081).
+            'motifs_ecart' => MotifEcart::catalogue(),
         ]);
     }
 
@@ -496,7 +497,7 @@ class TransfertLogistiqueController extends Controller
             'transfert' => $this->mapTransfertDetail($transfert_logistique),
             'contexte' => $contexte,
             'statuts' => StatutTransfert::options(),
-            'types_ecart' => TypeEcartLogistique::options(),
+            'motifs_ecart' => MotifEcart::catalogue(),
             'can_avancer' => $user->can('avancerStatut', $transfert_logistique),
             'can_valider_reception' => $user->can('validerReception', $transfert_logistique),
             // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut.

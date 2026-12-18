@@ -33,6 +33,9 @@ enum AuditEvent: string
     // Rattachement d'un compte à une fiche parrain, consultant ou interlocuteur (ADR 0050).
     case COMPTE_RATTACHE = 'compte_rattache';
     case COMPTE_DETACHE = 'compte_detache';
+    // Étapes logistiques d'une vente : quantités saisies, écarts, motifs et montant recalculé (ADR 0081).
+    case CHARGEMENT_VALIDE = 'chargement_valide';
+    case RECEPTION_VALIDEE = 'reception_validee';
 
     public function label(): string
     {
@@ -64,6 +67,8 @@ enum AuditEvent: string
             self::TRANSMITTED => 'Transmis',
             self::COMPTE_RATTACHE => 'Compte rattaché',
             self::COMPTE_DETACHE => 'Compte détaché',
+            self::CHARGEMENT_VALIDE => 'Chargement validé',
+            self::RECEPTION_VALIDEE => 'Réception validée',
         };
     }
 
@@ -97,6 +102,8 @@ enum AuditEvent: string
             self::TRANSMITTED => 'green',
             self::COMPTE_RATTACHE => 'emerald',
             self::COMPTE_DETACHE => 'slate',
+            self::CHARGEMENT_VALIDE => 'blue',
+            self::RECEPTION_VALIDEE => 'emerald',
         };
     }
 }

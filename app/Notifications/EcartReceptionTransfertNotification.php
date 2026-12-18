@@ -94,6 +94,10 @@ class EcartReceptionTransfertNotification extends Notification
         } elseif ($ligne['ecart'] > 0) {
             $details[] = "surplus : {$ligne['ecart']}";
         }
+        // Excédent déclaré à part, hors stock jusqu'à sa régularisation (ADR 0081, ECLOG-010).
+        if (($ligne['quantite_excedent'] ?? 0) > 0) {
+            $details[] = "excédent hors stock : {$ligne['quantite_excedent']}";
+        }
 
         $type = $ligne['ecart_type_label'] ?: '—';
         $motif = $ligne['ecart_motif'] ? " — {$ligne['ecart_motif']}" : '';

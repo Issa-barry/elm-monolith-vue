@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
     ajouterStatutsEtPeriodes,
     libellePeriodes,
+    optionsPeriodes,
+    periodeUniqueSelectionnee,
+    TOUTES_PERIODES,
 } from '../commissionFiltres';
 
 const periodes = [
@@ -31,6 +34,26 @@ describe('libellePeriodes', () => {
                 periodes,
             ),
         ).toBe('3 périodes sélectionnées');
+    });
+});
+
+describe('choix « Toutes les périodes »', () => {
+    it('est la première option, avant les périodes du serveur', () => {
+        expect(optionsPeriodes(periodes.slice(0, 1))).toEqual([
+            { value: TOUTES_PERIODES, label: 'Toutes les périodes' },
+            { value: '2026-09-P1', label: 'P1 du 01 au 15 Septembre 2026' },
+        ]);
+    });
+
+    it("s'affiche « Toutes les périodes » et n'est pas une période unique", () => {
+        expect(libellePeriodes([TOUTES_PERIODES], periodes)).toBe(
+            'Toutes les périodes',
+        );
+        expect(periodeUniqueSelectionnee([TOUTES_PERIODES])).toBeNull();
+        expect(periodeUniqueSelectionnee(['2026-09-P1'])).toBe('2026-09-P1');
+        expect(periodeUniqueSelectionnee(['2026-09-P1', '2026-09-P2'])).toBe(
+            null,
+        );
     });
 });
 

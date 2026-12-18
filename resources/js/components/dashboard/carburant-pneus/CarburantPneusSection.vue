@@ -130,7 +130,7 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
 
 <template>
     <div
-        class="grid grid-cols-12 gap-7"
+        class="grid grid-cols-12 gap-4 sm:gap-5"
         :data-testid="`section-${section.cle}`"
     >
         <p
@@ -142,8 +142,31 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
             organisation.
         </p>
 
-        <LignesIndicateursApollo :lignes="lignes" prefixe="carburant-pneus" />
+        <LignesIndicateursApollo
+            :lignes="lignes"
+            prefixe="carburant-pneus"
+            sans-titre
+        />
 
+        <CarburantPneusAnomaliesWidget
+            v-if="anomalies"
+            :anomalies="anomalies"
+            :detail="anomaliesDetail ?? null"
+            :url="url"
+        />
+        <template v-if="frequence">
+            <CarburantPneusFrequenceWidget :frequence="frequence" />
+            <div
+                v-if="frequence.etat === 'ok' && frequenceIntervalles"
+                class="col-span-12"
+            >
+                <CarburantPneusIntervallesWidget
+                    :intervalles="frequenceIntervalles"
+                    :url="url"
+                    :seuil-jours="frequence.seuil_jours"
+                />
+            </div>
+        </template>
         <div class="col-span-12">
             <CarburantPneusEvolutionWidget
                 :rubriques="section.rubriques"
@@ -158,12 +181,6 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
                 qualificatif="validées"
             />
         </div>
-        <CarburantPneusAnomaliesWidget
-            v-if="anomalies"
-            :anomalies="anomalies"
-            :detail="anomaliesDetail ?? null"
-            :url="url"
-        />
         <div v-if="section.vehicules !== null" class="col-span-12">
             <CarburantPneusVehiculesWidget
                 :vehicules="section.vehicules"
@@ -172,19 +189,6 @@ const avecCommande = computed(() => props.section.cle === 'carburant');
                 :prefixe="section.cle"
             />
         </div>
-        <template v-if="frequence">
-            <CarburantPneusFrequenceWidget :frequence="frequence" />
-            <div
-                v-if="frequence.etat === 'ok' && frequenceIntervalles"
-                class="col-span-12"
-            >
-                <CarburantPneusIntervallesWidget
-                    :intervalles="frequenceIntervalles"
-                    :url="url"
-                    :seuil-jours="frequence.seuil_jours"
-                />
-            </div>
-        </template>
         <div class="col-span-12">
             <CarburantPneusHistoriqueWidget
                 :section="section.cle"

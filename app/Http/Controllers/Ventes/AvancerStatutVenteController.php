@@ -9,6 +9,7 @@ use App\Jobs\NotifierChargementValideCommandeVenteJob;
 use App\Models\CommandeVente;
 use App\Services\CommandeVenteActiviteService;
 use App\Services\CommandeVenteService;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +41,9 @@ class AvancerStatutVenteController extends Controller
             'lignes.*.quantite_livree' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.type_ecart_reception' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.commentaire_ecart_reception' => ['sometimes', 'nullable', 'string', 'max:500'],
+            // Répartition de l'écart entre motifs (ADR 0081) ; sans elle, l'ancien type et le motif
+            // libre sont convertis, le type n'étant jamais cru.
+            ...SaisieEcarts::regles(),
         ]);
 
         $ancienStatut = $commande_vente->statut;
@@ -62,9 +66,11 @@ class AvancerStatutVenteController extends Controller
             default => 'statut_change',
         };
 
-        CommandeVenteActiviteService::log($commande_vente, $action, $action === 'chargement_valide'
-            ? ['quantite' => (int) $commande_vente->load('lignes')->lignes->sum('quantite_chargee')]
-            : []);
+        // Le chargement et la réception sont tracés par le service, dans leur transaction, avec le
+        // détail par produit (TracabiliteEtapesVente) : jamais une seconde fois ici.
+        if (! in_array($action, ['chargement_valide', 'reception_validee'], true)) {
+            CommandeVenteActiviteService::log($commande_vente, $action);
+        }
 
         // Notifications transactionnelles SMS/WhatsApp (cf. rapport
         // notifications de commande, 07/09/2026) — même point métier exact

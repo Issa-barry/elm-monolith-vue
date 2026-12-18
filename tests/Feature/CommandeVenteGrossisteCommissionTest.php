@@ -27,6 +27,7 @@ use App\Models\Prestataire;
 use App\Models\Produit;
 use App\Models\Proprietaire;
 use App\Models\Site;
+use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use App\Services\CommandeVenteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -605,6 +606,67 @@ class CommandeVenteGrossisteCommissionTest extends TestCase
                 'processus_id' => $logistique->id,
             ]);
         }
+    }
+
+    /**
+     * ADR 0081, D2 révisée le 17/12/2026 : 500 chargés, 600 trouvés chez le client et acceptés. La
+     * facture et la commission portent sur les 600 acceptés ; le surplus sort du stock du site.
+     */
+    public function test_grossiste_livraison_avec_surplus_accepte_facture_et_commissionne_l_accepte(): void
+    {
+        Parametre::setVentesAutoriserStockNegatif($this->org->id, true);
+
+        $this->creerConsultantActifEtDesigne(montant: 50, processus: $this->processusGrossisteLivraison);
+        $vehicule = $this->makeVehiculeAvecEquipeEtPartage(
+            montantProprietaire: 800,
+            montantEquipe: 200,
+            montantSite: 200,
+            capacitePacks: 1000,
+        );
+
+        $produit = $this->makeProduit();
+        $variante = $produit->variantePrincipale()->first();
+        $this->seedVarianteStockSuffisant($variante, $this->site);
+        $client = $this->grossisteClient();
+
+        $this->actingAs($this->user)
+            ->post(route('ventes.store'), [
+                'client_id' => $client->id,
+                'vehicule_id' => $vehicule->id,
+                'lignes' => [['produit_id' => $produit->id, 'qte' => 500, 'prix_vente' => 2000]],
+            ])
+            ->assertSessionDoesntHaveErrors();
+
+        $commande = CommandeVente::where('client_id', $client->id)->latest()->firstOrFail();
+        $ligne = $commande->lignes()->firstOrFail();
+
+        CommandeVenteService::demarrerChargement($commande);
+        CommandeVenteService::validerChargement($commande->fresh(), [['id' => $ligne->id, 'quantite_chargee' => 500, 'ecarts' => []]]);
+        $stock = fn () => (int) VarianteStock::where('produit_variante_id', $variante->id)->where('site_id', $commande->site_id)->value('qte_stock');
+        $stockApresChargement = $stock();
+
+        CommandeVenteService::validerReception($commande->fresh(), [[
+            'id' => $ligne->id,
+            'quantite_livree' => 600,
+            'ecarts' => [['motif' => 'erreur_chargement', 'quantite' => 100]],
+        ]]);
+
+        $commande = $commande->fresh(['lignes', 'facture']);
+        $this->assertSame(StatutCommandeVente::LIVREE, $commande->statut);
+        $this->assertEquals(1200000, $commande->facture->montant_net); // 600 × 2 000
+        $this->assertSame($stockApresChargement - 100, $stock());
+        $this->assertDatabaseHas('commission_enveloppes', [
+            'source_id' => $commande->id,
+            'cible_type' => CommissionCibleType::CODE_PROPRIETAIRE,
+            'processus_id' => $this->processusGrossisteLivraison->id,
+            'montant_total' => 480000, // 600 × 800
+        ]);
+        $this->assertDatabaseHas('commission_enveloppes', [
+            'source_id' => $commande->id,
+            'cible_type' => CommissionCibleType::CODE_CONSULTANT,
+            'processus_id' => $this->processusGrossisteLivraison->id,
+            'montant_total' => 30000, // 600 × 50
+        ]);
     }
 
     /**

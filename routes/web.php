@@ -218,6 +218,7 @@ use App\Http\Controllers\Produits\Options\StoreValeurOptionCatalogueController;
 use App\Http\Controllers\Produits\Options\UpdateOptionCatalogueController;
 use App\Http\Controllers\Produits\ShowProduitController;
 use App\Http\Controllers\Produits\Stock\IndexStockController;
+use App\Http\Controllers\Produits\Stock\OuvrirValorisationController;
 use App\Http\Controllers\Produits\StoreProduitController;
 use App\Http\Controllers\Produits\Types\DestroyProduitTypeController;
 use App\Http\Controllers\Produits\Types\IndexProduitTypeController;
@@ -934,6 +935,9 @@ Route::prefix('backoffice')->group(function () {
             Route::delete('produits/{produit}', DestroyProduitController::class)->name('produits.destroy');
             Route::post('produits/{produit}/ajuster-stock', AjusterStockProduitController::class)
                 ->name('produits.ajuster-stock');
+            // Ouverture de la valorisation au CUMP d'une variante (ADR 0079).
+            Route::post('produits/{produit}/variantes/{variante}/ouvrir-valorisation', OuvrirValorisationController::class)
+                ->name('produits.valorisation.ouvrir');
             Route::get('produits/{produit}/historique', HistoriqueProduitController::class)
                 ->name('produits.historique');
             Route::patch('produits/{produit}/archiver', ArchiverProduitController::class)

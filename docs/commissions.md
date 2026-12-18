@@ -103,9 +103,11 @@ même principe de barème dynamique au transfert logistique interne.
   - Écart de réception vs chargement : décision produit du 30/08/2026, la facture est
     **recalculée sur le réceptionné**, jamais figée au chargement — le client n'est jamais facturé
     au-delà de ce qu'il a accepté (garde-fou : refusé si le nouveau total tomberait sous ce qui est
-    déjà encaissé). Contrairement à l'écart de chargement, un écart de réception ne réajuste
+    déjà encaissé). Contrairement à l'écart de chargement, un manquant de réception ne réajuste
     **jamais** le stock physique — les unités refusées restent sorties du stock, leur sort
-    physique est traité hors de ce système.
+    physique est traité hors de ce système. Un surplus accepté par le client (plus que le chargé,
+    ADR 0081, D2 révisée le 17/12/2026) est facturé, commissionné et sort du stock du site à la
+    validation de la réception ([ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-013).
   - Commission d'une commande à réception explicite : la validation de réception est son
     **unique** déclencheur, jamais conditionné au paramètre organisation
     `Parametre::getDeclencheurCommissionVente()` (qui ne régit plus que les commandes sans
@@ -559,6 +561,17 @@ garde un choix unique.
   tombe dans l'une des périodes cochées (`CommissionPeriodeFilter`). Aucune case cochée = tous les
   statuts / toutes les périodes — sauf la période sur l'écran **Livreurs** : quinzaine en cours et
   quinzaines non soldées, « Toutes les périodes » étant un choix explicite (section dédiée plus bas).
+- **Même filtre Période sur les quatre listes** (15/12/2026) : « Toutes les périodes » (code
+  `toutes`, `CommissionPeriodeFilter::TOUTES`) est le premier choix sur Livreurs, Propriétaires,
+  Agences et Consultants ; il l'emporte sur les périodes cochées avec lui et reste coché au retour
+  de la page. Hors Livreurs, il équivaut à aucune case cochée. Les périodes sont proposées du plus
+  récent au plus ancien : quinzaines (« P1 du 01 au 15 Décembre 2026 ») pour livreurs, agences et
+  consultants, mois (« Décembre 2026 ») pour les propriétaires, payés au mois (décision du
+  15/12/2026 : pas de quinzaine sur l'écran Propriétaires).
+- **Fiches de règlement** (Comptabilité > Paiements livreurs / propriétaires / salariés /
+  parrains, 15/12/2026) : le filtre Période affiche le même libellé (`PaiementPeriode::libelle()`),
+  et non plus la référence `PAY-…` ; il filtre toujours sur la période choisie (`periode_id`). La page suit
+  l'en-tête standard (Exporter, Filtres) ; l'Agence est le champ `site_id` du tiroir.
 - **Même périmètre partout** : les dépenses déduites (`date_depense`), la fiche proposée au bouton
   Payer (`FichePayableResolver`) et les exports Excel/PDF utilisent exactement les mêmes périodes
   que la liste.

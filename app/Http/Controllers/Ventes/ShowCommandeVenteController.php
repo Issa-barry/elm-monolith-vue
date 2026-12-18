@@ -19,6 +19,7 @@ use App\Services\Tresorerie\DetteInterAgencesService;
 use App\Services\Tresorerie\MoyensEncaissementResolver;
 use App\Services\VehiculeCapaciteService;
 use App\Services\Ventes\Regularisation\RegularisationVenteService;
+use App\Support\Stock\Ecarts\MotifEcart;
 use App\Support\Ventes\CommandeVenteCommissionStatus;
 use App\Support\Ventes\PrecommandeEcran;
 use Illuminate\Support\Collection;
@@ -69,6 +70,9 @@ class ShowCommandeVenteController extends Controller
             'produit_nom' => $l->libelle_snapshot ?? $l->variante?->produit?->nom,
             'quantite_demandee' => $l->quantite_demandee,
             'quantite_chargee' => $l->quantite_chargee,
+            // Précommande : le chargement est plafonné au préparé, la part non préparée est posée par
+            // le serveur (ADR 0081, ECLOG-006) ; null hors précommande.
+            'quantite_preparee' => $commande->est_precommande ? $l->quantite_preparee : null,
             'quantite_livree' => $l->quantite_livree,
             'quantite_retournee' => (int) $l->quantite_retournee,
             'quantite_retournable' => $l->quantite_retournable,
@@ -150,6 +154,8 @@ class ShowCommandeVenteController extends Controller
             'activites' => $activites,
             'retours' => $retours,
             'motifs_retour' => MotifRetourCommande::options(),
+            // Motifs d'écart proposés selon l'étape et le sens calculé (ADR 0081).
+            'motifs_ecart' => MotifEcart::catalogue(),
             'commande' => [
                 'id' => $commande->id,
                 'reference' => $commande->reference,

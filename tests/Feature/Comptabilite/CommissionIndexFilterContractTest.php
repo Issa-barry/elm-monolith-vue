@@ -125,6 +125,21 @@ class CommissionIndexFilterContractTest extends TestCase
         );
     }
 
+    /**
+     * « Toutes les périodes » (15/12/2026, même filtre que la liste des livreurs) : choix explicite
+     * restitué coché, qui l'emporte sur les périodes cochées avec lui.
+     */
+    #[DataProvider('listesMultiSelection')]
+    public function test_restitue_le_choix_toutes_les_periodes(string $chemin, string $composant): void
+    {
+        $this->get('/backoffice/comptabilite/commissions/'.$chemin.'?'.http_build_query([
+            'periode' => ['2026-08-P1', 'toutes'],
+        ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component($composant)
+            ->where('selected_periodes', ['toutes'])
+        );
+    }
+
     public static function listesMultiSelection(): array
     {
         return [

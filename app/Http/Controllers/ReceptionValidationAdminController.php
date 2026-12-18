@@ -2,13 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\StatutTransfert;
 use App\Models\CommissionEnveloppe;
 use App\Models\TransfertLogistique;
 use App\Services\CommissionTriggerService;
-use App\Services\MouvementStockService;
 use App\Services\TransfertActiviteService;
-use App\Services\TransfertEcartReceptionService;
+use App\Services\TransfertLogistiqueService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,32 +89,9 @@ class ReceptionValidationAdminController extends Controller
                 ->with('info', 'Réception refusée.');
         }
 
-        // decision = invalider : remettre en TRANSIT pour permettre une nouvelle réception. Les
-        // retours déjà enregistrés restent acquis (ADR 0029, A2) : la nouvelle réception est bornée
-        // à chargé − retourné (TransfertLogistiqueService::checkReception()). Sous le verrou du
-        // transfert, comme la réception et le retour ; statut revérifié (Gate::before du super admin).
-        $invalide = DB::transaction(function () use ($transfert_logistique) {
-            $transfert = TransfertLogistique::whereKey($transfert_logistique->id)->lockForUpdate()->firstOrFail();
-            if (! $transfert->isReception()) {
-                return false;
-            }
-
-            MouvementStockService::supprimerEntreeDestination($transfert);
-            TransfertEcartReceptionService::retirerSignalements($transfert);
-
-            $transfert->update([
-                'statut' => StatutTransfert::TRANSIT,
-                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
-                'premiere_reception_at' => $transfert->premiereReceptionAConserver(),
-                'date_arrivee_reelle' => null,
-                'validation_reception' => null,
-                'validated_by' => null,
-                'validated_at' => null,
-                'validation_motif' => null,
-            ]);
-
-            return true;
-        });
+        // decision = invalider : remettre en TRANSIT pour permettre une nouvelle réception, sous le
+        // verrou du transfert ; statut revérifié (Gate::before du super admin). Même service que l'API.
+        $invalide = TransfertLogistiqueService::invaliderReception($transfert_logistique, auth()->id());
 
         if (! $invalide) {
             return back()->withErrors([
@@ -124,8 +99,7 @@ class ReceptionValidationAdminController extends Controller
             ]);
         }
 
-        TransfertActiviteService::log($transfert_logistique, 'reception_invalidee');
-
+        // Invalidation tracée par le service, dans sa transaction, avec les quantités annulées.
         return redirect()->route('logistique.show', $transfert_logistique)
             ->with('info', 'Réception renvoyée. Le transfert est de nouveau en livraison.');
     }

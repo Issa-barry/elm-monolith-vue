@@ -2,6 +2,7 @@
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { useClickableTableRow } from '@/composables/useClickableTableRow';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -56,6 +57,8 @@ interface Site {
 interface PeriodeOption {
     id: string;
     reference: string;
+    /** « P1 du 01 au 15 Décembre 2026 », comme le filtre des commissions. */
+    label: string;
 }
 
 interface Stats {
@@ -127,7 +130,7 @@ const filterFields = computed((): FilterField[] => [
         type: 'select' as const,
         options: props.periodes.map((p) => ({
             value: p.id,
-            label: p.reference,
+            label: p.label,
         })),
     },
 ]);
@@ -168,14 +171,29 @@ function exportExcel() {
                         Fiches de règlement par bénéficiaire
                     </p>
                 </div>
-                <button
-                    type="button"
-                    class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50"
-                    @click="exportExcel"
-                >
-                    <Download class="h-4 w-4" />
-                    Exporter Excel
-                </button>
+                <ListPageActions>
+                    <template #export>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted/50"
+                            @click="exportExcel"
+                        >
+                            <Download class="h-4 w-4" />
+                            Exporter Excel
+                        </button>
+                    </template>
+                    <template #filters>
+                        <!-- Agence : champ site_id lu par le serveur, d'où le sélecteur générique masqué. -->
+                        <DataFilters
+                            trigger-only
+                            hide-agence-selector
+                            :url="typeRoute[type]"
+                            :values="filters"
+                            :fields="filterFields"
+                            :result-count="fiches.data.length"
+                        />
+                    </template>
+                </ListPageActions>
             </div>
 
             <!-- KPI cards -->
@@ -221,14 +239,6 @@ function exportExcel() {
                     <p class="mt-1 text-xs text-muted-foreground">Déjà payé</p>
                 </div>
             </div>
-
-            <!-- Filtres -->
-            <DataFilters
-                :url="typeRoute[type]"
-                :values="filters"
-                :fields="filterFields"
-                :result-count="fiches.data.length"
-            />
 
             <!-- Table -->
             <div

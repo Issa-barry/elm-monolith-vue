@@ -187,7 +187,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
     /**
      * Réception saisie et validée depuis l'écran web par $this->receptionnaire.
      *
-     * @param  array<string, array{0: int, 1: TypeEcartLogistique, 2?: string}>  $receptions  variante_id => [reçu, type, motif]
+     * @param  array<string, array{0: int, 1: TypeEcartLogistique, 2?: ?string, 3?: array<string, mixed>}>  $receptions  variante_id => [reçu, type, motif, autres champs]
      */
     private function receptionnerParLeWeb(TransfertLogistique $transfert, array $receptions, ?User $par = null)
     {
@@ -199,6 +199,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
                 'quantite_recue' => $recue,
                 'ecart_type' => $type->value,
                 'ecart_motif' => $receptions[$l->variante_id][2] ?? ($type === TypeEcartLogistique::CONFORME ? null : 'Constaté à la réception'),
+                ...($receptions[$l->variante_id][3] ?? []),
             ];
         })->all();
 
@@ -290,6 +291,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
             'ecart_type' => 'manquant',
             'ecart_type_label' => 'Manquant',
             'ecart_motif' => 'Cartons absents',
+            'quantite_excedent' => 0,
         ]], $data['lignes']);
 
         $mail = (new EcartReceptionTransfertNotification($this->constatDe($data, $transfert), ['mail']))->toMail($this->admin);
@@ -333,7 +335,8 @@ class TransfertEcartReceptionNotificationTest extends TestCase
         $lignes = collect($recus->first()->data['lignes'])->keyBy('produit');
         $this->assertSame(-20, $lignes['Pack bouteille 500 ml']['ecart']);
         $this->assertSame(-5, $lignes['Bidon 19 L']['ecart']);
-        $this->assertSame('casse', $lignes['Bidon 19 L']['ecart_type']);
+        // Le type est le sens calculé (ADR 0081) ; la casse est le motif de la part, au journal.
+        $this->assertSame('manquant', $lignes['Bidon 19 L']['ecart_type']);
         $this->assertSame('Bidons fendus', $lignes['Bidon 19 L']['ecart_motif']);
     }
 
@@ -350,26 +353,30 @@ class TransfertEcartReceptionNotificationTest extends TestCase
         $this->assertSame(['Bidon 19 L'], array_column($lignes, 'produit'));
     }
 
-    public function test_surplus_est_signale(): void
+    /** ADR 0081 (D3, ECLOG-010) : plus de surplus ; l'excédent déclaré à part est signalé. */
+    public function test_excedent_declare_est_signale(): void
     {
         $transfert = $this->transfertEnTransit([$this->varianteA => 100]);
 
-        $this->receptionnerParLeWeb($transfert, [$this->varianteA => [105, TypeEcartLogistique::SURPLUS]]);
-
-        $ligne = $this->signalements()->firstWhere('notifiable_id', $this->admin->id)->data['lignes'][0];
-        $this->assertSame(5, $ligne['ecart']);
-        $this->assertStringContainsString('surplus : 5', EcartReceptionTransfertNotification::ligneTexte($ligne));
-    }
-
-    public function test_casse_declaree_sans_ecart_chiffre_est_signalee(): void
-    {
-        $transfert = $this->transfertEnTransit([$this->varianteA => 100]);
-
-        $this->receptionnerParLeWeb($transfert, [$this->varianteA => [100, TypeEcartLogistique::CASSE, '3 packs écrasés']]);
+        $this->receptionnerParLeWeb($transfert, [$this->varianteA => [100, TypeEcartLogistique::CONFORME, null, ['quantite_excedent' => 5]]])
+            ->assertSessionHasNoErrors();
 
         $ligne = $this->signalements()->firstWhere('notifiable_id', $this->admin->id)->data['lignes'][0];
         $this->assertSame(0, $ligne['ecart']);
-        $this->assertSame('casse', $ligne['ecart_type']);
+        $this->assertSame(5, $ligne['quantite_excedent']);
+        $this->assertStringContainsString('excédent hors stock : 5', EcartReceptionTransfertNotification::ligneTexte($ligne));
+    }
+
+    /** ADR 0081 (D1) : la casse n'est plus comptée comme reçue ; la déclarer sans écart est refusé. */
+    public function test_casse_declaree_sans_ecart_chiffre_est_refusee_et_rien_n_est_signale(): void
+    {
+        $transfert = $this->transfertEnTransit([$this->varianteA => 100]);
+
+        $this->receptionnerParLeWeb($transfert, [$this->varianteA => [100, TypeEcartLogistique::CASSE, '3 packs écrasés']])
+            ->assertSessionHasErrors('statut');
+
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertCount(0, $this->signalements());
     }
 
     public function test_marchandise_revenue_au_site_source_n_est_pas_un_ecart(): void

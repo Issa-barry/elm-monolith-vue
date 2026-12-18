@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DetailEtapeActivite from '@/components/commande-vente/DetailEtapeActivite.vue';
 import type {
     EncaissementAgences,
     EncaissementPayload,
@@ -20,7 +21,8 @@ import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { resumeActivite } from '@/lib/activiteVente';
+import { resumeActivite, texteEtape } from '@/lib/activiteVente';
+import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
 import { formatGNF, formatPhoneDisplay } from '@/lib/utils';
 import ChargementDialog from '@/pages/Ventes/partials/ChargementDialog.vue';
 import ReceptionDialog from '@/pages/Ventes/partials/ReceptionDialog.vue';
@@ -251,6 +253,8 @@ const props = defineProps<{
     commission_generation_statut: CommissionGenerationStatut | null;
     historiques: AuditEntry[];
     activites: ActiviteEntry[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
 }>();
 
 const toast = useToast();
@@ -288,6 +292,8 @@ const auditEventTextColor: Record<string, string> = {
     encaissement_added: 'text-violet-600 dark:text-violet-400',
     encaissement_deleted: 'text-orange-600 dark:text-orange-400',
     deleted: 'text-red-600 dark:text-red-400',
+    chargement_valide: 'text-blue-600 dark:text-blue-400',
+    reception_validee: 'text-emerald-600 dark:text-emerald-400',
 };
 
 const auditEventVerb: Record<string, string> = {
@@ -298,6 +304,8 @@ const auditEventVerb: Record<string, string> = {
     encaissement_added: 'Encaissement ajouté par',
     encaissement_deleted: 'Encaissement supprimé par',
     deleted: 'Supprimée par',
+    chargement_valide: 'Chargement validé par',
+    reception_validee: 'Réception validée par',
 };
 
 const AUDIT_HIDDEN_FIELDS = new Set([
@@ -315,6 +323,8 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
     date_encaissement: 'Date encaissement',
     agence_encaissement: 'Encaissé à',
     lignes: 'Produits',
+    chargement: 'Quantités chargées',
+    reception: 'Quantités acceptées',
 };
 
 interface AuditLigne {
@@ -343,6 +353,8 @@ function formatAuditValue(key: string, val: unknown): string {
     if (key === 'total_commande' || key === 'montant')
         return formatGNF(Number(val));
     if (key === 'lignes') return formatLignes(val);
+    if (key === 'chargement' || key === 'reception')
+        return texteEtape(val, key);
     return String(val);
 }
 
@@ -365,15 +377,6 @@ function auditDiffRows(
     });
     return rows;
 }
-
-// ── Types écart (statiques, miroir de TypeEcartLogistique) ────────────────────
-const TYPES_ECART = [
-    { value: 'conforme', label: 'Conforme' },
-    { value: 'casse', label: 'Casse' },
-    { value: 'perte', label: 'Perte' },
-    { value: 'surplus', label: 'Surplus' },
-    { value: 'manquant', label: 'Manquant' },
-];
 
 // ── Actions de transition ─────────────────────────────────────────────────────
 const actionProcessing = ref(false);
@@ -1731,6 +1734,10 @@ function stepLabel(idx: number, defaultLabel: string): string {
                             >
                                 {{ resumeActivite(act.details) }}
                             </p>
+                            <DetailEtapeActivite
+                                :action="act.action"
+                                :details="act.details"
+                            />
                             <p
                                 v-if="act.details?.motif"
                                 class="mt-1 text-xs text-muted-foreground"
@@ -2261,7 +2268,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="chargementDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
 
         <!-- Dialog Réception -->
@@ -2269,7 +2276,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             v-model:visible="receptionDialogVisible"
             :commande-id="commande.id"
             :lignes="commande.lignes"
-            :types-ecart="TYPES_ECART"
+            :motifs-ecart="motifs_ecart"
         />
     </AppLayout>
 </template>
