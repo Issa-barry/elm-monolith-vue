@@ -53,13 +53,20 @@ class QualificationEcartTest extends TestCase
         $this->assertErreur('ne peut pas être négative', EtapeEcart::RECEPTION_VENTE, 10, -1);
     }
 
-    public function test_la_reception_d_une_vente_ne_depasse_pas_le_charge(): void
+    /** D2 révisée le 17/12/2026 : le client peut accepter plus que le chargé, avec un motif. */
+    public function test_la_reception_d_une_vente_accepte_un_surplus_motive(): void
     {
-        $ligne = new CommandeVenteLigne(['quantite_demandee' => 540, 'quantite_chargee' => 540]);
+        $ligne = new CommandeVenteLigne(['quantite_demandee' => 540, 'quantite_chargee' => 500, 'quantite_retournee' => 0]);
         $ref = ReferenceEcart::receptionVente($ligne);
 
-        $this->assertSame(540, $ref->plafond);
-        $this->assertErreur('560 saisis, mais au plus 540', EtapeEcart::RECEPTION_VENTE, $ref->reference, 560, [], $ref->plafond);
+        $this->assertSame([500, null], [$ref->reference, $ref->plafond]);
+        $this->assertErreur('indiquez le motif de l\'écart (+100)', EtapeEcart::RECEPTION_VENTE, $ref->reference, 600, [], $ref->plafond);
+
+        $ecart = QualificationEcart::qualifier(EtapeEcart::RECEPTION_VENTE, 'Pack', $ref->reference, 600, [['motif' => 'erreur_chargement', 'quantite' => 100]], $ref->plafond);
+        $this->assertSame([100, SensEcart::SURPLUS], [$ecart->ecart, $ecart->sens]);
+        $this->assertSame(TraitementEcart::DOCUMENTE, $ecart->parts[0]->traitement);
+        // Le surplus sort du stock à la réception : aucun inventaire à signaler.
+        $this->assertFalse($ecart->parts[0]->inventaireAFaire);
     }
 
     public function test_la_reception_d_un_transfert_ne_depasse_pas_le_charge_moins_le_retourne(): void
@@ -162,6 +169,8 @@ class QualificationEcartTest extends TestCase
     {
         $this->assertErreur('« Ajout demandé » n\'est pas possible pour un Manquant', EtapeEcart::CHARGEMENT_VENTE, 10, 8, [['motif' => 'ajout_demande', 'quantite' => 2]]);
         $this->assertErreur('« Casse » n\'est pas possible pour un Surplus', EtapeEcart::CHARGEMENT_VENTE, 10, 12, [['motif' => 'casse', 'quantite' => 2]]);
+        $this->assertErreur('« Refus du client » n\'est pas possible pour un Surplus', EtapeEcart::RECEPTION_VENTE, 10, 12, [['motif' => 'refus_client', 'quantite' => 2]]);
+        $this->assertErreur('« Erreur de chargement » n\'est pas possible pour un Surplus', EtapeEcart::RECEPTION_TRANSFERT, 10, 12, [['motif' => 'erreur_chargement', 'quantite' => 2]]);
     }
 
     public function test_les_motifs_proposes_suivent_l_etape_et_le_sens(): void
@@ -171,6 +180,9 @@ class QualificationEcartTest extends TestCase
         $this->assertSame(['casse', 'perte', 'deterioration', 'erreur_chargement', 'ramene_site_source', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::MANQUANT));
         $this->assertSame(['casse', 'perte', 'deterioration', 'erreur_chargement', 'refus_client', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_VENTE, SensEcart::MANQUANT));
         $this->assertSame(['erreur_preparation', 'ajout_demande', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::CHARGEMENT_VENTE, SensEcart::SURPLUS));
+        $this->assertSame(['erreur_chargement', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_VENTE, SensEcart::SURPLUS));
+        // Une erreur de chargement n'explique un surplus qu'à la réception d'une vente.
+        $this->assertNotContains('erreur_chargement', $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::SURPLUS));
         $this->assertSame([], $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::CONFORME));
     }
 

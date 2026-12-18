@@ -35,7 +35,10 @@ interface ReceptionLigne {
     id: string;
     produit_nom: string;
     quantite_chargee: number;
-    /** Référence et plafond : chargé net des retours (ADR 0081, D2). */
+    /**
+     * Référence de l'écart : chargé net des retours. Pas un plafond : le client peut accepter plus
+     * (ADR 0081, D2 révisée le 17/12/2026).
+     */
     quantite_attendue: number;
     /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
     quantite_livree: number | null;
@@ -148,7 +151,7 @@ function submit(): void {
         :visible="visible"
         modal
         header="Valider la réception"
-        :style="{ width: 'min(1050px, 94vw)' }"
+        :style="{ width: 'min(1180px, 96vw)' }"
         :draggable="true"
         :resizable="false"
         @update:visible="emit('update:visible', $event)"
@@ -156,10 +159,11 @@ function submit(): void {
     >
         <p class="mb-4 text-sm text-muted-foreground">
             Renseignez les quantités effectivement acceptées par le client (0 si
-            rien n'a été accepté, la marchandise cassée n'est pas comptée). Le
-            type d'écart est calculé ; choisissez le motif de tout écart. La
-            facture sera recalculée sur la base de ces quantités — le client
-            n'est jamais facturé au-delà de ce qu'il a accepté.
+            rien n'a été accepté, la marchandise cassée n'est pas comptée). Une
+            quantité supérieure à la quantité chargée est acceptée : le surplus
+            sort du stock de l'agence. Le type d'écart est calculé ; choisissez
+            le motif de tout écart. La facture est recalculée sur les quantités
+            acceptées.
         </p>
         <div
             v-if="dialogErrors.length"
@@ -185,7 +189,7 @@ function submit(): void {
                 <!-- Écart -->
                 <col style="width: 120px" />
                 <!-- Type -->
-                <col style="width: 260px" />
+                <col style="width: 400px" />
                 <!-- Motif -->
             </colgroup>
             <thead>
@@ -217,7 +221,6 @@ function submit(): void {
                             v-model="receptionLignes[idx].quantite_livree"
                             :aria-label="`Quantité reçue : ${l.produit_nom}`"
                             :min="0"
-                            :max="l.quantite_attendue"
                             :use-grouping="false"
                             class="w-full"
                             input-class="w-full text-center"

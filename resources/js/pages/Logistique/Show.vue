@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
+import DetailEtapeActivite from '@/components/commande-vente/DetailEtapeActivite.vue';
 import MotifEcartSelect from '@/components/stock/MotifEcartSelect.vue';
 import SensEcartBadge from '@/components/stock/SensEcartBadge.vue';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { lignesRetour, texteRetour } from '@/lib/activiteVente';
 import {
     type CatalogueMotifsEcart,
     calculerEcart,
@@ -2505,6 +2507,41 @@ function activiteDotClass(action: string): string {
                                 ligne(s)) effacée : la nouvelle destination
                                 saisit sa propre réception.
                             </p>
+                            <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
+                            <DetailEtapeActivite
+                                :action="activite.action"
+                                :details="activite.details"
+                            />
+                            <ul
+                                v-if="
+                                    (activite.action === 'retour_enregistre' ||
+                                        activite.action === 'retourne') &&
+                                    lignesRetour(activite.details?.lignes)
+                                        .length
+                                "
+                                class="mt-1.5 space-y-0.5 text-xs tabular-nums"
+                                data-testid="activite-detail-retour"
+                            >
+                                <li
+                                    v-for="(l, i) in lignesRetour(
+                                        activite.details?.lignes,
+                                    )"
+                                    :key="i"
+                                >
+                                    {{ texteRetour(l) }}
+                                </li>
+                                <li
+                                    v-if="activite.details?.motif"
+                                    class="text-muted-foreground"
+                                >
+                                    Motif : {{ activite.details.motif
+                                    }}<span v-if="activite.details.commentaire">
+                                        ({{
+                                            activite.details.commentaire
+                                        }})</span
+                                    >
+                                </li>
+                            </ul>
                             <time
                                 class="mt-1 block text-xs text-muted-foreground/80"
                                 >{{ activite.created_at }}</time

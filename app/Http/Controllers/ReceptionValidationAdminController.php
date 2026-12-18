@@ -99,8 +99,7 @@ class ReceptionValidationAdminController extends Controller
             ]);
         }
 
-        TransfertActiviteService::log($transfert_logistique, 'reception_invalidee');
-
+        // Invalidation tracée par le service, dans sa transaction, avec les quantités annulées.
         return redirect()->route('logistique.show', $transfert_logistique)
             ->with('info', 'Réception renvoyée. Le transfert est de nouveau en livraison.');
     }

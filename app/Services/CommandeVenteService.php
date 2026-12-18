@@ -16,6 +16,7 @@ use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Ventes\PrecommandeService;
+use App\Services\Ventes\TracabiliteEtapesVente;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
@@ -413,6 +414,7 @@ class CommandeVenteService
 
         DB::transaction(function () use ($commande, $lignesData) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::CHARGEMENT_EN_COURS);
+            $montantAvant = (float) $commande->total_commande;
             $ecarts = self::appliquerQuantitesChargees($commande, $lignesData);
             self::recalculerTotaux($commande);
             // validerPreconditions() (→ checkDisponibiliteStock()) DOIT s'exécuter avant
@@ -434,6 +436,7 @@ class CommandeVenteService
             self::activerFacture($commande);
             CommissionTriggerService::onChargementValide($commande);
             self::journaliserEcarts($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts);
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts, StatutCommandeVente::CHARGEMENT_EN_COURS, $montantAvant);
         });
     }
 
@@ -582,13 +585,14 @@ class CommandeVenteService
      * désormais l'UNIQUE déclencheur (cf. CommissionTriggerService::onReceptionValidee(), jamais
      * conditionné au paramètre organisation qui ne régit plus que les commandes sans réception).
      *
-     * Un écart de réception ne réajuste jamais le stock physique (décision produit du
+     * Un manquant de réception ne réajuste jamais le stock physique (décision produit du
      * 30/08/2026) : les unités refusées par le client restent sorties du stock, déjà décrémenté
-     * au chargement — leur sort physique est traité hors de ce système.
+     * au chargement — leur sort physique est traité hors de ce système. Un surplus accepté par le
+     * client (plus que le chargé net des retours, ADR 0081, D2 révisée le 17/12/2026) est facturé,
+     * commissionné et sort du stock du site à cet instant (sortirSurplusAcceptes()).
      *
-     * Chaque ligne a une quantité saisie (0 accepté), au plus le chargé net des retours, et tout
-     * écart livré + retourné − chargé est réparti entre motifs (ADR 0081) ; le statut est revérifié
-     * sous verrou (ADR 0074).
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé est
+     * réparti entre motifs (ADR 0081) ; le statut est revérifié sous verrou (ADR 0074).
      *
      * @param  array<array{id: string, quantite_livree?: int|null, ecarts?: list<array<string, mixed>>, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
      */
@@ -603,8 +607,10 @@ class CommandeVenteService
 
         DB::transaction(function () use ($commande, $lignesData) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::LIVRAISON_EN_COURS);
+            $montantAvant = (float) $commande->total_commande;
             $ecarts = self::appliquerQuantitesRecues($commande, $lignesData);
             self::recalculerTotaux($commande);
+            self::sortirSurplusAcceptes($commande, $ecarts);
 
             $commande->update([
                 'statut' => StatutCommandeVente::LIVREE,
@@ -613,6 +619,7 @@ class CommandeVenteService
             ]);
 
             self::journaliserEcarts($commande, EtapeEcart::RECEPTION_VENTE, $ecarts);
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::RECEPTION_VENTE, $ecarts, StatutCommandeVente::LIVRAISON_EN_COURS, $montantAvant);
             CommissionTriggerService::onReceptionValidee($commande->fresh());
 
             // Précommande (ADR 0019) : la réception validée est la livraison définitive — statut de
@@ -634,8 +641,8 @@ class CommandeVenteService
         $erreurs = [];
         $ecarts = [];
 
-        // Quantité acceptée en bon état, au plus le chargé net des retours (ADR 0081, D1, D2) : le
-        // client n'est jamais facturé ni la commission calculée au-delà de ce qui est sorti du stock.
+        // Quantité acceptée en bon état (ADR 0081, D1), sans plafond (D2 révisée) : la facture et la
+        // commission portent sur l'accepté ; un surplus sort du stock (sortirSurplusAcceptes()).
         foreach ($commande->lignes as $ligne) {
             $donnees = $parLigne->get($ligne->id);
             $ecart = SaisieEcarts::qualifier(
@@ -691,6 +698,58 @@ class CommandeVenteService
         }
 
         return $ecarts;
+    }
+
+    /**
+     * Surplus accepté à la réception (ADR 0081, D2 révisée le 17/12/2026) : plus a quitté le site
+     * que le chargé déclaré, le client le garde et le paie. Le surplus sort du stock du site de la
+     * commande, rattaché à la ligne comme la sortie du chargement : l'annulation exceptionnelle les
+     * contre-passe ensemble, aucune entrée ni stock fictif n'est créé. Même contrôle de
+     * disponibilité et même politique de vente sans stock qu'au chargement ; un refus annule toute
+     * la réception. Ignore les produits sans gestion de stock.
+     *
+     * @param  array<string, EcartQualifie>  $ecarts  indexés par ligne
+     */
+    private static function sortirSurplusAcceptes(CommandeVente $commande, array $ecarts): void
+    {
+        $commande->loadMissing('lignes.variante.produit.produitType');
+        $surplus = $commande->lignes
+            ->filter(fn (CommandeVenteLigne $l) => ($ecarts[$l->id]->ecart ?? 0) > 0 && $l->variante?->produit?->produitType?->gere_stock)
+            ->map(fn (CommandeVenteLigne $l) => ['ligne' => $l, 'quantite' => $ecarts[$l->id]->ecart]);
+
+        if ($surplus->isEmpty()) {
+            return;
+        }
+
+        $erreurs = [];
+        self::verifierDisponibiliteLignes(
+            $commande->organization_id,
+            $commande->site_id,
+            $surplus->map(fn (array $s) => ['variante_id' => $s['ligne']->variante_id, 'quantite' => $s['quantite']])->values()->all(),
+            $erreurs,
+        );
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => [
+                ...$erreurs,
+                'Le surplus accepté par le client sort du stock du site : corrigez d\'abord le stock par un ajustement d\'inventaire.',
+            ]]);
+        }
+
+        $autoriseVenteStockNegatif = Parametre::isVentesAutoriseesSansStock($commande->organization_id);
+
+        foreach ($surplus as $s) {
+            MouvementStockService::sortirComplement(
+                varianteId: $s['ligne']->variante_id,
+                siteId: $commande->site_id,
+                orgId: $commande->organization_id,
+                quantite: $s['quantite'],
+                sourceType: CommandeVenteLigne::class,
+                sourceId: $s['ligne']->id,
+                userId: Auth::id(),
+                notes: "Surplus accepté à la réception de {$commande->reference}",
+                allowNegative: $autoriseVenteStockNegatif,
+            );
+        }
     }
 
     /**

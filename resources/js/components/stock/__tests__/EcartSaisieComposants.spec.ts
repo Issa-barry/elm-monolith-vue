@@ -72,6 +72,10 @@ describe('MotifEcartSelect', () => {
         expect(sansEcart.findComponent(SelectStub).props('disabled')).toBe(
             true,
         );
+        // Sans écart, la liste dit pourquoi elle est fermée.
+        expect(sansEcart.findComponent(SelectStub).props('placeholder')).toBe(
+            'Aucun écart',
+        );
     });
 
     it('exige un commentaire pour « Autre », facultatif sinon', () => {

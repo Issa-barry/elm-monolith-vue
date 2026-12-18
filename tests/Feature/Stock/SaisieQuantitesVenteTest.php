@@ -204,8 +204,8 @@ class SaisieQuantitesVenteTest extends TestCase
         [$commande, $champs] = $this->aLEtape($etape);
         $avant = $this->etat($commande);
 
-        // Un surplus n'existe qu'au chargement : la réception est plafonnée au chargé (ADR 0081, D2).
-        $cas = [[0, null, '-10'], [9, '   ', '-1'], ...($etape === 'chargement' ? [[11, null, '+1']] : [])];
+        // Un surplus exige aussi un motif à la réception (ADR 0081, D2 révisée le 17/12/2026).
+        $cas = [[0, null, '-10'], [9, '   ', '-1'], [11, null, '+1']];
 
         foreach ($cas as [$quantite, $motif, $ecart]) {
             $this->poster($commande, $this->saisie($commande, $champs, [10, $quantite], $motif))
@@ -214,16 +214,24 @@ class SaisieQuantitesVenteTest extends TestCase
         }
     }
 
-    /** ADR 0081, D2 : le client n'accepte jamais plus que le chargé, motif ou non. */
-    public function test_la_reception_d_une_vente_ne_depasse_pas_le_charge(): void
+    /**
+     * ADR 0081, D2 révisée le 17/12/2026 : le client peut accepter plus que le chargé ; l'ancien
+     * écran (motif libre → « Autre ») est accepté, le surplus est facturé et sort du stock.
+     */
+    public function test_la_reception_d_une_vente_accepte_un_surplus_motive(): void
     {
         $commande = $this->enLivraison();
-        $avant = $this->etat($commande);
 
         $this->poster($commande, $this->saisie($commande, self::RECEPTION, [10, 11], 'Ajout du client'))
-            ->assertSessionHasErrors(['statut' => '« Bidon » : 11 saisis, mais au plus 10 sont possibles.']);
+            ->assertSessionHasNoErrors();
 
-        $this->assertEquals($avant, $this->etat($commande));
+        [, $bidon] = $this->lignes($commande);
+        $this->assertSame(11, $bidon->quantite_livree);
+        $this->assertSame(StatutCommandeVente::LIVREE, $commande->fresh()->statut);
+        $this->assertSame(
+            [90, 89],
+            array_map(fn (string $id) => (int) VarianteStock::where('produit_variante_id', $id)->value('qte_stock'), $this->varianteIds),
+        );
     }
 
     #[DataProvider('etapes')]

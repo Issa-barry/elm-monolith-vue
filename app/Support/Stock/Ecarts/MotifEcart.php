@@ -57,13 +57,19 @@ enum MotifEcart: string
         return $this === self::AUTRE;
     }
 
-    /** Sens dans lesquels le motif peut qualifier un écart ; l'excédent est hors du calcul du sens. */
-    public function permisPourSens(SensEcart $sens): bool
+    /**
+     * Sens dans lesquels le motif peut qualifier un écart à cette étape ; l'excédent est hors du
+     * calcul du sens. Une erreur de chargement explique aussi un surplus accepté par le client à la
+     * réception d'une vente (D2 révisée le 17/12/2026) : plus a été chargé que déclaré.
+     */
+    public function permisPourSens(SensEcart $sens, EtapeEcart $etape): bool
     {
         return match ($this) {
             self::ERREUR_PREPARATION, self::ERREUR_COMPTAGE, self::AUTRE => $sens !== SensEcart::CONFORME,
             self::AJOUT_DEMANDE => $sens === SensEcart::SURPLUS,
             self::EXCEDENT_CONSTATE => false,
+            self::ERREUR_CHARGEMENT => $sens === SensEcart::MANQUANT
+                || ($sens === SensEcart::SURPLUS && $etape === EtapeEcart::RECEPTION_VENTE),
             default => $sens === SensEcart::MANQUANT,
         };
     }
@@ -89,11 +95,14 @@ enum MotifEcart: string
         };
     }
 
-    /** Le stock du site est probablement faux : la part le signale, sans rien corriger. */
-    public function inventaireAFaire(EtapeEcart $etape): bool
+    /**
+     * Le stock du site est probablement faux : la part le signale, sans rien corriger. Un surplus de
+     * vente n'en fait pas partie : il sort du stock à la réception.
+     */
+    public function inventaireAFaire(EtapeEcart $etape, SensEcart $sens): bool
     {
         return ($this === self::STOCK_PHYSIQUE_INSUFFISANT && $etape->estChargement())
-            || ($this === self::ERREUR_CHARGEMENT && $etape === EtapeEcart::RECEPTION_VENTE);
+            || ($this === self::ERREUR_CHARGEMENT && $etape === EtapeEcart::RECEPTION_VENTE && $sens === SensEcart::MANQUANT);
     }
 
     /** Motifs proposés à l'utilisateur pour une étape et un sens. */
@@ -102,7 +111,7 @@ enum MotifEcart: string
         return array_values(array_filter(
             self::cases(),
             fn (self $motif) => ! $motif->estAutomatique()
-                && $motif->permisPourSens($sens)
+                && $motif->permisPourSens($sens, $etape)
                 && $motif->traitement($etape) !== null,
         ));
     }

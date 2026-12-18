@@ -78,6 +78,7 @@ class TransfertRetourService
                 'created_by' => $userId,
             ]);
 
+            $lignesTrace = [];
             foreach ($demandes as $ligneId => $quantite) {
                 /** @var TransfertLigne $ligne */
                 $ligne = $transfert->lignes->firstWhere('id', $ligneId);
@@ -90,6 +91,11 @@ class TransfertRetourService
                 ]);
 
                 $ligne->update(['quantite_retournee' => (int) $ligne->quantite_retournee + $quantite]);
+                $lignesTrace[] = [
+                    'produit' => self::libelle($ligne),
+                    'quantite' => $quantite,
+                    'quantite_chargee' => (int) $ligne->quantite_chargee,
+                ];
 
                 self::reintegrerStock($transfert, $ligne, $retourLigne, $userId);
 
@@ -116,6 +122,8 @@ class TransfertRetourService
                     'motif' => $motif->label(),
                     'commentaire' => $commentaire,
                     'quantite' => $retour->quantite_totale,
+                    // Détail figé par produit, écrit dans la transaction du retour.
+                    'lignes' => $lignesTrace,
                 ],
             );
 

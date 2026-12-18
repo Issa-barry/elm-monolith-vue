@@ -230,7 +230,7 @@ final class QualificationEcart
             }
 
             $traitement = $motif->traitement($etape);
-            if ($traitement === null || ! $motif->permisPourSens($sens)) {
+            if ($traitement === null || ! $motif->permisPourSens($sens, $etape)) {
                 $erreurs[] = "« {$article} » : le motif « {$motif->label()} » n'est pas possible pour un {$sens->label()} ({$etape->label()}).";
 
                 continue;
@@ -259,7 +259,7 @@ final class QualificationEcart
                 continue;
             }
 
-            $qualifiees[] = new PartEcart($motif, (int) $quantite, $commentaire, $traitement, $motif->inventaireAFaire($etape));
+            $qualifiees[] = new PartEcart($motif, (int) $quantite, $commentaire, $traitement, $motif->inventaireAFaire($etape, $sens));
         }
 
         return [$erreurs, $qualifiees];

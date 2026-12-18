@@ -125,6 +125,9 @@ quantite}`. La fiche transfert (`Logistique/Show`) reçoit `can_enregistrer_reto
 - onglet **Lignes produits** : colonne « Retourné » dès le premier retour, carte « Retours au site
   source » (motif, date, auteur, site, détail par produit, commentaire) ;
 - statut **Retourné** : bandeau orange à la place du suivi des étapes ;
+- **Historique du transfert** : chaque retour y figure avec son motif, son commentaire et, depuis le
+  17/12/2026, la quantité retournée et chargée par produit, figées à l'enregistrement
+  ([ecarts-logistiques.md](ecarts-logistiques.md), JOURNAL-006) ;
 - `partials/ReceptionDialog.vue` (fiche et liste) : quantité reçue vide à l'ouverture, à saisir
   ([ADR 0074](adr/0074-saisie-explicite-des-quantites.md)), plafonnée par `quantite_recevable_max`,
   colonne « Retourné », écart et type d'écart calculés sur reçu + retourné − chargé, motif

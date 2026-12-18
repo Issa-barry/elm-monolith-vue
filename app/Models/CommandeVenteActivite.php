@@ -51,6 +51,7 @@ class CommandeVenteActivite extends Model
         'confirmee' => 'a confirmé la commande',
         'chargement_demarre' => 'a démarré le chargement',
         'chargement_valide' => 'a validé le chargement',
+        'reception_validee' => 'a validé la réception',
         'livraison_demarree' => 'a démarré la livraison',
         'livree' => 'a marqué la commande comme livrée',
         'cloturee' => 'a clôturé la commande',

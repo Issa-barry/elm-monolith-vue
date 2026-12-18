@@ -91,12 +91,7 @@ class ValidationAdminController extends Controller
     {
         // Même service que le web : verrou du transfert, statut revérifié, saisies de réception
         // remplacées au journal des écarts (ADR 0081) ; les retours restent acquis.
-        $invalide = TransfertLogistiqueService::invaliderReception($transfert, $user->id);
-
-        if ($invalide) {
-            TransfertActiviteService::log($transfert, 'reception_invalidee', [], $user->id);
-        }
-
-        return $invalide;
+        // L'invalidation est tracée par le service, dans sa transaction, avec les quantités annulées.
+        return TransfertLogistiqueService::invaliderReception($transfert, $user->id);
     }
 }
