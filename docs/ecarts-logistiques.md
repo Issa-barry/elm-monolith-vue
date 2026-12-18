@@ -19,9 +19,9 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Ancienne saisie (type + motif libre) | acceptée et convertie ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
-| Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place par l'API ; pas encore de champ sur le web |
+| Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place, web (lien « Déclarer un excédent » de chaque ligne de la réception, 18/12/2026) et API |
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
-| Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens | en place, un motif par ligne ; la répartition entre plusieurs motifs passe par l'API |
+| Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens, répartition entre plusieurs motifs | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, voir « Écran de saisie ») |
 | Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
 | Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | en place (18/12/2026), web seulement |
 | Contrôle strict de l'API activé par un réglage | à venir |
@@ -82,6 +82,28 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   de disponibilité et même politique de vente sans stock qu'au chargement : sans stock suffisant,
   la réception est refusée. Exemple : 500 chargés, 600 acceptés → facture sur 600, 100 de plus
   sortis du stock, écart +100 au journal.
+
+## Écran de saisie
+
+Une seule fenêtre sert aux quatre étapes (18/12/2026,
+`resources/js/components/stock/SaisieQuantitesDialog.vue`) : chargement et réception d'une vente
+ou d'une distribution, chargement et réception d'un transfert. Chaque étape garde ses quantités
+de référence, son plafond, son adresse d'envoi et son service serveur ; le serveur refait tous
+les contrôles.
+
+- Chaque quantité est saisie (0 compris), jamais reprise d'une saisie antérieure ; l'écart et le
+  type sont calculés pendant la saisie.
+- **Motifs** : par défaut, un seul motif couvre tout l'écart à qualifier. « Ajouter un motif »
+  répartit l'écart : chaque motif porte sa quantité, un motif déjà choisi n'est plus proposé et
+  le reste à répartir s'affiche ; l'envoi attend que la somme couvre l'écart (ECLOG-004). Un
+  changement de sens ramène à un seul motif.
+- **Excédent** (réception d'un transfert seulement, ECLOG-010) : lien « Déclarer un excédent » sur
+  chaque ligne, quantité d'au moins 1 et commentaire facultatif. La quantité reçue reste plafonnée
+  au chargé net des retours.
+- Une ligne conforme n'a qu'un champ de quantité : la répartition et l'excédent ne s'ouvrent qu'à
+  la demande.
+- Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas
+  de l'écran, pour les ventes comme pour les transferts.
 
 ## Motifs
 
