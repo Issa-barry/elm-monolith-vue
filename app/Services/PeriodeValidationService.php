@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\EvenementComptable;
 use App\Enums\StatutCommission;
 use App\Enums\StatutDepense;
+use App\Enums\StatutFichePaiement;
 use App\Enums\StatutPeriodePaiement;
 use App\Enums\StatutPieceComptable;
 use App\Enums\TypePeriodePaiement;
@@ -104,6 +105,8 @@ class PeriodeValidationService
                 'validated_at' => now(),
             ]);
 
+            $this->reporterNetsNegatifs($periode);
+
             // Seul moment où les commissions encore CREEE de cette période deviennent
             // payables — cf. CommissionAdjustmentService::activerCommissionsCreees().
             $nbCommissionsActivees = CommissionAdjustmentService::activerCommissionsCreees($periode)
@@ -142,6 +145,30 @@ class PeriodeValidationService
         }
 
         return null;
+    }
+
+    /**
+     * Net négatif (ADR 0079, STK-066, P-NEG validé le 18/12/2026) : une fiche dont les déductions
+     * dépassent les gains ne doit rien, et l'excédent est reporté sur la prochaine fiche du
+     * bénéficiaire (ligne « Report de déduction »), comme pour une fiche complémentaire (ADR 0010).
+     * Posé à la validation de la période et non au calcul : tant que la période est ouverte, la
+     * fiche reste recalculable (une dépense annulée en sort). Une fiche déjà figée (paiement reçu
+     * ou report déjà posé) n'est pas touchée. La paie des salariés suit son propre circuit.
+     */
+    private function reporterNetsNegatifs(PaiementPeriode $periode): void
+    {
+        if (! in_array($periode->type, self::TYPES_AUTOMATIQUES, true)) {
+            return;
+        }
+
+        $periode->fiches()->get()
+            ->reject(fn (PaiementFiche $fiche) => $fiche->estFigee())
+            ->each(function (PaiementFiche $fiche) {
+                $excedent = round((float) $fiche->total_deductions - (float) $fiche->montant_brut, 2);
+                if ($excedent > 0.009) {
+                    $fiche->update(['report_a_deduire' => $excedent, 'statut' => StatutFichePaiement::PAYE->value]);
+                }
+            });
     }
 
     /**

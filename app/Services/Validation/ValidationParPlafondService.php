@@ -39,9 +39,12 @@ class ValidationParPlafondService
     {
         $regles = $this->reglesDe($user, $domaine);
         if ($sonPropreBon) {
-            $regles = $regles->filter(fn (RegleValidationRole $r) => $r->peut_valider_ses_propres_bons);
+            $reglage = self::reglageAutoValidation($domaine);
+            $regles = $regles->filter(fn (RegleValidationRole $r) => $r->{$reglage});
             if ($regles->isEmpty()) {
-                return 'Votre rôle ne permet pas de valider vos propres bons de commande.';
+                return $domaine === RegleValidationRole::DOMAINE_SORTIES_STOCK
+                    ? 'Votre rôle ne permet pas de valider vos propres demandes de sortie.'
+                    : 'Votre rôle ne permet pas de valider vos propres bons de commande.';
             }
         }
         if ($regles->isEmpty()) {
@@ -118,7 +121,7 @@ class ValidationParPlafondService
 
         return $this->meilleureRegle(
             $this->reglesDe($user, $domaine)
-                ->filter(fn (RegleValidationRole $r) => ! $sonPropreBon || $r->peut_valider_ses_propres_bons)
+                ->filter(fn (RegleValidationRole $r) => ! $sonPropreBon || $r->{self::reglageAutoValidation($domaine)})
                 ->filter(fn (RegleValidationRole $r) => $this->regleCouvreSite($r, $user, $siteId))
         );
     }
@@ -189,6 +192,17 @@ class ValidationParPlafondService
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Réglage « valider ce qu'on a soi-même demandé ou modifié » propre au domaine : les sorties de
+     * stock ont le leur (STK-044), jamais celui des bons de commande, qui a un autre sens.
+     */
+    private static function reglageAutoValidation(string $domaine): string
+    {
+        return $domaine === RegleValidationRole::DOMAINE_SORTIES_STOCK
+            ? 'peut_valider_ses_propres_sorties'
+            : 'peut_valider_ses_propres_bons';
     }
 
     /** @return Collection<int, RegleValidationRole> */

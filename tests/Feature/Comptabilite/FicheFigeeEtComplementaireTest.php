@@ -24,6 +24,7 @@ use App\Models\PaiementFicheLigne;
 use App\Models\PaiementPeriode;
 use App\Models\Personne;
 use App\Services\PeriodeCalculatorService;
+use App\Services\PeriodeValidationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -463,5 +464,81 @@ class FicheFigeeEtComplementaireTest extends TestCase
         $this->assertEquals($avant, DB::table('paiement_fiches')->orderBy('id')->get(['id', 'montant_net', 'montant_paye', 'statut'])->toArray());
         $this->assertSame($paiementsAvant, DB::table('paiement_fiche_paiements')->count());
         $this->assertSame($piecesAvant, DB::table('compta_pieces')->count());
+    }
+
+    // ── Net négatif d'une fiche ordinaire (ADR 0079, STK-066, P-NEG) ─────────
+
+    private function valider(PaiementPeriode $periode): void
+    {
+        CommissionEnveloppePart::query()->update(['validated_at' => now()]);
+        $this->assertNull(app(PeriodeValidationService::class)->valider($periode->refresh(), $this->user));
+    }
+
+    public function test_le_net_negatif_d_une_premiere_fiche_est_reporte_a_la_validation(): void
+    {
+        $livreur = $this->makeLivreur();
+        $this->makeCommission(300000, $livreur);
+        $this->makeDepense(800000, $livreur);
+        $p1 = $this->makePeriode();
+        $this->calculer($p1);
+
+        // Période ouverte : la fiche reste recalculable, rien n'est encore reporté.
+        $fiche = $this->fiches($p1, $livreur)->first();
+        $this->assertSame(0.0, (float) $fiche->montant_net);
+        $this->assertSame(0.0, (float) $fiche->report_a_deduire);
+        $this->assertFalse($fiche->estFigee());
+
+        $this->valider($p1);
+
+        $fiche->refresh();
+        $this->assertSame(500000.0, (float) $fiche->report_a_deduire, '800 000 − 300 000');
+        $this->assertSame(StatutFichePaiement::PAYE, $fiche->statut, 'rien à payer');
+        $this->assertTrue($fiche->estFigee());
+
+        // La fiche suivante du bénéficiaire impute le report, une seule fois.
+        $this->travelTo('2026-06-20 12:00:00');
+        $this->makeCommission(1000000, $livreur);
+        $p2 = $this->makePeriode('2026-06-16', '2026-06-30', 'PAY-202606-P2-LIV');
+        $this->calculer($p2);
+        $this->calculer($p2);
+
+        $ficheP2 = $this->fiches($p2, $livreur)->first();
+        $this->assertSame(500000.0, (float) $ficheP2->montant_net);
+        $this->assertSame(1, $ficheP2->lignes->where('type_ligne', TypeLignePaiement::REPORT)->count());
+        $this->assertTrue($ficheP2->lignes->contains(fn (PaiementFicheLigne $l) => $l->type_ligne === TypeLignePaiement::REPORT
+            && $l->source_id === $fiche->id && (float) $l->montant === -500000.0));
+    }
+
+    public function test_avant_validation_une_depense_annulee_sort_de_la_fiche_sans_report(): void
+    {
+        $livreur = $this->makeLivreur();
+        $this->makeCommission(300000, $livreur);
+        $depense = $this->makeDepense(800000, $livreur);
+        $p1 = $this->makePeriode();
+        $this->calculer($p1);
+
+        $depense->update(['statut' => StatutDepense::REJETE->value]);
+        $this->calculer($p1);
+        $this->valider($p1);
+
+        $fiche = $this->fiches($p1, $livreur)->sole();
+        $this->assertSame(300000.0, (float) $fiche->montant_net);
+        $this->assertSame(0.0, (float) $fiche->report_a_deduire);
+        $this->assertSame(StatutFichePaiement::A_PAYER, $fiche->statut);
+    }
+
+    public function test_une_fiche_dont_le_net_est_positif_n_est_jamais_reportee(): void
+    {
+        $livreur = $this->makeLivreur();
+        $this->makeCommission(800000, $livreur);
+        $this->makeDepense(300000, $livreur);
+        $p1 = $this->makePeriode();
+        $this->calculer($p1);
+        $this->valider($p1);
+
+        $fiche = $this->fiches($p1, $livreur)->sole();
+        $this->assertSame(500000.0, (float) $fiche->montant_net);
+        $this->assertSame(0.0, (float) $fiche->report_a_deduire);
+        $this->assertFalse($fiche->estFigee());
     }
 }

@@ -443,6 +443,9 @@ class InstallationService
             // Réceptions fournisseurs : le super administrateur réceptionne pour toutes les agences
             // (règle de départ « Peut réceptionner pour », modifiable au même endroit).
             RegleValidationRole::provisionnerReceptionsParDefaut($org->id);
+            // Sorties de stock (ADR 0079, P-DEF) : seul le super administrateur valide, toutes agences, sans
+            // limite, sans auto-validation. Le circuit reste à activer explicitement par l'organisation.
+            RegleValidationRole::provisionnerSortiesStockParDefaut($org->id);
 
             // Une ligne par installation (pas un updateOrCreate([]) qui écraserait toujours la
             // même) : en saas, /install peut être rejoué pour créer plusieurs organisations —

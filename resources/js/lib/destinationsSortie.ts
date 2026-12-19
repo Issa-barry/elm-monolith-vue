@@ -23,6 +23,8 @@ export interface ApercuCategorie {
     produits_concernes: number;
     quantite_en_stock: number;
     sous_categories_concernees: number;
+    // Sorties demandées ou validées que le changement rendrait refusées (lot 3).
+    sorties_en_cours: number;
     transitions: {
         avant: string;
         apres: string;
@@ -36,12 +38,21 @@ export interface ApercuProduit {
     apres: ResolutionDestination;
     change: boolean;
     quantite_en_stock: number;
+    sorties_en_cours: number;
 }
 
 const nombre = (n: number) => new Intl.NumberFormat('fr-FR').format(n);
 
 const pluriel = (n: number, singulier: string, plurielForme: string) =>
     `${nombre(n)} ${n > 1 ? plurielForme : singulier}`;
+
+/** Phrase ajoutée quand des sorties en cours deviendraient refusées ; vide sinon. */
+function sortiesEnCours(n: number): string {
+    if (n === 0) return '';
+    return n > 1
+        ? ` ${nombre(n)} sorties en cours (demandées ou validées) seraient refusées à leur validation ou à leur remise.`
+        : ' 1 sortie en cours (demandée ou validée) serait refusée à sa validation ou à sa remise.';
+}
 
 /** « Véhicule (hérité de « Pièces ») » : destination et origine du réglage. */
 export function libelleResolution(resolution: ResolutionDestination): string {
@@ -64,7 +75,7 @@ export function resumeApercuCategorie(apercu: ApercuCategorie): string {
             ? `, dont ${pluriel(apercu.sous_categories_concernees, 'sous-catégorie', 'sous-catégories')}`
             : '';
 
-    return `${debut} ${pluriel(apercu.produits_concernes, 'produit concerné', 'produits concernés')}${sousCategories}, ${nombre(apercu.quantite_en_stock)} en stock.`;
+    return `${debut} ${pluriel(apercu.produits_concernes, 'produit concerné', 'produits concernés')}${sousCategories}, ${nombre(apercu.quantite_en_stock)} en stock.${sortiesEnCours(apercu.sorties_en_cours)}`;
 }
 
 /** Résumé de l'aperçu d'un changement de catégorie d'un produit. */
@@ -73,7 +84,7 @@ export function resumeApercuProduit(apercu: ApercuProduit): string {
         return `Sorties autorisées inchangées : ${libelleResolution(apercu.apres)}.`;
     }
 
-    return `Sorties autorisées : ${apercu.avant.destination_label} → ${libelleResolution(apercu.apres)}, pour ${nombre(apercu.quantite_en_stock)} en stock.`;
+    return `Sorties autorisées : ${apercu.avant.destination_label} → ${libelleResolution(apercu.apres)}, pour ${nombre(apercu.quantite_en_stock)} en stock.${sortiesEnCours(apercu.sorties_en_cours)}`;
 }
 
 export async function chargerApercu<T>(
