@@ -4,8 +4,10 @@ namespace Tests\Feature\Documents;
 
 use App\Enums\CategorieTypeRemuneration;
 use App\Enums\Civilite;
+use App\Enums\DestinationSortie;
 use App\Enums\ModeCalculRemuneration;
 use App\Enums\ModeTarification;
+use App\Enums\MotifSortieStock;
 use App\Enums\NatureMontantRemuneration;
 use App\Enums\PeriodiciteRemuneration;
 use App\Enums\StatutCommandeAchat;
@@ -13,6 +15,7 @@ use App\Enums\StatutCommandeVente;
 use App\Enums\StatutContrat;
 use App\Enums\StatutFactureFournisseur;
 use App\Enums\StatutFactureVente;
+use App\Enums\StatutSortieStock;
 use App\Enums\TypeContrat;
 use App\Models\AffectationRemuneration;
 use App\Models\Client;
@@ -33,6 +36,8 @@ use App\Models\Organization;
 use App\Models\Personne;
 use App\Models\ServiceRh;
 use App\Models\Site;
+use App\Models\SortieStock;
+use App\Models\SortieStockLigne;
 use App\Models\TypeRemuneration;
 use App\Models\User;
 use App\Models\Vehicule;
@@ -40,6 +45,7 @@ use App\Services\Rh\DocumentContratService;
 use App\Services\Rh\PdgService;
 use App\Support\Documents\BonCommandeAchatDocument;
 use App\Support\Documents\BonCommandeVenteDocument;
+use App\Support\Documents\BonSortieStockDocument;
 use App\Support\Documents\CharteDocument;
 use App\Support\Documents\ContratDocument;
 use App\Support\Documents\DocumentPdf;
@@ -87,6 +93,7 @@ class ModeleDocumentPdfTest extends TestCase
             'facture_vente' => FactureVenteDocument::depuis($this->factureVente(), $this->org),
             'bon_commande_vente' => BonCommandeVenteDocument::depuis($this->commandeVente(), $this->org),
             'contrat_travail' => ContratDocument::depuis($this->instantaneContrat(), $this->org),
+            'bon_sortie_stock' => BonSortieStockDocument::depuis($this->bonSortie(), $this->org),
         ];
     }
 
@@ -643,6 +650,33 @@ class ModeleDocumentPdfTest extends TestCase
         ]));
 
         return app(DocumentContratService::class)->instantane($contrat, $this->org, $modele, collect([$prime]), 1);
+    }
+
+    private function bonSortie(): SortieStock
+    {
+        $sortie = (new SortieStock)->forceFill([
+            'numero' => 'BS-181226-001', 'statut' => StatutSortieStock::REMISE, 'destination' => DestinationSortie::VEHICULE,
+            'motif' => MotifSortieStock::CREVAISON_DOMMAGE, 'date_intervention' => '2026-12-18', 'date_remise' => '2026-12-18',
+            'site_nom' => 'Kaloum', 'vehicule_immatriculation' => 'RC-1234-A', 'proprietaire_nom' => 'Mamadou Diallo',
+            'imputation' => SortieStock::IMPUTATION_RETENUE_PROPRIETAIRE, 'montant' => 900000,
+            'validee_at' => '2026-12-18 09:00:00', 'remise_at' => '2026-12-18 10:00:00',
+            'regle_validation_snapshot' => ['role' => 'super_admin', 'role_label' => 'Super administrateur', 'plafond' => null, 'plafond_illimite' => true],
+        ]);
+        $ligne = new SortieStockLigne([
+            'libelle_snapshot' => 'Pneu 185/65 R15', 'reference_snapshot' => 'PNEU-185', 'quantite' => 2, 'qte_retournee' => 0,
+            'numero_serie' => 'SN-001', 'repere' => 'AV gauche', 'categorie_nom' => 'Pneus', 'valeur_unitaire' => 450000, 'montant' => 900000,
+        ]);
+        $ligne->setRelation('variante', null);
+        $sortie->setRelation('lignes', collect([$ligne]));
+        $sortie->setRelation('site', new Site(['nom' => 'Kaloum']));
+        $sortie->setRelation('vehicule', null);
+        $sortie->setRelation('siteBeneficiaire', null);
+        $sortie->setRelation('demandeur', $this->utilisateur('Issa', 'Barry'));
+        $sortie->setRelation('validateur', $this->utilisateur('Aïssatou', 'Bah'));
+        $sortie->setRelation('remetteur', $this->utilisateur('Issa', 'Barry'));
+        $sortie->setRelation('annulateur', null);
+
+        return $sortie;
     }
 
     private function utilisateur(string $prenom, string $nom): User

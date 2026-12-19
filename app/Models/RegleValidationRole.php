@@ -25,6 +25,12 @@ class RegleValidationRole extends Model
      */
     public const DOMAINE_RECEPTIONS_ACHATS = 'receptions_achats';
 
+    /**
+     * Sorties de stock (ADR 0079, STK-044) : périmètre de sites et plafond de validation d'un bon de
+     * sortie. V1 (P-DEF, 18/12/2026) : seule la règle de départ du super administrateur existe.
+     */
+    public const DOMAINE_SORTIES_STOCK = 'sorties_stock';
+
     public const PERIMETRES = ['toutes_agences', 'son_agence', 'agences_selectionnees'];
 
     protected $table = 'regles_validation_roles';
@@ -37,12 +43,13 @@ class RegleValidationRole extends Model
         'plafond_illimite',
         'peut_valider_ses_propres_bons',
         'peut_valider_ses_propres_factures',
+        'peut_valider_ses_propres_sorties',
         'perimetre',
         'sites',
     ];
 
     /** Réglages « valider ce qu'on a soi-même créé ou modifié en dernier », par type de document. */
-    public const REGLAGES_AUTO_VALIDATION = ['peut_valider_ses_propres_bons', 'peut_valider_ses_propres_factures'];
+    public const REGLAGES_AUTO_VALIDATION = ['peut_valider_ses_propres_bons', 'peut_valider_ses_propres_factures', 'peut_valider_ses_propres_sorties'];
 
     /**
      * Rôles qui reçoivent une règle par défaut « toutes agences, sans limite » (décision du
@@ -57,11 +64,15 @@ class RegleValidationRole extends Model
     /** Rôles qui réceptionnent par défaut pour toutes les agences (décision du 12/10/2026). */
     public const ROLES_PAR_DEFAUT_RECEPTIONS = ['super_admin'];
 
+    /** Règle de départ des sorties de stock (P-DEF, validé le 18/12/2026) : super administrateur seul. */
+    public const ROLES_PAR_DEFAUT_SORTIES_STOCK = ['super_admin'];
+
     protected $casts = [
         'plafond' => 'decimal:2',
         'plafond_illimite' => 'boolean',
         'peut_valider_ses_propres_bons' => 'boolean',
         'peut_valider_ses_propres_factures' => 'boolean',
+        'peut_valider_ses_propres_sorties' => 'boolean',
         'sites' => 'array',
     ];
 
@@ -83,7 +94,7 @@ class RegleValidationRole extends Model
         foreach (self::ROLES_PAR_DEFAUT_ACHATS as $role => $autoValidation) {
             $valeurs = ['plafond' => null, 'plafond_illimite' => true, 'perimetre' => 'toutes_agences', 'sites' => null];
             foreach ($colonnes as $colonne) {
-                $valeurs[$colonne] = $autoValidation[$colonne];
+                $valeurs[$colonne] = $autoValidation[$colonne] ?? false;
             }
 
             self::firstOrCreate(
@@ -104,6 +115,21 @@ class RegleValidationRole extends Model
             self::firstOrCreate(
                 ['organization_id' => $organizationId, 'domaine' => self::DOMAINE_RECEPTIONS_ACHATS, 'role_name' => $role],
                 ['plafond' => null, 'plafond_illimite' => false, 'perimetre' => 'toutes_agences', 'sites' => null],
+            );
+        }
+    }
+
+    /**
+     * Règle de départ du domaine sorties de stock (P-DEF) : le super administrateur valide pour toutes
+     * les agences, sans limite de montant et sans valider sa propre demande. Aucune règle pour les
+     * autres rôles. Une règle déjà configurée n’est jamais écrasée.
+     */
+    public static function provisionnerSortiesStockParDefaut(string $organizationId): void
+    {
+        foreach (self::ROLES_PAR_DEFAUT_SORTIES_STOCK as $role) {
+            self::firstOrCreate(
+                ['organization_id' => $organizationId, 'domaine' => self::DOMAINE_SORTIES_STOCK, 'role_name' => $role],
+                ['plafond' => null, 'plafond_illimite' => true, 'perimetre' => 'toutes_agences', 'sites' => null, 'peut_valider_ses_propres_sorties' => false],
             );
         }
     }

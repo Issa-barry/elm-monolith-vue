@@ -393,6 +393,13 @@ const mainNavItems = computed((): NavItem[] => {
                     ? stockAlertes.value.total
                     : undefined,
         });
+        // Bons de sortie de pièces vers un véhicule ou un usage interne (ADR 0079).
+        if (can('sorties-stock.read')) {
+            produitsSousItems.push({
+                title: 'Sorties de stock',
+                href: '/backoffice/stock/sorties',
+            });
+        }
         if (can('categories.read')) {
             produitsSousItems.push({
                 title: 'Catégories',

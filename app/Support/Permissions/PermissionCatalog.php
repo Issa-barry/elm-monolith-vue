@@ -124,6 +124,14 @@ final class PermissionCatalog
         'depenses.lecture_toutes_agences' => 'Dépenses — consulter les dépenses de toutes les agences (sinon : ses agences de rattachement et celles où son rôle valide)',
         'produits.ajuster_stock' => 'Produits — ajuster le stock',
         'produits.ouvrir_valorisation' => 'Produits — ouvrir la valorisation du stock au coût moyen (coût déclaré du stock initial)',
+        'sorties-stock.read' => 'Sorties de stock — consulter les bons de sortie',
+        'sorties-stock.create' => 'Sorties de stock — demander une sortie',
+        'sorties-stock.update' => 'Sorties de stock — modifier une demande non validée',
+        'sorties-stock.valider' => 'Sorties de stock — valider une demande (selon la règle de validation du rôle)',
+        'sorties-stock.remettre' => 'Sorties de stock — remettre une sortie validée (sortie physique du stock)',
+        'sorties-stock.annuler' => 'Sorties de stock — annuler une sortie non remise',
+        'sorties-stock.retour' => 'Sorties de stock — enregistrer le retour d’une pièce remise',
+        'sorties-stock.activer' => 'Sorties de stock — activer le circuit des sorties pour l’organisation',
         'ventes.confirmer' => 'Ventes — confirmer',
         'ventes.precommander' => 'Ventes — créer une précommande (acompte initial compris)',
         'ventes.preparer' => 'Ventes — lancer et valider la préparation d’une précommande',
@@ -233,6 +241,10 @@ final class PermissionCatalog
             'resources' => ['parametres-produits', 'produits', 'categories', 'options', 'type-produits', 'packings'],
             'standalone' => [
                 'Stock' => ['produits.ajuster_stock', 'produits.ouvrir_valorisation'],
+                'Sorties de stock' => [
+                    'sorties-stock.read', 'sorties-stock.create', 'sorties-stock.update', 'sorties-stock.valider',
+                    'sorties-stock.remettre', 'sorties-stock.annuler', 'sorties-stock.retour', 'sorties-stock.activer',
+                ],
             ],
         ],
         'imports' => [

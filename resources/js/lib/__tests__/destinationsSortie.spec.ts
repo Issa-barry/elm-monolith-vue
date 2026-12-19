@@ -36,6 +36,7 @@ function apercu(partiel: Partial<ApercuCategorie>): ApercuCategorie {
         produits_concernes: 0,
         quantite_en_stock: 0,
         sous_categories_concernees: 0,
+        sorties_en_cours: 0,
         transitions: [],
         ...partiel,
     };
@@ -73,6 +74,31 @@ describe('destinationsSortie', () => {
         expect(texte.replace(/\s/g, ' ')).toContain('1 200 en stock.');
     });
 
+    it('signale les sorties en cours qui deviendraient refusées', () => {
+        expect(
+            resumeApercuCategorie(
+                apercu({
+                    produits_concernes: 1,
+                    quantite_en_stock: 4,
+                    sorties_en_cours: 2,
+                }),
+            ),
+        ).toContain(
+            '2 sorties en cours (demandées ou validées) seraient refusées à leur validation ou à leur remise.',
+        );
+        expect(
+            resumeApercuProduit({
+                avant: vehicule,
+                apres: aucune,
+                change: true,
+                quantite_en_stock: 4,
+                sorties_en_cours: 1,
+            }),
+        ).toContain(
+            '1 sortie en cours (demandée ou validée) serait refusée à sa validation ou à sa remise.',
+        );
+    });
+
     it('résume le changement de catégorie d’un produit', () => {
         expect(
             resumeApercuProduit({
@@ -80,6 +106,7 @@ describe('destinationsSortie', () => {
                 apres: vehicule,
                 change: true,
                 quantite_en_stock: 25,
+                sorties_en_cours: 0,
             }),
         ).toBe(
             'Sorties autorisées : Aucune → Véhicule (hérité de « Pièces »), pour 25 en stock.',
@@ -90,6 +117,7 @@ describe('destinationsSortie', () => {
                 apres: vehicule,
                 change: false,
                 quantite_en_stock: 25,
+                sorties_en_cours: 0,
             }),
         ).toBe(
             'Sorties autorisées inchangées : Véhicule (hérité de « Pièces »).',

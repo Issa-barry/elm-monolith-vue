@@ -2,21 +2,25 @@
 
 namespace App\Services\Stock;
 
+use App\Enums\DestinationSortie;
+use App\Enums\StatutSortieStock;
 use App\Models\Categorie;
 use App\Models\Produit;
 use App\Support\Stock\Catalogue\ResolutionDestinationSortie;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Aperçu de l'effet d'un changement de catalogue avant son enregistrement (ADR 0079, STK-014) :
  * réglage « Sorties autorisées » ou parent d'une catégorie, catégorie d'un produit. Lecture seule :
  * le serveur applique la règle au moment des opérations (STK-013), l'aperçu n'est qu'informatif.
  *
- * Les sorties en cours qui deviendraient refusées s'ajouteront avec le circuit des sorties (lot 3).
+ * Compte aussi les sorties en cours (demandées ou validées) que le changement rendrait refusées :
+ * elles le seraient à leur validation ou à leur remise, et peuvent être annulées.
  */
 final class ApercuDestinationsSortieService
 {
     /**
-     * @return array{avant: array<string, mixed>, apres: array<string, mixed>, change: bool, produits_concernes: int, quantite_en_stock: int, sous_categories_concernees: int, transitions: list<array{avant: string, apres: string, produits: int, quantite: int}>}
+     * @return array{avant: array<string, mixed>, apres: array<string, mixed>, change: bool, produits_concernes: int, quantite_en_stock: int, sous_categories_concernees: int, sorties_en_cours: int, transitions: list<array{avant: string, apres: string, produits: int, quantite: int}>}
      */
     public static function pourCategorie(Categorie $categorie, ?string $sortiesProposees, ?string $parentProposeId): array
     {
@@ -37,6 +41,7 @@ final class ApercuDestinationsSortieService
         $transitions = [];
         $produitsConcernes = 0;
         $quantite = 0;
+        $destinationsApres = [];
 
         if ($categoriesChangees !== []) {
             $produits = Produit::where('organization_id', $categorie->organization_id)
@@ -56,6 +61,7 @@ final class ApercuDestinationsSortieService
                 $transitions[$cle]['produits']++;
                 $transitions[$cle]['quantite'] += (int) $produit->qte_stock;
                 $produitsConcernes++;
+                $destinationsApres[$produit->id] = $resolutionApres->destination;
                 $quantite += (int) $produit->qte_stock;
             }
         }
@@ -70,12 +76,13 @@ final class ApercuDestinationsSortieService
             'produits_concernes' => $produitsConcernes,
             'quantite_en_stock' => $quantite,
             'sous_categories_concernees' => count(array_diff(array_keys($categoriesChangees), [$categorie->id])),
+            'sorties_en_cours' => self::sortiesEnCoursRefusees($categorie->organization_id, $destinationsApres),
             'transitions' => array_values($transitions),
         ];
     }
 
     /**
-     * @return array{avant: array<string, mixed>, apres: array<string, mixed>, change: bool, quantite_en_stock: int}
+     * @return array{avant: array<string, mixed>, apres: array<string, mixed>, change: bool, quantite_en_stock: int, sorties_en_cours: int}
      */
     public static function pourProduit(Produit $produit, ?string $categorieProposeeId): array
     {
@@ -95,7 +102,37 @@ final class ApercuDestinationsSortieService
             'apres' => $apres->toArray(),
             'change' => $avant->destination !== $apres->destination,
             'quantite_en_stock' => (int) $produit->qte_stock,
+            'sorties_en_cours' => $avant->destination !== $apres->destination
+                ? self::sortiesEnCoursRefusees($produit->organization_id, [$produit->id => $apres->destination])
+                : 0,
         ];
+    }
+
+    /**
+     * Sorties demandées ou validées dont une ligne porte sur un produit dont la nouvelle destination
+     * n'autoriserait plus celle de la sortie.
+     *
+     * @param  array<string, DestinationSortie>  $destinationsApres  produit => destination après le changement
+     */
+    private static function sortiesEnCoursRefusees(string $organizationId, array $destinationsApres): int
+    {
+        if ($destinationsApres === []) {
+            return 0;
+        }
+
+        return DB::table('sortie_stock_lignes as l')
+            ->join('sorties_stock as s', 's.id', '=', 'l.sortie_stock_id')
+            ->join('produit_variantes as v', 'v.id', '=', 'l.produit_variante_id')
+            ->where('s.organization_id', $organizationId)
+            ->whereIn('s.statut', [StatutSortieStock::DEMANDEE->value, StatutSortieStock::VALIDEE->value])
+            ->whereIn('v.produit_id', array_keys($destinationsApres))
+            ->get(['s.id', 's.destination', 'v.produit_id'])
+            ->reject(fn (object $ligne) => $ligne->destination === DestinationSortie::VEHICULE->value
+                ? $destinationsApres[$ligne->produit_id]->autoriseVehicule()
+                : $destinationsApres[$ligne->produit_id]->autoriseInterne())
+            ->pluck('id')
+            ->unique()
+            ->count();
     }
 
     /**

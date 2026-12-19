@@ -66,6 +66,7 @@ class RegistreFiltresPeriodeTest extends TestCase
         'dashboard.carburant-pneus' => 'Tableau de bord carburant et pneus (Stat-Carburant & Pneus)',
         'absences.index' => 'Absences des salariés',
         'packings.index' => 'Packings',
+        'stock.sorties.index' => 'Sorties de stock',
     ];
 
     /**
