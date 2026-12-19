@@ -15,6 +15,7 @@ use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Stock\JournalEcartsService;
+use App\Services\Stock\PertesChargementService;
 use App\Services\Ventes\PrecommandeService;
 use App\Services\Ventes\TracabiliteEtapesVente;
 use App\Support\Stock\Ecarts\EcartQualifie;
@@ -421,8 +422,9 @@ class CommandeVenteService
             // decrementerStock() : sinon le stock serait déjà décrémenté (ou l'exception déjà
             // levée depuis l'intérieur de MouvementStockService::appliquer(), sans jamais
             // atteindre ce contrôle) avant même d'avoir pu vérifier la disponibilité ligne par
-            // ligne avec un message d'erreur groupé.
-            self::validerPreconditions($commande->fresh(), StatutCommandeVente::LIVRAISON_EN_COURS);
+            // ligne avec un message d'erreur groupé. Les pertes déclarées au chargement sortent
+            // aussi du stock : contrôlées avec le chargé (ECLOG-008).
+            self::validerPreconditions($commande->fresh(), StatutCommandeVente::LIVRAISON_EN_COURS, PertesChargementService::quantitesParLigne($ecarts));
             self::decrementerStock($commande);
 
             // COMM-023 : l'équipe qui charge est celle qui recevra la commission Livreurs, même si
@@ -442,18 +444,23 @@ class CommandeVenteService
 
     /**
      * Journal des écarts (ADR 0081, ECLOG-011), dans la transaction et sous le verrou de l'étape :
-     * une saisie par ligne, conformes comprises, avec sa répartition entre motifs.
+     * une saisie par ligne, conformes comprises, avec sa répartition entre motifs. Au chargement,
+     * les parts en perte sortent du stock du site de la commande (ECLOG-008), avec la même
+     * politique de vente sans stock que le chargement ; à la réception, rien ne sort pour une perte
+     * (ECLOG-009).
      *
      * @param  array<string, EcartQualifie>  $ecarts  indexés par ligne
      */
     private static function journaliserEcarts(CommandeVente $commande, EtapeEcart $etape, array $ecarts): void
     {
+        $autoriseVenteStockNegatif = Parametre::isVentesAutoriseesSansStock($commande->organization_id);
+
         foreach ($commande->lignes as $ligne) {
             if (! isset($ecarts[$ligne->id])) {
                 continue;
             }
 
-            JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $commande, [
+            $saisie = JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $commande, [
                 'organization_id' => $commande->organization_id,
                 'produit_variante_id' => $ligne->variante_id,
                 'site_id' => $commande->site_id,
@@ -461,6 +468,10 @@ class CommandeVenteService
                 'equipe_livraison_id' => $commande->equipe_livraison_id,
                 'vehicule_id' => $commande->vehicule_id,
             ]);
+
+            if ($etape->estChargement()) {
+                PertesChargementService::sortir($saisie, $autoriseVenteStockNegatif);
+            }
         }
     }
 
@@ -900,9 +911,11 @@ class CommandeVenteService
         self::libererLignesReservees($commande);
         self::annulerSortiesStock($commande);
 
-        // Seule l'annulation pour erreur de saisie atteint une commande chargée : ses écarts sont
-        // annulés au journal, jamais effacés (ADR 0081, JOURNAL-003).
+        // Seule l'annulation pour erreur de saisie atteint une commande chargée : les pertes de son
+        // chargement reviennent en stock avec ses autres sorties (D11) et ses écarts sont annulés
+        // au journal, jamais effacés (ADR 0081, JOURNAL-003).
         if ($statut === StatutCommandeVente::ANNULEE_ERREUR_SAISIE) {
+            PertesChargementService::annuler($commande);
             JournalEcartsService::annulerOperation($commande, Auth::id(), $motif);
         }
 
@@ -967,13 +980,14 @@ class CommandeVenteService
 
     // ── Pré-conditions ────────────────────────────────────────────────────────
 
-    public static function validerPreconditions(CommandeVente $commande, StatutCommandeVente $cible): void
+    /** @param  array<string, int>  $pertes  quantité perdue au chargement, par ligne (ECLOG-008) */
+    public static function validerPreconditions(CommandeVente $commande, StatutCommandeVente $cible, array $pertes = []): void
     {
         $errors = [];
 
         match ($cible) {
             StatutCommandeVente::A_CHARGER => self::checkConfirmer($commande, $errors),
-            StatutCommandeVente::LIVRAISON_EN_COURS => self::checkValiderChargement($commande, $errors),
+            StatutCommandeVente::LIVRAISON_EN_COURS => self::checkValiderChargement($commande, $errors, $pertes),
             default => null,
         };
 
@@ -1010,8 +1024,10 @@ class CommandeVenteService
      * CHARGEMENT_EN_COURS → LIVRAISON_EN_COURS : toutes les quantités chargées renseignées,
      * puis (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
      * disponible du site — cf. checkDisponibiliteStock().
+     *
+     * @param  array<string, int>  $pertes
      */
-    private static function checkValiderChargement(CommandeVente $commande, array &$errors): void
+    private static function checkValiderChargement(CommandeVente $commande, array &$errors, array $pertes = []): void
     {
         $commande->loadMissing('lignes.variante.produit');
 
@@ -1040,7 +1056,7 @@ class CommandeVenteService
             }
         }
 
-        self::checkDisponibiliteStock($commande, $errors);
+        self::checkDisponibiliteStock($commande, $errors, $pertes);
     }
 
     /**
@@ -1056,18 +1072,28 @@ class CommandeVenteService
      * l'utilise pour rendre à la ligne sa PROPRE réservation active — sans effet tant qu'aucune
      * réservation n'existe encore (BROUILLON, avant confirmer()), indispensable dès A_CHARGER
      * pour ne jamais bloquer une commande sur SA propre réservation.
+     *
+     * Au chargement, une perte déclarée (casse, perte, détérioration) sort aussi du stock du site :
+     * elle s'ajoute au chargé (ECLOG-008).
+     *
+     * @param  array<string, int>  $pertes  indexées par ligne
      */
-    private static function checkDisponibiliteStock(CommandeVente $commande, array &$errors): void
+    private static function checkDisponibiliteStock(CommandeVente $commande, array &$errors, array $pertes = []): void
     {
         $commande->loadMissing('lignes');
 
         $lignes = $commande->lignes->map(fn (CommandeVenteLigne $l) => [
             'ligne_id' => $l->id,
             'variante_id' => $l->variante_id,
-            'quantite' => $l->quantite_chargee ?? $l->quantite_demandee,
+            'quantite' => (int) ($l->quantite_chargee ?? $l->quantite_demandee) + ($pertes[$l->id] ?? 0),
         ])->all();
 
+        $avant = count($errors);
         self::verifierDisponibiliteLignes($commande->organization_id, $commande->site_id, $lignes, $errors);
+
+        if ($pertes !== [] && count($errors) > $avant) {
+            $errors[] = PertesChargementService::MESSAGE_DISPONIBILITE;
+        }
     }
 
     /**

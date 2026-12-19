@@ -3,6 +3,11 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
+    chargerApercu,
+    resumeApercuProduit,
+    type ApercuProduit,
+} from '@/lib/destinationsSortie';
+import {
     AlertTriangle,
     Image,
     Layers,
@@ -17,7 +22,7 @@ import Editor from 'primevue/editor';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import RadioButton from 'primevue/radiobutton';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import CategorieSelect from './CategorieSelect.vue';
 import FournisseurSelect, {
     type FournisseurOption,
@@ -157,6 +162,10 @@ const props = withDefaults(
          * agence — absent/vide à la création (aucun produit id à rattacher), peuplé par
          * Edit.vue. */
         sites?: SiteOption[];
+        /** En modification seulement : identifiant du produit et catégorie enregistrée, pour l'aperçu
+         * des sorties autorisées avant changement de catégorie (ADR 0079, STK-014). */
+        produitId?: string | null;
+        categorieInitialeId?: string | null;
     }>(),
     {
         categories: () => [],
@@ -165,6 +174,8 @@ const props = withDefaults(
         limites: undefined,
         currentImageUrl: null,
         currentSku: null,
+        produitId: null,
+        categorieInitialeId: null,
         allowDeclinaisons: false,
         existingVariantes: () => [],
         seuilOrganisationDefaut: 10,
@@ -177,6 +188,29 @@ const emit = defineEmits<{
     'update:form': [FormData];
     'edit-variante': [Variante];
 }>();
+
+// ── Aperçu des sorties autorisées (ADR 0079, STK-014) ───────────────────────────
+// En modification, un changement de catégorie peut changer les destinations de sortie du produit :
+// l'effet est affiché avant l'enregistrement. Information seulement, le serveur fait foi.
+const apercuCategorie = ref<ApercuProduit | null>(null);
+let apercuCategorieDemande = 0;
+
+watch(
+    () => props.form.categorie_id,
+    async (categorieId) => {
+        apercuCategorie.value = null;
+        if (!props.produitId || categorieId === props.categorieInitialeId)
+            return;
+
+        const demande = ++apercuCategorieDemande;
+        const resultat = await chargerApercu<ApercuProduit>(
+            `/backoffice/produits/${props.produitId}/apercu-categorie`,
+            { categorie_id: categorieId },
+        );
+        if (demande === apercuCategorieDemande)
+            apercuCategorie.value = resultat;
+    },
+);
 
 const selectedType = computed(() =>
     props.types.find((t) => t.value === props.form.produit_type_id),
@@ -672,6 +706,18 @@ const depasseLimiteVariantes = computed(
                     <p v-else class="mt-1 text-xs text-muted-foreground">
                         Sert aussi de référence pour le contrôle de capacité
                         véhicule (Véhicules &gt; capacités par catégorie).
+                    </p>
+                    <p
+                        v-if="apercuCategorie"
+                        class="mt-1 text-xs"
+                        :class="
+                            apercuCategorie.change
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-muted-foreground'
+                        "
+                        data-testid="produit-categorie-apercu-sorties"
+                    >
+                        {{ resumeApercuProduit(apercuCategorie) }}
                     </p>
                 </div>
 

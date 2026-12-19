@@ -66,6 +66,7 @@ class RegistreFiltresPeriodeTest extends TestCase
         'dashboard.carburant-pneus' => 'Tableau de bord carburant et pneus (Stat-Carburant & Pneus)',
         'absences.index' => 'Absences des salariés',
         'packings.index' => 'Packings',
+        'stock.sorties.index' => 'Sorties de stock',
     ];
 
     /**
@@ -79,11 +80,14 @@ class RegistreFiltresPeriodeTest extends TestCase
     /** Routes à paramètre, couvertes par leur propre test. @var array<string, string> */
     public const COUVERTES_AILLEURS = [
         'vehicules.show' => 'tests/Feature/VehiculeSituationVentesTest.php',
+        'stock.sorties.pieces-vehicule' => 'tests/Feature/Stock/SortiesStockCircuitTest.php (JSON)',
         'users.show' => 'tests/Feature/Users/FicheAgentTest.php',
         'comptabilite.historique.entite' => 'tests/Feature/Periodes/RegistreFiltresPeriodeTest.php (JSON)',
         // Espace client : dates libres seulement, date de fin seule acceptée (contrat publié).
         'client.earnings' => 'tests/Feature/ClientDashboardTest.php',
         'client.vehicules.solde' => 'tests/Feature/ClientDashboardTest.php',
+        // Espace client, nouvel endpoint : standard complet (pas de date de fin seule).
+        'client.sorties-stock.mine' => 'tests/Feature/Api/Client/SortiesStockMineTest.php',
     ];
 
     private User $admin;

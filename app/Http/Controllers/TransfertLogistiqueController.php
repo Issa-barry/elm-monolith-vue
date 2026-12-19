@@ -28,6 +28,7 @@ use App\Services\TransfertLogistiqueService;
 use App\Services\VehiculeCapaciteService;
 use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Periodes\Periode;
+use App\Support\Stock\Ecarts\FicheRegularisations;
 use App\Support\Stock\Ecarts\MotifEcart;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -498,6 +499,8 @@ class TransfertLogistiqueController extends Controller
             'contexte' => $contexte,
             'statuts' => StatutTransfert::options(),
             'motifs_ecart' => MotifEcart::catalogue(),
+            // Écarts à régulariser, décisions et compensations (ADR 0081, REGUL-001 à 006).
+            'regularisations' => FicheRegularisations::pour($transfert_logistique, $user),
             'can_avancer' => $user->can('avancerStatut', $transfert_logistique),
             'can_valider_reception' => $user->can('validerReception', $transfert_logistique),
             // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut.

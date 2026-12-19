@@ -122,7 +122,7 @@ class TransfertsController extends Controller
             'activites',
         ]);
 
-        return response()->json(new TransfertResource($transfert));
+        return response()->json((new TransfertResource($transfert))->avecEcarts());
     }
 
     /**

@@ -147,6 +147,7 @@ const FIELD_LABELS: Record<string, string> = {
     description: 'Description',
     code_barres: 'Code-barres',
     fournisseur: 'Fournisseur',
+    categorie: 'Catégorie',
 };
 
 function formatVal(key: string, val: unknown): string {

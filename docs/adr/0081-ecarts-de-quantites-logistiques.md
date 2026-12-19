@@ -4,8 +4,13 @@
 - **Statut** : **accepté, en partie codé** — décisions D1 à D18 validées par le propriétaire du
   produit le 15/12/2026. Codé le 15/12/2026, non déployé : qualification, plafonds, journal,
   remplacement et annulation, excédent par l'API, retour après réception (D18), écrans sans type
-  modifiable. Restent : sortie des pertes au chargement, décisions de régularisation et
-  compensation, permissions, contrôle strict de l'API (cf. « Mise en œuvre » dans
+  modifiable. Sortie des pertes au chargement et leur annulation (section 8) codées le
+  18/12/2026. Décisions de régularisation, compensation, blocage de l'invalidation (REGUL-006,
+  tranché le 18/12/2026 : aussi après un retour régularisé) et permissions codés le 18/12/2026.
+  Fenêtre de saisie commune aux quatre étapes (répartition entre motifs, excédent sur le web) codée
+  le 18/12/2026. Applications mobiles (motifs fournis par le serveur, répartition, excédent) et
+  contrôle strict de l'API codés le 19/12/2026 : réglage désactivé par défaut, à activer après
+  vérification de l'usage réel (cf. « Activer le contrôle strict » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
@@ -171,7 +176,8 @@ idempotente (`annule_par_id`) : aucune double réintégration.
 - Trois permissions nouvelles et indépendantes, sans permission implicite ni dispense de rôle :
   `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance`,
   `logistique.annuler_regularisation`. L'utilisateur doit en plus couvrir chaque site dont le stock
-  bouge (affecté au site, ou agissant sur toutes les agences).
+  bouge (affecté au site, ou agissant sur toutes les agences). Préréglage : rôle `admin_entreprise`
+  seul (18/12/2026).
 
 ### 10. Commissions
 
@@ -188,6 +194,13 @@ l'utilise au lieu d'une règle propre ; s'il ne l'est pas, rien ne change ici. C
 d'aucune décision de l'ADR 0079 : les mouvements créés passent par
 `MouvementStockService::appliquer()` et seront valorisés si le CUMP (STK-022) est retenu.
 
+Le CUMP retenu (P-VAL), les décisions de régularisation reçoivent ces natures (18/12/2026) :
+provenance du site source confirmée = transfert, nature (c) ; retrouvé au site source = retour
+d'une partie de la sortie au départ, nature (b), comme le retour après la réception (D18) ;
+provenance inconnue = nature (d), comme un ajustement ; compensation = contre-mouvement, nature (b),
+y compris pour un retour au site source (valeur unitaire de l'entrée du retour). Détail :
+[ecarts-logistiques.md](../ecarts-logistiques.md#mise-en-œuvre-de-la-régularisation-18122026).
+
 ## Conséquences
 
 - Les équipes doivent être prévenues : la casse se déduit de la quantité reçue ; un transfert ne
@@ -201,7 +214,9 @@ d'aucune décision de l'ADR 0079 : les mouvements créés passent par
   après le déploiement ; les excédents se lisent dans le journal.
 - Les écarts antérieurs ne sont pas repris dans le journal ; ils restent lisibles sur les lignes.
 - API mobile : compatibilité ascendante ; contrôle strict activé par un réglage après la mise à
-  jour des téléphones, comme pour l'ADR 0077.
+  jour des téléphones, comme pour l'ADR 0077 (`LOGISTIQUE_ECARTS_API_STRICTS`, code de refus
+  `application_a_mettre_a_jour`). Le détail d'un transfert fournit les motifs, références et
+  plafonds : les applications ne recopient aucune règle.
 
 ## Alternatives écartées
 

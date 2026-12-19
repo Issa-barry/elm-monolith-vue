@@ -11,6 +11,7 @@ use App\Models\Site;
 use App\Services\AuditLogService;
 use App\Services\DroitAjustementStockService;
 use App\Services\MouvementStockService;
+use App\Services\Stock\DestinationsSortieService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +99,9 @@ class AjusterStockProduitController extends Controller
         if (! in_array($data['motif_type'], MotifAjustementStock::validValuesForDirection($direction), true)) {
             throw ValidationException::withMessages(['motif_type' => 'Ce motif n\'est pas valide pour ce type d\'ajustement.']);
         }
+
+        // STK-003 (ADR 0079), une fois le circuit des sorties activé : catégorie qui autorise une sortie → diminution pour motif d'inventaire seulement.
+        DestinationsSortieService::controlerMotifAjustement($produit, $direction, MotifAjustementStock::from($data['motif_type']));
 
         $stockAvant = MouvementStockService::quantiteDisponible($variante->id, $site->id);
         $notes = MotifAjustementStock::from($data['motif_type'])->toNotesString($data['motif_detail'] ?? '');

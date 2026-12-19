@@ -1,4 +1,6 @@
+import SaisieQuantitesDialog from '@/components/stock/SaisieQuantitesDialog.vue';
 import type { CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import ChargementTransfertDialog from '@/pages/Logistique/partials/ChargementDialog.vue';
 import ReceptionTransfertDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import { router } from '@inertiajs/vue3';
 import { mount, type VueWrapper } from '@vue/test-utils';
@@ -27,6 +29,13 @@ const QuantiteStub = defineComponent({
     setup: () => () => h('span'),
 });
 
+const TexteStub = defineComponent({
+    name: 'TexteStub',
+    props: { modelValue: { type: null, default: null } },
+    emits: ['update:modelValue'],
+    setup: () => () => h('input'),
+});
+
 /** Motif : seul champ à choisir (ADR 0081) ; reçoit la liste de l'étape et du sens. */
 const MotifStub = defineComponent({
     name: 'MotifStub',
@@ -48,7 +57,10 @@ const CATALOGUE: CatalogueMotifsEcart = {
         manquant: [option('casse'), option('autre')],
         surplus: [option('ajout_demande'), option('autre')],
     },
-    chargement_transfert: { manquant: [], surplus: [] },
+    chargement_transfert: {
+        manquant: [option('non_prepare'), option('casse'), option('autre')],
+        surplus: [option('ajout_demande'), option('autre')],
+    },
     reception_vente: {
         manquant: [option('refus_client'), option('casse'), option('autre')],
         surplus: [
@@ -141,6 +153,18 @@ const CAS: Cas[] = [
         motifsSurplus: null,
         envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
+    {
+        nom: 'chargement de transfert',
+        composant: ChargementTransfertDialog,
+        props: {
+            transfertId: 1,
+            lignes: [{ id: 'l1', produit_nom: 'Pack', quantite_demandee: 10 }],
+        },
+        libelle: 'Valider et partir en livraison',
+        champQuantite: 'quantite_chargee',
+        motifManquant: 'non_prepare',
+        motifsSurplus: ['ajout_demande', 'autre'],
+    },
 ];
 
 function monter(cas: Cas) {
@@ -150,6 +174,7 @@ function monter(cas: Cas) {
             stubs: {
                 Dialog: DialogStub,
                 InputNumber: QuantiteStub,
+                InputText: TexteStub,
                 MotifEcartSelect: MotifStub,
             },
         },
@@ -266,7 +291,8 @@ describe.each(CAS)('$nom', (cas) => {
         await choisirMotif(wrapper, cas.motifManquant, '  Rien reçu  ');
 
         // Deux appels dans le même tour : le bouton n'a pas encore été désactivé à l'écran.
-        const { submit } = wrapper.vm as unknown as { submit: () => void };
+        const { submit } = wrapper.findComponent(SaisieQuantitesDialog)
+            .vm as unknown as { submit: () => void };
         submit();
         submit();
 
@@ -384,6 +410,201 @@ describe('chargement d’une précommande', () => {
                     ],
                 },
             ],
+        });
+    });
+});
+
+function bouton(wrapper: VueWrapper, texte: string) {
+    return wrapper.findAll('button').find((b) => b.text().includes(texte));
+}
+
+async function saisirQuantiteN(
+    wrapper: VueWrapper,
+    n: number,
+    valeur: unknown,
+) {
+    wrapper
+        .findAllComponents(QuantiteStub)
+        [n].vm.$emit('update:modelValue', valeur);
+    await nextTick();
+}
+
+async function choisirMotifN(
+    wrapper: VueWrapper,
+    n: number,
+    motif: string,
+    commentaire = '',
+) {
+    const champ = wrapper.findAllComponents(MotifStub)[n];
+    champ.vm.$emit('update:motif', motif);
+    champ.vm.$emit('update:commentaire', commentaire);
+    await nextTick();
+}
+
+describe.each(CAS)('répartition entre plusieurs motifs — $nom', (cas) => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    it('un motif couvre tout l’écart ; « Ajouter un motif » répartit et contrôle la somme', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 0);
+        expect(bouton(wrapper, 'Ajouter un motif')).toBeUndefined();
+
+        await choisirMotif(wrapper, cas.motifManquant);
+        await bouton(wrapper, 'Ajouter un motif')!.trigger('click');
+
+        // Deux parts : la première garde tout l'écart, la seconde est à compléter.
+        const parts = wrapper.findAllComponents(MotifStub);
+        expect(parts).toHaveLength(2);
+        expect(
+            (parts[1].props('options') as { value: string }[]).map(
+                (o) => o.value,
+            ),
+        ).not.toContain(cas.motifManquant);
+        expect(wrapper.find('[data-testid="reste-a-repartir"]').text()).toBe(
+            'Écart entièrement réparti (10).',
+        );
+
+        await choisirMotifN(wrapper, 1, 'autre', 'Erreur de saisie');
+        await valider(wrapper, cas);
+        expect(wrapper.text()).toContain(
+            'indiquez la quantité de chaque motif (au moins 1)',
+        );
+
+        await saisirQuantiteN(wrapper, 2, 3);
+        await valider(wrapper, cas);
+        expect(wrapper.text()).toContain(
+            'les motifs couvrent 13 sur 10 à qualifier',
+        );
+        expect(router.post).not.toHaveBeenCalled();
+
+        await saisirQuantiteN(wrapper, 1, 7);
+        expect(wrapper.find('[data-testid="reste-a-repartir"]').text()).toBe(
+            'Écart entièrement réparti (10).',
+        );
+        await valider(wrapper, cas);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
+            lignes: [
+                {
+                    id: 'l1',
+                    [cas.champQuantite]: 0,
+                    ecarts: [
+                        {
+                            motif: cas.motifManquant,
+                            quantite: 7,
+                            commentaire: null,
+                        },
+                        {
+                            motif: 'autre',
+                            quantite: 3,
+                            commentaire: 'Erreur de saisie',
+                        },
+                    ],
+                },
+            ],
+        });
+    });
+
+    it('revient à un seul motif quand le sens change ou qu’une part est retirée', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 0);
+        await choisirMotif(wrapper, cas.motifManquant);
+        await bouton(wrapper, 'Ajouter un motif')!.trigger('click');
+        expect(wrapper.findAllComponents(MotifStub)).toHaveLength(2);
+
+        await wrapper
+            .find('button[aria-label="Retirer le motif 2 : Pack"]')
+            .trigger('click');
+        expect(wrapper.findAllComponents(MotifStub)).toHaveLength(1);
+
+        await bouton(wrapper, 'Ajouter un motif')!.trigger('click');
+        await saisirQuantite(wrapper, 10);
+        expect(wrapper.findAllComponents(MotifStub)).toHaveLength(1);
+        expect(wrapper.find('[data-testid="reste-a-repartir"]').exists()).toBe(
+            false,
+        );
+    });
+
+    it('une ligne conforme n’a qu’un seul champ de quantité (parcours Playwright)', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 10);
+
+        expect(wrapper.findAllComponents(QuantiteStub)).toHaveLength(1);
+    });
+});
+
+describe('excédent', () => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    it.each(CAS.filter((c) => c !== CAS[2]))(
+        'ne se déclare pas au $nom',
+        (cas) => {
+            expect(bouton(monter(cas), 'Déclarer un excédent')).toBeUndefined();
+        },
+    );
+
+    it('se déclare à part à la réception d’un transfert, commentaire facultatif', async () => {
+        const cas = CAS[2];
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 10);
+        await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
+
+        await valider(wrapper, cas);
+        expect(wrapper.text()).toContain(
+            "indiquez la quantité de l'excédent (au moins 1), ou retirez-le",
+        );
+
+        await saisirQuantiteN(wrapper, 1, 3);
+        await valider(wrapper, cas);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
+            lignes: [
+                {
+                    id: 'l1',
+                    quantite_recue: 10,
+                    ecarts: [],
+                    quantite_excedent: 3,
+                    commentaire_excedent: null,
+                },
+            ],
+        });
+
+        // Avec un commentaire, il est envoyé sans les espaces autour.
+        vi.mocked(router.post).mockReset();
+        const autre = monter(cas);
+        await saisirQuantite(autre, 10);
+        await bouton(autre, 'Déclarer un excédent')!.trigger('click');
+        await saisirQuantiteN(autre, 1, 3);
+        autre
+            .findComponent(TexteStub)
+            .vm.$emit('update:modelValue', '  Trois bidons en trop  ');
+        await nextTick();
+        await valider(autre, cas);
+        expect(
+            (
+                vi.mocked(router.post).mock.calls[0][1] as {
+                    lignes: Record<string, unknown>[];
+                }
+            ).lignes[0].commentaire_excedent,
+        ).toBe('Trois bidons en trop');
+    });
+
+    it('retiré, il n’est pas envoyé', async () => {
+        const cas = CAS[2];
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 10);
+        await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
+        await saisirQuantiteN(wrapper, 1, 3);
+        await wrapper
+            .find('button[aria-label="Retirer l\'excédent : Pack"]')
+            .trigger('click');
+        await valider(wrapper, cas);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
+            lignes: [{ id: 'l1', quantite_recue: 10, ecarts: [] }],
         });
     });
 });

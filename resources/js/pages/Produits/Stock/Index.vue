@@ -190,6 +190,7 @@ const produitAjustement = computed(() => {
                 is_active: true,
             },
         ],
+        diminution_inventaire_seulement: row.diminution_inventaire_seulement,
     };
 });
 

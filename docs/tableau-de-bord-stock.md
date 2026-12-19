@@ -64,7 +64,7 @@ alerte à traiter (standard A8, rien n'est bloqué). Ici : la carte « Alertes s
 | En transit | quantités chargées des transferts au statut Transit vers les agences du filtre ; nombre de transferts | `transfert_lignes`, `transferts_logistiques` |
 | Alertes stock | couples article × agence **disponibles et à alerte active** dont le statut n'est pas « Disponible » ; ruptures, stocks faibles, négatifs | règle des badges (STOCK-ALERTE-007) |
 | Entrées / Sorties | mouvements de la période, hors paires annulées | `mouvements_stock` (date métier `date`) |
-| Pertes et casses | sorties aux motifs Perte et Casse | idem |
+| Pertes et casses | sorties aux motifs Perte et Casse, ajustements manuels et pertes déclarées au chargement d'une vente ou d'un transfert (ADR 0081, ECLOG-008, depuis le 18/12/2026) | idem |
 | Écarts de réception | manquants et surplus des transferts arrivés sur la période (`date_arrivee_reelle`) vers les agences du filtre : reçu + retourné − chargé ; plus de surplus pour les réceptions postérieures à l'ADR 0081 (D3) | `TransfertLigne::ecart`, jamais remis en stock (ADR 0032) |
 
 - **Statut** : `StockStatutService::statutPour(disponible, seuil)` — négatif, rupture, stock faible
@@ -83,7 +83,8 @@ alerte à traiter (standard A8, rien n'est bloqué). Ici : la carte « Alertes s
 - **Entrées et sorties** (article choisi) : barres empilées par motif, une barre par jour jusqu'à
   31 jours, par mois au-delà (`TranchesPeriode`) ; entrées au-dessus de zéro (nuances de la couleur
   primaire), sorties en dessous (nuances de rose). Motifs : ceux de l'historique du stock (vente,
-  transfert, retour, réception d'achat, après production, perte, casse, don, correction…).
+  transfert, retour, réception d'achat, après production, perte, casse, don, correction, écart
+  logistique…).
 - **Stock par agence** (article choisi) : barres horizontales empilées disponible + réservé (somme
   = physique), du plus gros au plus petit stock physique. Une agence où l'article n'est pas
   disponible n'apparaît que si elle en a encore en stock, signalée dans l'infobulle. Au-delà de la

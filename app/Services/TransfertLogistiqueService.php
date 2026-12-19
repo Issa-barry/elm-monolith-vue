@@ -10,6 +10,9 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
+use App\Services\Stock\PertesChargementService;
+use App\Services\Stock\RegularisationEcartsService;
+use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
@@ -35,6 +38,7 @@ class TransfertLogistiqueService
      * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
      * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
      * @param  ?array<int, array<string, mixed>>  $ecarts  répartition des écarts envoyée par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
+     * @param  bool  $viaApi  appel d'une application : un écart sans `ecarts[]` est l'ancien format, tracé ou refusé selon le contrôle strict (ADR 0081, lot 6)
      *
      * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
@@ -45,8 +49,9 @@ class TransfertLogistiqueService
         ?string $destinationAttendueId = null,
         ?User $receptionnaire = null,
         ?array $ecarts = null,
+        bool $viaApi = false,
     ): TransfertLogistique {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -80,9 +85,10 @@ class TransfertLogistiqueService
                 StatutTransfert::RECEPTION => EtapeEcart::RECEPTION_TRANSFERT,
                 default => null,
             };
-            $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])]) : [];
+            $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])], $viaApi) : [];
 
-            self::validerPreconditions($transfert, $suivant);
+            // Pertes déclarées au chargement : contrôlées contre le disponible avec le chargé (ECLOG-008).
+            self::validerPreconditions($transfert, $suivant, PertesChargementService::quantitesParLigne($qualifies));
 
             $updates = ['statut' => $suivant->value];
 
@@ -219,11 +225,12 @@ class TransfertLogistiqueService
      * Une quantité absente est laissée aux pré-conditions, qui la refusent avec leur message.
      *
      * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, répartition de l'API)
+     * @param  bool  $viaApi  un écart sans répartition envoyé par une application est l'ancien format (SaisieEcartsApi)
      * @return array<string, EcartQualifie> indexés par ligne
      *
      * @throws ValidationException
      */
-    private static function qualifierEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $envois): array
+    private static function qualifierEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $envois, bool $viaApi = false): array
     {
         $transfert->load('lignes.variante.produit');
         $reception = $etape === EtapeEcart::RECEPTION_TRANSFERT;
@@ -241,10 +248,19 @@ class TransfertLogistiqueService
 
         $erreurs = [];
         $ecarts = [];
+        $ancienFormatRefuse = false;
 
         foreach ($transfert->lignes as $ligne) {
             $reference = $reception ? ReferenceEcart::receptionTransfert($ligne) : ReferenceEcart::chargementTransfert($ligne);
             if ($reference === null) {
+                continue;
+            }
+
+            $saisie = (int) ($reception ? $ligne->quantite_recue : $ligne->quantite_chargee);
+            if ($viaApi && ! is_array($parLigne[$ligne->id]['ecarts'] ?? null)
+                && SaisieEcartsApi::controlerValidation($transfert, $ligne, $etape, self::nomArticle($ligne), $saisie - $reference->reference, $erreurs)) {
+                $ancienFormatRefuse = true;
+
                 continue;
             }
 
@@ -265,7 +281,7 @@ class TransfertLogistiqueService
         }
 
         if ($erreurs !== []) {
-            throw ValidationException::withMessages(['statut' => $erreurs]);
+            throw ValidationException::withMessages(['statut' => $erreurs, ...($ancienFormatRefuse ? ['code' => [SaisieEcartsApi::CODE_APPLICATION_A_METTRE_A_JOUR]] : [])]);
         }
 
         foreach ($transfert->lignes as $ligne) {
@@ -300,7 +316,7 @@ class TransfertLogistiqueService
                 continue;
             }
 
-            JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $transfert, [
+            $saisie = JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $transfert, [
                 'organization_id' => $transfert->organization_id,
                 'produit_variante_id' => $ligne->variante_id,
                 'site_id' => $reception ? $transfert->site_destination_id : $transfert->site_source_id,
@@ -309,16 +325,25 @@ class TransfertLogistiqueService
                 'equipe_livraison_id' => $transfert->equipe_livraison_id,
                 'vehicule_id' => $transfert->vehicule_id,
             ]);
+
+            // Pertes du chargement sorties du stock du site source, jamais en négatif pour un
+            // transfert (ECLOG-008) ; la réception ne sort rien (ECLOG-009).
+            if (! $reception) {
+                PertesChargementService::sortir($saisie, allowNegative: false);
+            }
         }
     }
 
     /**
      * Renvoie une réception en livraison pour une nouvelle saisie (web et API), sous le verrou du
      * transfert : entrée à destination retirée, signalements retirés, saisies de réception passées
-     * au statut remplacé (ADR 0081, JOURNAL-002). Les retours déjà enregistrés restent acquis (ADR
-     * 0029, A2) : la nouvelle réception est bornée à chargé − retourné.
+     * au statut remplacé (ADR 0081, JOURNAL-002). Les retours faits pendant la livraison restent acquis
+     * (ADR 0029, A2) : la nouvelle réception est bornée à chargé − retourné. Refusée tant qu'une
+     * régularisation avec mouvement, retour après la réception compris, n'est pas compensée (REGUL-006).
      *
      * @return bool false si le transfert n'est plus en réception (statut relu sous verrou)
+     *
+     * @throws ValidationException si une régularisation avec mouvement n'est pas compensée
      */
     public static function invaliderReception(TransfertLogistique $transfert, ?string $auteurId): bool
     {
@@ -327,6 +352,10 @@ class TransfertLogistiqueService
             if (! $verrouille->isReception()) {
                 return false;
             }
+
+            // REGUL-006 (tranché le 18/12/2026) : une régularisation avec mouvement, retour au site
+            // source compris, se compense d'abord ; la réception n'est jamais invalidée par-dessus.
+            RegularisationEcartsService::refuserInvalidationSiRegularisee($verrouille);
 
             MouvementStockService::supprimerEntreeDestination($verrouille);
             TransfertEcartReceptionService::retirerSignalements($verrouille);
@@ -408,13 +437,14 @@ class TransfertLogistiqueService
 
     // ── Pré-conditions ────────────────────────────────────────────────────────
 
-    public static function validerPreconditions(TransfertLogistique $transfert, StatutTransfert $cible): void
+    /** @param  array<string, int>  $pertes  quantité perdue au chargement, par ligne (ECLOG-008) */
+    public static function validerPreconditions(TransfertLogistique $transfert, StatutTransfert $cible, array $pertes = []): void
     {
         $errors = [];
 
         match ($cible) {
             StatutTransfert::CHARGEMENT => self::checkChargement($transfert, $errors),
-            StatutTransfert::TRANSIT => self::checkTransit($transfert, $errors),
+            StatutTransfert::TRANSIT => self::checkTransit($transfert, $errors, $pertes),
             StatutTransfert::RECEPTION => self::checkReception($transfert, $errors),
             default => null,
         };
@@ -444,8 +474,10 @@ class TransfertLogistiqueService
      * CHARGEMENT → TRANSIT : toutes les quantités chargées doivent être renseignées, puis
      * (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
      * disponible du site source — cf. checkDisponibiliteStockSource().
+     *
+     * @param  array<string, int>  $pertes
      */
-    private static function checkTransit(TransfertLogistique $t, array &$errors): void
+    private static function checkTransit(TransfertLogistique $t, array &$errors, array $pertes = []): void
     {
         $t->loadMissing('lignes.variante.produit');
 
@@ -464,7 +496,7 @@ class TransfertLogistiqueService
             }
         }
 
-        self::checkDisponibiliteStockSource($t, $errors);
+        self::checkDisponibiliteStockSource($t, $errors, $pertes);
     }
 
     private static function nomArticle(TransfertLigne $ligne): string
@@ -482,16 +514,22 @@ class TransfertLogistiqueService
      * entre-temps) : chaque contrôle reste indispensable même si le précédent a déjà validé le
      * transfert à son étape.
      */
-    private static function checkDisponibiliteStockSource(TransfertLogistique $t, array &$errors): void
+    private static function checkDisponibiliteStockSource(TransfertLogistique $t, array &$errors, array $pertes = []): void
     {
         $t->loadMissing('lignes');
 
+        // Une perte déclarée au chargement sort aussi du stock du site source (ECLOG-008).
         $lignes = $t->lignes->map(fn ($l) => [
             'variante_id' => $l->variante_id,
-            'quantite' => $l->quantite_chargee,
+            'quantite' => (int) $l->quantite_chargee + ($pertes[$l->id] ?? 0),
         ])->all();
 
+        $avant = count($errors);
         self::verifierDisponibiliteLignes($t->site_source_id, $lignes, $errors);
+
+        if ($pertes !== [] && count($errors) > $avant) {
+            $errors[] = PertesChargementService::MESSAGE_DISPONIBILITE;
+        }
     }
 
     /**

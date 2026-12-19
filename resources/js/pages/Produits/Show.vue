@@ -132,6 +132,8 @@ interface Produit {
     valeur_stock: number | null;
     /** Une partie seulement des variantes est valorisée. */
     valorisation_partielle: boolean;
+    /** Circuit des sorties activé et catégorie qui autorise une sortie : diminution pour motif d'inventaire seulement (ADR 0079, STK-003). */
+    diminution_inventaire_seulement: boolean;
     variantes: Variante[];
     medias: Media[];
 }

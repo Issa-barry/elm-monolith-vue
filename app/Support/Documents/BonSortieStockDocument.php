@@ -1,0 +1,151 @@
+<?php
+
+namespace App\Support\Documents;
+
+use App\Models\Organization;
+use App\Models\SortieStock;
+use App\Models\SortieStockLigne;
+use App\Models\User;
+use App\Services\Stock\SortieStockService;
+
+/**
+ * Bon de sortie de stock (ADR 0079, STK-049), au modèle officiel. Filigrane « NON VALIDÉ » tant que
+ * la sortie n'est pas validée, « ANNULÉ » si elle est annulée. Une fois remise, bénéficiaire,
+ * propriétaire, catégories et valeurs viennent des données figées à la remise ; avant, les valeurs
+ * sont estimées au coût moyen du jour.
+ */
+final class BonSortieStockDocument
+{
+    private const DATE_HEURE = 'd/m/Y à H:i';
+
+    public static function depuis(SortieStock $sortie, Organization $organisation): DocumentPdf
+    {
+        $sortie->loadMissing(['lignes.variante.produit', 'site', 'vehicule.proprietaire', 'siteBeneficiaire', 'demandeur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne']);
+        $remise = $sortie->estRemise();
+
+        $beneficiaire = $sortie->versVehicule()
+            ? array_values(array_filter([
+                'Véhicule '.($sortie->vehicule_immatriculation ?? $sortie->vehicule?->immatriculation ?? '—'),
+                'Propriétaire : '.($sortie->proprietaire_nom ?? $sortie->vehicule?->proprietaire?->nom_affichage ?? '—'),
+                $remise ? 'Imputation : retenue sur le propriétaire' : null,
+            ]))
+            : array_values(array_filter([
+                'Usage interne',
+                $sortie->site_beneficiaire_nom ?? $sortie->siteBeneficiaire?->nom ?? '—',
+                $remise ? 'Imputation : charge interne' : null,
+            ]));
+
+        return new DocumentPdf(
+            type: 'bon_sortie_stock',
+            vue: 'pdf.bon_sortie_stock',
+            titre: 'BON DE SORTIE DE STOCK',
+            reference: (string) $sortie->numero,
+            organisation: IdentiteOrganisation::depuis($organisation),
+            lignesAgence: ['Site de sortie : '.($sortie->site_nom ?? $sortie->site?->nom ?? '—')],
+            metadonnees: [
+                ['cle' => 'INTERVENTION', 'valeur' => (string) $sortie->date_intervention?->format('d/m/Y')],
+                ['cle' => 'REMISE', 'valeur' => $sortie->date_remise?->format('d/m/Y') ?? '—'],
+                ['cle' => 'BON N°', 'valeur' => (string) $sortie->numero],
+                ['cle' => 'STATUT', 'valeur' => (string) $sortie->statut_label],
+            ],
+            parties: [
+                ['titre' => 'BÉNÉFICIAIRE', 'lignes' => $beneficiaire],
+                [
+                    'titre' => 'MOTIF',
+                    'lignes' => [$sortie->libelleMotif(), 'Demandé par '.self::nom($sortie->demandeur)],
+                ],
+            ],
+            colonnes: DocumentPdf::colonnesStandard('Désignation', $remise ? 'Valeur' : 'Valeur estimée'),
+            lignes: $sortie->lignes->map(fn (SortieStockLigne $ligne) => [
+                'cellules' => [
+                    $ligne->libelle_snapshot ?? SortieStockService::libelleVariante($ligne->variante),
+                    (string) $ligne->quantite,
+                    $ligne->valeur_unitaire !== null ? DocumentPdf::montant($ligne->valeur_unitaire) : '—',
+                    $ligne->montant !== null ? DocumentPdf::montant($ligne->montant) : '—',
+                ],
+                'detail' => self::detailLigne($ligne),
+            ])->values()->all(),
+            totaux: [
+                ['cle' => $remise ? 'TOTAL' : 'TOTAL ESTIMÉ', 'valeur' => self::total($sortie)],
+            ],
+            notes: $sortie->observations ?: null,
+            encadre: self::encadre($sortie),
+            filigrane: match (true) {
+                $sortie->estAnnulee() => 'ANNULÉ',
+                $sortie->estDemandee() => 'NON VALIDÉ',
+                default => null,
+            },
+            infoPied: 'Généré le '.now()->format(self::DATE_HEURE),
+        );
+    }
+
+    private static function detailLigne(SortieStockLigne $ligne): ?string
+    {
+        $details = array_filter([
+            $ligne->reference_snapshot ? 'Réf. '.$ligne->reference_snapshot : null,
+            $ligne->numero_serie ? 'N° de série '.$ligne->numero_serie : null,
+            $ligne->repere ? 'Repère '.$ligne->repere : null,
+            $ligne->categorie_nom ? 'Catégorie '.$ligne->categorie_nom : null,
+            $ligne->qte_retournee > 0 ? $ligne->qte_retournee.' retourné(s)' : null,
+        ]);
+
+        return $details === [] ? null : implode(' · ', $details);
+    }
+
+    private static function total(SortieStock $sortie): string
+    {
+        if ($sortie->estRemise()) {
+            return $sortie->montant !== null ? DocumentPdf::montant($sortie->montant) : 'Valeur inconnue';
+        }
+        if ($sortie->estValidee() && $sortie->montant_estime_validation !== null) {
+            return DocumentPdf::montant($sortie->montant_estime_validation);
+        }
+        [$montant, $inconnu] = app(SortieStockService::class)->montantEstime($sortie->lignes);
+
+        return DocumentPdf::montant($montant).($inconnu ? ' (partiel)' : '');
+    }
+
+    /** @return array{ton: 'ok'|'attention'|'danger', titre: string, lignes: list<string>} */
+    private static function encadre(SortieStock $sortie): array
+    {
+        if ($sortie->estAnnulee()) {
+            return [
+                'ton' => 'danger',
+                'titre' => 'Sortie annulée',
+                'lignes' => array_values(array_filter([
+                    $sortie->motif_annulation ?: null,
+                    $sortie->annulee_at ? 'Le '.$sortie->annulee_at->format(self::DATE_HEURE).' par '.self::nom($sortie->annulateur) : null,
+                ])),
+            ];
+        }
+
+        if ($sortie->estDemandee()) {
+            return [
+                'ton' => 'attention',
+                'titre' => 'En attente de validation',
+                'lignes' => ['Ce bon n’autorise aucune sortie tant qu’il n’a pas été validé.'],
+            ];
+        }
+
+        $regle = $sortie->regle_validation_snapshot ?? [];
+        $lignes = [
+            'Validée le '.$sortie->validee_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->validateur)
+                .($regle ? ' — rôle '.($regle['role_label'] ?? $regle['role'] ?? '').', '
+                    .(($regle['plafond_illimite'] ?? false) ? 'sans limite' : 'plafond '.DocumentPdf::montant($regle['plafond'] ?? 0)) : ''),
+        ];
+        if ($sortie->estRemise()) {
+            $lignes[] = 'Remise le '.$sortie->remise_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->remetteur);
+        }
+
+        return [
+            'ton' => 'ok',
+            'titre' => $sortie->estRemise() ? 'Sortie remise' : 'Sortie validée, à remettre',
+            'lignes' => $lignes,
+        ];
+    }
+
+    private static function nom(?User $user): string
+    {
+        return $user ? trim(($user->prenom ?? '').' '.($user->nom ?? '')) : '—';
+    }
+}

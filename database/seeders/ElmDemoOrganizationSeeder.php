@@ -27,5 +27,6 @@ class ElmDemoOrganizationSeeder extends Seeder
         // administrateur ne se voit proposer aucune agence sur le formulaire de bon de commande.
         RegleValidationRole::provisionnerAchatsParDefaut($org->id);
         RegleValidationRole::provisionnerReceptionsParDefaut($org->id);
+        RegleValidationRole::provisionnerSortiesStockParDefaut($org->id);
     }
 }

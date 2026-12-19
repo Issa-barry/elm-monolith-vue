@@ -122,6 +122,12 @@ function fmt(n: number) {
     return new Intl.NumberFormat('fr-FR').format(Math.round(n)) + ' GNF';
 }
 
+// Des retours de pièces peuvent dépasser les autres déductions (ADR 0079, STK-065) : le total est
+// alors négatif et s'affiche comme un ajout, jamais « --1 000 GNF ».
+function fmtDeductions(n: number) {
+    return (n < 0 ? '+' : '-') + fmt(Math.abs(n));
+}
+
 const progressPct = computed(() => {
     if (!props.fiche.montant_net) return 0;
     return Math.min(
@@ -216,9 +222,14 @@ function exportPdf() {
                 <div class="rounded-xl border bg-card p-4 text-center">
                     <p class="text-xs text-muted-foreground">Déductions</p>
                     <p
-                        class="mt-1 text-lg font-bold text-red-600 dark:text-red-400"
+                        class="mt-1 text-lg font-bold"
+                        :class="
+                            fiche.total_deductions < 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
+                        "
                     >
-                        -{{ fmt(fiche.total_deductions) }}
+                        {{ fmtDeductions(fiche.total_deductions) }}
                     </p>
                 </div>
                 <div class="rounded-xl border bg-card p-4 text-center">
@@ -289,6 +300,15 @@ function exportPdf() {
                     >
                         <div class="flex items-center gap-2">
                             <span
+                                v-if="ligne.montant > 0"
+                                class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/30"
+                            >
+                                <Plus
+                                    class="h-3 w-3 text-emerald-600 dark:text-emerald-400"
+                                />
+                            </span>
+                            <span
+                                v-else
                                 class="flex h-5 w-5 items-center justify-center rounded-full bg-red-100 dark:bg-red-950/30"
                             >
                                 <Minus
@@ -315,9 +335,15 @@ function exportPdf() {
                             </div>
                         </div>
                         <span
-                            class="text-sm font-medium text-red-600 tabular-nums dark:text-red-400"
+                            class="text-sm font-medium tabular-nums"
+                            :class="
+                                ligne.montant > 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-red-600 dark:text-red-400'
+                            "
                         >
-                            {{ fmt(ligne.montant) }}
+                            {{ ligne.montant > 0 ? '+' : ''
+                            }}{{ fmt(ligne.montant) }}
                         </span>
                     </div>
                 </div>

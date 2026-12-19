@@ -118,6 +118,14 @@ sélectionnable**, avec le motif envoyé par le serveur (`blocage_frequence`), p
 doit faire encore 2 commandes avant son prochain plein (dernier plein le 13/12/2026 sur
 VTE-131226-001 ; 3 commandes entre deux pleins). »
 
+Quand **aucune** commande du jour n'est sélectionnable et qu'au moins une l'est pour cette raison
+(15/12/2026), un bloc rouge « Plein bloqué » remplace le champ de recherche : dernier plein (date et
+commande), commandes faites depuis sur le nombre requis (« 1 / 3 ») et commandes encore à faire.
+Si c'est un plein déjà enregistré **après** ces commandes qui bloque (saisie en retard), le bloc
+affiche le motif du serveur. Le résumé vient du serveur (`blocage_frequence` en tête de la réponse
+de `depenses.commandes-carburant`) : la situation la plus récente du véhicule, c'est-à-dire le moins
+de commandes manquantes. Le contrôle reste celui du serveur à l'enregistrement.
+
 ## Écrans
 
 - **Dépenses → Nouvelle / Modifier** : bloc « Commande de référence » sous les détails quand le

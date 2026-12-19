@@ -3,8 +3,10 @@
 - **Date** : 2026-12-15 (version 2, après la revue externe du même jour)
 - **Statut** : **proposé** — orientation validée par l'utilisateur le 15/12/2026. **P-VAL validé le
   15/12/2026** (CUMP à l'échelle de l'organisation, transit inclus) ; le **lot 1 (valorisation)**
-  est codé, non déployé ([stock-valorisation.md](../stock-valorisation.md)). Huit arbitrages
-  restent ouverts (section 14) ; les autres lots ne démarrent pas avant leur validation explicite.
+  est codé, non déployé ([stock-valorisation.md](../stock-valorisation.md)) ; le **lot 2 (catalogue des
+  destinations de sortie)** est codé et intégré à `dev` ([stock-destinations-sortie.md](../stock-destinations-sortie.md)). **P-MOT et P-DEF validés le
+  18/12/2026** : le **lot 3 (circuit des bons de sortie)** est codé, non commité
+  ([stock-sorties.md](../stock-sorties.md)). Six arbitrages restent ouverts (section 14) ; les autres lots ne démarrent pas avant leur validation explicite.
 - **Périmètre** : catalogue (catégories), stock (valorisation, transferts, sorties), fiches
   Propriétaire, comptabilité, espace client. Premier cas d'usage : les pneus.
 - **Complète** : [ADR 0021](0021-achats-bon-de-commande-valide-par-plafond-de-role.md) (Achats),
@@ -89,7 +91,7 @@ sont le premier paramétrage, jamais une fonction propre aux pneus.
 |---|---|
 | STK-001 | Chaque catégorie porte un réglage **« Sorties autorisées »** : `vehicule`, `interne`, `les_deux`, `aucune`, ou vide = **hérite** de la catégorie parente (`categories.parent_id`). |
 | STK-002 | Résolution : la catégorie du produit, puis ses parents, jusqu'à la première valeur renseignée. Racine sans valeur, ou produit **sans catégorie** (`produits.categorie_id` est facultatif) : `aucune`. Valeur par défaut sûre : un produit non configuré ne sort jamais par ce circuit. |
-| STK-003 | `aucune` : le produit ne sort que par ses circuits propres (vente, transfert logistique, transfert de stock, ajustement d'inventaire). **Un produit dont la catégorie autorise une destination ne se diminue par ajustement que pour un motif d'inventaire** : perte, casse, correction de stock (`MotifAjustementStock`). Les motifs « sortie exceptionnelle », « don » et « autre » sont refusés par le serveur pour ces produits : la consommation passe par une sortie. Le droit de diminuer reste régi par `DroitAjustementStock` ; l'ajustement est valorisé (STK-022) et visible au rapprochement. |
+| STK-003 | `aucune` : le produit ne sort que par ses circuits propres (vente, transfert logistique, transfert de stock, ajustement d'inventaire). **Une fois le circuit des sorties activé pour l'organisation (décision du 18/12/2026), un produit dont la catégorie autorise une destination ne se diminue par ajustement que pour un motif d'inventaire** : perte, casse, correction de stock (`MotifAjustementStock`). Les motifs « sortie exceptionnelle », « don » et « autre » sont refusés par le serveur pour ces produits : la consommation passe par une sortie. Le droit de diminuer reste régi par `DroitAjustementStock` ; l'ajustement est valorisé (STK-022) et visible au rapprochement. |
 | STK-004 | Pas de réglage par produit en V1 : un produit d'usage différent se range dans une autre catégorie. |
 | STK-005 | Le **type de produit** (`produit_types`) continue seul de dire si le produit est géré en stock (`gere_stock`) et s'il est achetable ; il n'intervient pas dans les destinations. Un produit non géré en stock ne sort jamais par ce circuit, quelle que soit sa catégorie. Les produits finis ne sortent pas par ce circuit parce que leur catégorie est réglée sur `aucune`. |
 
@@ -114,6 +116,17 @@ sont **à créer** (lot 2).
 | STK-013 | Une sortie **en cours** (demandée ou validée, pas encore remise) est **revérifiée à chaque étape**, dans la transaction de l'étape, après **lecture verrouillante de la chaîne de catégories** du produit (la catégorie et ses parents) : une modification concurrente de catégorie attend la fin de l'étape, ou l'étape voit la nouvelle règle. Si la destination n'est plus autorisée, l'étape est refusée avec un message qui nomme le produit et sa catégorie ; la demande peut être annulée. |
 | STK-014 | Avant d'enregistrer un changement de catégorie ou de réglage, l'écran indique son effet : nombre de produits concernés (héritage compris), quantité en stock, sorties en cours qui deviendraient refusées. Information seulement : le serveur applique STK-013. |
 | STK-015 | Permissions inchangées : `produits.update` pour la catégorie d'un produit, `categories.update` pour le réglage et le parent. |
+
+**Précisions du lot 2 (18/12/2026)** : le journal de la catégorie (STK-011) réutilise `audit_logs`
+(création et modification, parent et réglage). La lecture verrouillante de STK-013 se prend
+**après** le verrou de la ligne de stock du site, pour garder l’ordre site → produit de STK-026 ;
+l’ajustement (STK-003) lit la chaîne sans verrou, comme toute règle lue au moment de l’opération.
+Depuis le lot 3, l’aperçu (STK-014) compte aussi les sorties en cours (demandées ou validées) que
+le changement rendrait refusées. **Décision du 18/12/2026** : STK-003 ne s’applique qu’après
+l’**activation du circuit des sorties** pour l’organisation (date et auteur sur `organizations`,
+journal d’audit) ; avant, les ajustements gardent tous leurs motifs, à l’écran comme par l’API.
+L’activation se fait depuis la liste des sorties (permission `sorties-stock.activer`, lot 3).
+L’écran d’historique d’une catégorie est reporté ; le journal est déjà enregistré.
 
 ## 2. Valorisation — CUMP (P-VAL validé le 15/12/2026)
 
@@ -196,6 +209,23 @@ Remise ──retour (motif, quantité ≤ remise)──► entrée au site, rete
 | STK-049 | Bon de sortie PDF au **modèle officiel** (`<x-pdf.document>`, A6 des standards), filigrane « NON VALIDÉ » / « ANNULÉ » ; ajouté à `ModeleDocumentPdfTest`. |
 | STK-050 | Numéro de série et repère (position sur le véhicule) : texte facultatif par ligne, jamais contrôlé en V1. |
 
+**Précisions du lot 3 (18/12/2026)** :
+
+- **Motifs (P-MOT)** : `remplacement_usure`, `crevaison_dommage`, `equipement_initial`, `autre`
+  (précision obligatoire) ; le motif est figé avec la sortie.
+- **Réservation** : une réservation par ligne de sortie (source `SortieStockLigne`). Après un retour
+  à « Demandée » (STK-046), la réservation libérée est réactivée à la nouvelle validation, avec un
+  nouveau contrôle de disponibilité.
+- **Valeur inconnue** : une variante sans valorisation ouverte vers un **véhicule** est refusée dès
+  la demande (STK-024). Vers un **usage interne**, la sortie est permise ; son montant reste inconnu
+  (`null`) et seule une règle sans limite peut la valider.
+- **Périmètre** : demander, modifier, remettre, annuler et retourner exigent d’être rattaché au
+  site de la sortie (administrateur et superviseur : tous les sites). La consultation suit les
+  agences visibles, plus les sorties qu’on a demandées ou validées.
+- **Mouvements** : la sortie a pour source la ligne de sortie, le retour a pour source le retour ;
+  l’historique du produit les affiche « Sortie de stock » et « Retour de sortie » avec le numéro du
+  bon (`BS-JJMMAA-NNN`).
+
 ## 6. Imputation et fiches Propriétaire
 
 État du code (`PeriodeCalculatorService`) : `calculerProprietaires()` ne crée de fiche que pour les
@@ -213,10 +243,10 @@ les négatifs les déductions (crédit 467130).
 | STK-062 | Nouvelle source de ligne : type `SORTIE_STOCK` (nouvelle valeur de `TypeLignePaiement`), **montant négatif** (déduction), source = la sortie, libellé « Sortie BS-… — véhicule ». À modifier : `calculerProprietaires()` (propriétaires à retenue en attente), `prevoirFiche()`, **`signatureSource()`** (sinon une nouvelle sortie ne déclenche pas le recalcul), l'affichage et les exports des fiches. **Une sortie n'apparaît que sur une seule fiche** : même contrôle que les dépenses (lignes figées, `depensesHorsFiches()`), plus un contrôle sous verrou à la validation de la fiche. |
 | STK-063 | Propriétaire = **celui figé sur la sortie**, jamais le propriétaire actuel du véhicule (les dépenses, elles, suivent le propriétaire actuel). |
 | STK-064 | **File des retenues en attente** : une sortie remise **et comptabilisée** (STK-071) est « en attente de retenue » jusqu'à ce qu'elle figure sur une fiche. Elle entre sur la **première période Propriétaire non validée dont la date de fin est ≥ sa date d'intervention**, et **crée la fiche** du propriétaire s'il n'en a pas (brut 0, véhicule immobilisé sans commission). Aucune réouverture de période validée : une intervention datée dans une période déjà validée ou clôturée passe sur la période ouverte suivante. Statut de retenue affiché sur la sortie : en attente / retenue sur la fiche FICHE-…. **À valider** (P-HF, P-PER). |
-| STK-065 | **Retour après une fiche validée** : ligne de type `SORTIE_STOCK_RETOUR` sur la fiche suivante, qui **réduit les déductions** (jamais du brut : un montant positif augmenterait la charge de commission). Total des déductions = Σ retenues − Σ retours ; s'il devient négatif, l'écriture de la fiche **débite** 467130 de la différence au lieu de le créditer (`FicheComptabilisationService` à adapter). Retour avant que la sortie soit sur une fiche : la ligne de la sortie est réduite d'autant au prochain calcul. |
-| STK-066 | **Net négatif** : quand les retenues d'une fiche dépassent son brut, la fiche affiche un net de 0 et le reste est **reporté** sur la fiche suivante du propriétaire, **y compris sur une première fiche** (exemple : brut 300 000, retenue 800 000 → 300 000 appliqués, 500 000 reportés). Aujourd'hui le report ne vaut que pour une fiche complémentaire ou portant déjà un report : l'étendre touche aussi les dépenses — **à arbitrer** (P-NEG). **Écriture de la fiche** : elle ne crédite 467130 que des **déductions appliquées** (brut − net) ; la part reportée reste au débit de 467130 jusqu'à la fiche qui l'impute (ligne REPORT) ; la ligne de dette n'est pas écrite quand le net est nul. |
-| STK-067 | Le propriétaire voit ses sorties dans l'espace client : nouvel endpoint (ou extension de `Api/Client/DepensesController`, `GET /v1/mobile/depenses/mine`) qui renvoie les sorties remises de **son** propriétaire figé : numéro, date d'intervention, véhicule, produits, quantités, montant, statut de retenue ; contrat `api-espace-client-contract.md` et export OpenAPI mis à jour. |
-| STK-068 | Fiche véhicule, onglet « Pièces » (`?tab=pieces`, `useUrlTab`), demandé par l'utilisateur : liste paginée des sorties **remises** vers ce véhicule — date d'intervention, bon, produit, quantité, valeur, propriétaire figé, statut de retenue, retours — avec un filtre de période (moteur des périodes, ADR 0057). Visible avec `vehicules.read` et `sorties-stock.read`. |
+| STK-065 | **Retour après une fiche validée** : ligne de type `SORTIE_STOCK_RETOUR` sur la fiche suivante, qui **réduit les déductions** (jamais du brut : un montant positif augmenterait la charge de commission). Total des déductions = Σ retenues − Σ retours ; s'il devient négatif, l'écriture de la fiche **débite** 467130 de la différence au lieu de le créditer (`FicheComptabilisationService` à adapter). Retour avant que la sortie soit sur une fiche : la ligne de la sortie est réduite d'autant au prochain calcul. **Codé le 19/12/2026** (SOR-025, SOR-027) : « fiche validée » s'entend de toute retenue figée (période validée ou clôturée, fiche payée ou portant un report) ; une ligne par retour (source = le retour), sur la première période ouverte qui couvre la date du retour ; retours déjà déduits retrouvés à partir du montant de la retenue figée ; la régularisation de clôture débite aussi 467130 quand les déductions sont négatives. |
+| STK-066 | **Net négatif** : quand les retenues d'une fiche dépassent son brut, la fiche affiche un net de 0 et le reste est **reporté** sur la fiche suivante du propriétaire, **y compris sur une première fiche** (exemple : brut 300 000, retenue 800 000 → 300 000 appliqués, 500 000 reportés). Aujourd'hui le report ne vaut que pour une fiche complémentaire ou portant déjà un report : l'étendre touche aussi les dépenses — **validé et codé le 18/12/2026** (P-NEG ; report posé à la validation de la période). **Écriture de la fiche** : elle ne crédite 467130 que des **déductions appliquées** (brut − net) ; la part reportée reste au débit de 467130 jusqu'à la fiche qui l'impute (ligne REPORT) ; la ligne de dette n'est pas écrite quand le net est nul. |
+| STK-067 | Le propriétaire voit ses sorties dans l'espace client : nouvel endpoint (ou extension de `Api/Client/DepensesController`, `GET /v1/mobile/depenses/mine`) qui renvoie les sorties remises de **son** propriétaire figé : numéro, date d'intervention, véhicule, produits, quantités, montant, statut de retenue ; contrat `api-espace-client-contract.md` et export OpenAPI mis à jour. **Codé le 19/12/2026** (SOR-028) : endpoint propre `GET /v1/mobile/sorties-stock/mine` plutôt qu'une extension des dépenses (une sortie n'est pas une dépense, et son propriétaire est figé, quand une dépense suit le propriétaire actuel du véhicule) ; statut dit au propriétaire « à retenir » ou « retenue sur la fiche … ». |
+| STK-068 | Fiche véhicule, onglet « Pièces » (`?tab=pieces`, `useUrlTab`), demandé par l'utilisateur : liste paginée des sorties **remises** vers ce véhicule — date d'intervention, bon, produit, quantité, valeur, propriétaire figé, statut de retenue, retours — avec un filtre de période (moteur des périodes, ADR 0057). Visible avec `vehicules.read` et `sorties-stock.read`. **Codé le 18/12/2026** (SOR-015) : route JSON propre, pour ne pas mêler sa période à celle de l'onglet Situation ; même périmètre de consultation que la liste des sorties ; statut de retenue ajouté avec STK-064. |
 
 ## 7. Règles comptables à faire valider par le comptable
 
@@ -281,7 +311,11 @@ Permissions (indépendantes, aucune implicite), à ajouter à `PermissionCatalog
 
 Aucun seuil n'est fixé par le code. Règles de départ (migration et installation) : « tous les sites,
 sans limite » pour le super administrateur, **sans** auto-validation ; aucune règle pour les autres
-rôles (P-DEF). Paramétrage : Paramètres → Stock (`parametres.update`). Toute décision est
+rôles (P-DEF). **V1 (P-DEF validé le 18/12/2026)** : la règle du super administrateur est la seule
+règle du domaine `sorties_stock` ; aucun écran de paramétrage n'est livré, aucun autre rôle ne peut
+donc recevoir de règle, et la revérification du plafond à la remise (STK-046) est sans effet tant
+que la règle est sans limite. Le paramétrage par rôle (Paramètres → Stock) viendra avec une
+décision de validation par paliers. Toute décision est
 enregistrée sur le document (auteur, date, règle appliquée figée, comme
 `validation_regle_snapshot` des achats).
 
@@ -323,10 +357,10 @@ Les lots 2 à 6 restent des propositions, soumises aux arbitrages de la section 
 |---|---|---|---|
 | 0 | Diagnostic production (`c:\tmp\diagnostic-pneus-stock.sql`), arbitrages | — | fait |
 | 1 | **Socle de valorisation au CUMP** : table et verrou, nature et valeur des mouvements, coût de réception, natures transmises par les transferts logistiques (perte à la réception, invalidation), retours et annulations, ouverture de la valorisation (déclarée ou à la première réception d'achat), commande de rapprochement en lecture seule, affichage du CUMP et des valeurs sur la fiche produit et dans l'historique (STK-020 à STK-029) | P-VAL | codé, non déployé |
-| 2 | Catalogue : `destinations_sortie`, héritage, audit de la catégorie, aperçu d'impact, limitation des motifs d'ajustement (STK-001 à STK-015) | 0 | proposé |
-| 3 | Sorties : demande, validation par plafond, réservation, remise avec revérification du plafond, annulation, retour, PDF, règles de rôle | 1, 2, P-MOT, P-DEF | proposé |
-| 4 | Imputation : file des retenues, lignes de fiche, signature, comptabilité et rattrapage, espace client, onglet véhicule | 3, compte comptable, P-CPT, P-HF, P-PER, P-NEG | proposé |
-| 5 | Transferts de stock dépôt → agences, transit, clôture des non-reçus | 1, P-REC | proposé |
+| 2 | Catalogue : `categories.sorties_autorisees`, héritage, audit de la catégorie, aperçu d'impact, limitation des motifs d'ajustement (STK-001 à STK-015) | 0 | intégré à `dev` (PR #627 ; sorties en cours de l’aperçu ajoutées au lot 3) |
+| 3 | Sorties : demande, validation par plafond, réservation, remise avec revérification du plafond, annulation, retour, PDF, règles de rôle | 1, 2, P-MOT, P-DEF | codé, non commité ([stock-sorties.md](../stock-sorties.md) ; P-MOT et P-DEF validés le 18/12/2026) |
+| 4 | Imputation : file des retenues, lignes de fiche, signature, comptabilité et rattrapage, espace client, onglet véhicule | 3, compte comptable, P-CPT, P-HF, P-PER, P-NEG | proposé ; **onglet véhicule (STK-068) codé le 18/12/2026** sans le statut de retenue, seule partie indépendante des arbitrages ([stock-sorties.md](../stock-sorties.md), SOR-015) ; **19/12/2026 : file des retenues, lignes de fiche, signature, contrôle sous verrou et statut de retenue codés (SOR-020 à SOR-026), comptabilisation désactivée jusqu'à P-CPT** ; **retour après une retenue figée (STK-065) codé le même jour** ; **espace client (STK-067) codé le même jour** ; reste : écritures (STK-070 à STK-072) |
+| 5 | Transferts de stock dépôt → agences, transit, clôture des non-reçus | 1, P-REC | proposé ; P-REC validé le 19/12/2026 |
 | 6 | Inventaire initial par comptage, date de bascule, fermeture des types PNEUS, Stat-Carburant & Pneus | 3, 4, 5, P-REP | proposé |
 
 Les sorties précèdent les transferts : elles portent la valeur métier (imputation) et se testent
@@ -410,14 +444,14 @@ de ces lots.
 | # | Décision | Recommandation |
 |---|---|---|
 | P-VAL | CUMP ou dernier prix d'achat | **Validé le 15/12/2026** : CUMP à l'échelle de l'organisation, transit inclus (STK-020 à STK-029) |
-| P-CPT | Compte de contrepartie de la retenue (`refacturation_stock`), écart facture / réception, traitement et règlement de la fiche du propriétaire interne | 781 ; décision du comptable |
-| P-REC | Quantité refusée distincte à la réception | Non en V1 (reliquat + clôture motivée) |
-| P-HF | Fiche créée pour une retenue en attente, même sans commission | Oui (STK-064) |
-| P-PER | Retenue sur la première période ouverte couvrant la date d'intervention, sans réouverture | Oui ; diffère des dépenses, qui rouvrent la période (ADR 0008) |
-| P-NEG | Report du net négatif étendu à toutes les fiches (aussi pour les dépenses) | Oui ; change une règle existante des fiches |
+| P-CPT | Compte de contrepartie de la retenue (`refacturation_stock`), écart facture / réception, traitement et règlement de la fiche du propriétaire interne | 781 ; décision du comptable. **18/12/2026 : en attente du comptable, 781 non validé** (compte de contrepartie, traitement comptable des retenues, propriétaires internes et externes) ; le développement avance avec le paramétrage comptable isolé |
+| P-REC | Quantité refusée distincte à la réception | **Validé le 19/12/2026** : non en V1 (reliquat + clôture motivée ; les écarts sont traités avec un motif et une régularisation) |
+| P-HF | Fiche créée pour une retenue en attente, même sans commission | **Validé le 18/12/2026** : oui (STK-064) |
+| P-PER | Retenue sur la première période ouverte couvrant la date d'intervention, sans réouverture | **Validé le 18/12/2026** : oui ; diffère des dépenses, qui rouvrent la période (ADR 0008) |
+| P-NEG | Report du net négatif étendu à toutes les fiches (aussi pour les dépenses) | **Validé le 18/12/2026** : oui, **codé** (report posé à la validation de la période, écriture de la fiche corrigée, [commissions.md](../commissions.md)) ; change une règle existante des fiches |
 | P-REP | Valeur de la reprise d'inventaire | CUMP reconstitué si des réceptions existent, sinon valeur déclarée avec justificatif. **Pneus** (diagnostic de production du 15/12/2026) : aucun produit pneu au catalogue, aucun achat, aucun stock dans l'application ; une dépense PNEUS correspond en général à un pneu, dimension en texte libre, prix stables → valeur déclarée, justifiée par les dernières factures du fournisseur |
-| P-MOT | Liste des motifs de sortie | Remplacement (usure), crevaison / dommage, équipement initial, autre (précision obligatoire) |
-| P-DEF | Règles de rôle de départ pour les sorties et les transferts | Super administrateur, tous les sites, sans limite, sans auto-validation ; aucune autre règle |
+| P-MOT | Liste des motifs de sortie | **Validé le 18/12/2026** : remplacement (usure), crevaison ou dommage, équipement initial, autre (précision obligatoire). Le motif est enregistré sur la sortie et figé à la remise |
+| P-DEF | Règles de rôle de départ pour les sorties et les transferts | **Validé le 18/12/2026 pour la V1** : seul le super administrateur valide, sur tous les sites, sans plafond de montant, sans valider sa propre demande ; aucune autre règle. La validation est centralisée, pas par paliers de montant |
 
 ## Revue du 15/12/2026
 
@@ -437,10 +471,10 @@ et `pneumatique` (`SuiviCarburantPneus`) existent.
 - **Dépenses Véhicule sans fiche** : une dépense d'un propriétaire qui n'a aucune commission sur la
   période n'est retenue sur aucune fiche (`calculerProprietaires()` ne part que des commissions).
   Limite existante, non traitée ici ; STK-064 évite de la reproduire pour les sorties.
-- **Net négatif d'une première fiche** non reporté (`prevoirFiche()` : `montant_net = max(0, net)`,
+- **Net négatif d'une première fiche** non reporté — **corrigé le 18/12/2026 (P-NEG)** : (`prevoirFiche()` : `montant_net = max(0, net)`,
   report seulement sur une fiche complémentaire ou portant un report) : l'excédent des dépenses est
   perdu ; traité seulement si P-NEG est validé.
-- **Fiche dont les déductions atteignent ou dépassent le brut : aucune écriture comptable**
+- **Fiche dont les déductions atteignent ou dépassent le brut : aucune écriture comptable** — **corrigé le 18/12/2026** (seules les déductions appliquées créditent l'avance, aucune ligne de dette à 0)
   (constat à la lecture du code, non reproduit par un test). `FicheComptabilisationService` écrit
   D brut / C net / C total des déductions : avec un net à 0, la ligne de dette vaut 0 et
   `EcritureComptableService::comptabiliser()` la refuse (`pourLigneInvalide`), et l'écriture n'est
