@@ -62,6 +62,7 @@ interface Sortie {
     motif_label: string;
     observations: string | null;
     imputation_label: string | null;
+    retenue_label: string | null;
     montant: number | null;
     montant_estime: number | null;
     montant_estime_partiel: boolean;
@@ -349,6 +350,12 @@ function montant(valeur: number | null): string {
                         <dt class="text-muted-foreground">Imputation</dt>
                         <dd class="font-medium">
                             {{ sortie.imputation_label }}
+                        </dd>
+                    </div>
+                    <div v-if="sortie.retenue_label">
+                        <dt class="text-muted-foreground">Retenue</dt>
+                        <dd class="font-medium" data-testid="sortie-retenue">
+                            {{ sortie.retenue_label }}
                         </dd>
                     </div>
                     <div v-if="sortie.date_remise">

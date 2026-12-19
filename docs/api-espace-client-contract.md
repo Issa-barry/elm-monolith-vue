@@ -544,6 +544,52 @@ même périmètre que la liste. Sans filtre de date, c'est le total toutes péri
 C'est le montant de la carte « Dépenses » de l'accueil mobile, sur la période
 choisie dans le filtre de l'accueil. Il n'est jamais déduit de `balance`.
 
+### `GET /v1/mobile/sorties-stock/mine` (ADR 0079, STK-067, 19/12/2026)
+
+Pièces (pneus, matériels) **remises** par un bon de sortie vers les véhicules du propriétaire du
+compte, avec leur statut de retenue sur ses fiches. Périmètre : les sorties dont il est le
+propriétaire **figé à la remise** — une sortie reste à l'ancien propriétaire après une vente du
+véhicule, comme sa retenue ([stock-sorties.md](stock-sorties.md), SOR-020). Sorties préparées,
+annulées ou à usage interne : jamais listées. Compte sans activité propriétaire : liste vide.
+
+Query params (tous optionnels) :
+
+| Param | Effet |
+|---|---|
+| `vehicule_id` | Restreint à un véhicule |
+| `periode` | Période rapide sur la **date d'intervention** (mêmes clés que `depenses/mine`, `tout` = sans borne). Exclut `date_debut`/`date_fin` (422) |
+| `date_debut`, `date_fin` | Dates incluses sur la date d'intervention ; `date_debut` obligatoire (une date de fin seule est refusée, 422 : nouvel endpoint, standard complet) ; sans `date_fin` = jusqu'à aujourd'hui. **Aucune période par défaut** |
+| `per_page` | 1 à 100, défaut 20 |
+
+Tri : date d'intervention décroissante, puis numéro.
+
+```json
+{
+  "data": [
+    {
+      "id": "...", "numero": "BS-100626-001", "date_intervention": "2026-06-10",
+      "motif": "Crevaison ou dommage",
+      "vehicule": { "id": "...", "nom_vehicule": "Tricycle 1", "immatriculation": "RC-1234-A" },
+      "lignes": [
+        { "produit": "Pneu 185", "quantite": 3, "quantite_retournee": 1, "valeur_unitaire": 1000, "montant": 3000 }
+      ],
+      "montant": 3000, "montant_retours": 1000, "montant_retenu": 2000,
+      "retenue": { "statut": "a_retenir", "label": "À retenir sur une prochaine fiche", "fiche_reference": null }
+    }
+  ],
+  "links": { "...": "..." },
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 20, "total": 1 },
+  "filters": { "vehicule_id": null, "periode": null, "date_debut": null, "date_fin": null }
+}
+```
+
+- `vehicule.immatriculation` : immatriculation **figée sur le bon** ; `nom_vehicule` : nom actuel.
+- `montant` : valeur figée à la remise ; `montant_retenu` = `montant` − `montant_retours`.
+- `retenue.statut` : `retenue` (portée par la fiche `fiche_reference`) ou `a_retenir` (pas encore
+  sur une fiche, y compris tant que la comptabilisation des sorties attend son paramétrage
+  comptable). Une retenue n'est jamais déduite par cet endpoint : seul le reste à payer des fiches
+  fait foi.
+
 ### `GET /v1/mobile/propositions-vehicules` et `POST /v1/mobile/propositions-vehicules`
 
 Proposer un véhicule partenaire (formulaire "Proposer un véhicule") — **même
@@ -1454,6 +1500,7 @@ aucune vérification de propriété).
 |---|---|
 | "Mes commandes" pour un rôle `client` pur (achats, historique) | **Fait** (26/08/2026) — `GET /v1/mobile/commandes/mine` + `/commandes/{id}`, §6 |
 | Dépenses consolidées (tous véhicules) | **Fait** (26/08/2026) — `GET /v1/mobile/depenses/mine`, §4 |
+| Pièces remises vers les véhicules du propriétaire | **Fait** (19/12/2026, ADR 0079) — `GET /v1/mobile/sorties-stock/mine`, §4 |
 | Historique complet livraisons pour un proprietaire | **Fait** (26/08/2026) — `GET /v1/mobile/activite`, §5 |
 | Liste unique « Commandes » : client, livreur et propriétaire, avec détail | **Fait** (06/11/2026, ADR 0058) — `GET /v1/mobile/activite` et `/activite/{type}/{id}`, §5 |
 | Confirmation de la remise physique d'une vente standard | **N'existe pas** — le premier encaissement fait passer `livree` sans preuve de remise (ADR 0058) |

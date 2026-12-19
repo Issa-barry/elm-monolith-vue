@@ -12,6 +12,7 @@ use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
 use App\Services\Stock\RegularisationEcartsService;
+use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
@@ -37,6 +38,7 @@ class TransfertLogistiqueService
      * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
      * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
      * @param  ?array<int, array<string, mixed>>  $ecarts  répartition des écarts envoyée par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
+     * @param  bool  $viaApi  appel d'une application : un écart sans `ecarts[]` est l'ancien format, tracé ou refusé selon le contrôle strict (ADR 0081, lot 6)
      *
      * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
@@ -47,8 +49,9 @@ class TransfertLogistiqueService
         ?string $destinationAttendueId = null,
         ?User $receptionnaire = null,
         ?array $ecarts = null,
+        bool $viaApi = false,
     ): TransfertLogistique {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -82,7 +85,7 @@ class TransfertLogistiqueService
                 StatutTransfert::RECEPTION => EtapeEcart::RECEPTION_TRANSFERT,
                 default => null,
             };
-            $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])]) : [];
+            $qualifies = $etape !== null ? self::qualifierEcarts($transfert, $etape, [...($ecarts ?? []), ...($saisie ?? [])], $viaApi) : [];
 
             // Pertes déclarées au chargement : contrôlées contre le disponible avec le chargé (ECLOG-008).
             self::validerPreconditions($transfert, $suivant, PertesChargementService::quantitesParLigne($qualifies));
@@ -222,11 +225,12 @@ class TransfertLogistiqueService
      * Une quantité absente est laissée aux pré-conditions, qui la refusent avec leur message.
      *
      * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, répartition de l'API)
+     * @param  bool  $viaApi  un écart sans répartition envoyé par une application est l'ancien format (SaisieEcartsApi)
      * @return array<string, EcartQualifie> indexés par ligne
      *
      * @throws ValidationException
      */
-    private static function qualifierEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $envois): array
+    private static function qualifierEcarts(TransfertLogistique $transfert, EtapeEcart $etape, array $envois, bool $viaApi = false): array
     {
         $transfert->load('lignes.variante.produit');
         $reception = $etape === EtapeEcart::RECEPTION_TRANSFERT;
@@ -244,10 +248,19 @@ class TransfertLogistiqueService
 
         $erreurs = [];
         $ecarts = [];
+        $ancienFormatRefuse = false;
 
         foreach ($transfert->lignes as $ligne) {
             $reference = $reception ? ReferenceEcart::receptionTransfert($ligne) : ReferenceEcart::chargementTransfert($ligne);
             if ($reference === null) {
+                continue;
+            }
+
+            $saisie = (int) ($reception ? $ligne->quantite_recue : $ligne->quantite_chargee);
+            if ($viaApi && ! is_array($parLigne[$ligne->id]['ecarts'] ?? null)
+                && SaisieEcartsApi::controlerValidation($transfert, $ligne, $etape, self::nomArticle($ligne), $saisie - $reference->reference, $erreurs)) {
+                $ancienFormatRefuse = true;
+
                 continue;
             }
 
@@ -268,7 +281,7 @@ class TransfertLogistiqueService
         }
 
         if ($erreurs !== []) {
-            throw ValidationException::withMessages(['statut' => $erreurs]);
+            throw ValidationException::withMessages(['statut' => $erreurs, ...($ancienFormatRefuse ? ['code' => [SaisieEcartsApi::CODE_APPLICATION_A_METTRE_A_JOUR]] : [])]);
         }
 
         foreach ($transfert->lignes as $ligne) {

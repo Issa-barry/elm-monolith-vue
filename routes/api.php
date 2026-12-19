@@ -35,6 +35,7 @@ use App\Http\Controllers\Api\Client\ProfileController;
 use App\Http\Controllers\Api\Client\PropositionsVehicule\IndexPropositionVehiculeController;
 use App\Http\Controllers\Api\Client\PropositionsVehicule\StorePropositionVehiculeController;
 use App\Http\Controllers\Api\Client\ShowOperationController;
+use App\Http\Controllers\Api\Client\SortiesStockController;
 use App\Http\Controllers\Api\Client\UpdateNotificationPreferencesController;
 use App\Http\Controllers\Api\Client\UpdateProfileController;
 use App\Http\Controllers\Api\Client\VehiculeCommissionsController;
@@ -234,6 +235,9 @@ Route::middleware('auth:sanctum')->group(function () {
             ->name('client.commissions.mine');
         Route::get('depenses/mine', DepensesController::class)
             ->name('client.depenses.mine');
+        // Pièces remises vers les véhicules du propriétaire figé (ADR 0079, STK-067).
+        Route::get('sorties-stock/mine', SortiesStockController::class)
+            ->name('client.sorties-stock.mine');
         Route::get('activite', ActiviteController::class)
             ->name('client.activite.mine');
         Route::get('activite/{type}/{id}', ShowOperationController::class)

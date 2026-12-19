@@ -28,6 +28,7 @@ interface LignePiece {
     qte_retournee: number;
     valeur: number | null;
     proprietaire_nom: string | null;
+    retenue: string | null;
 }
 
 interface ReponsePieces {
@@ -229,6 +230,13 @@ onMounted(() => charger(1));
                         class="text-xs text-muted-foreground"
                     >
                         Retournée : {{ l.qte_retournee }}
+                    </div>
+                    <div
+                        v-if="l.retenue"
+                        class="text-xs text-muted-foreground"
+                        data-testid="piece-retenue"
+                    >
+                        {{ l.retenue }}
                     </div>
                 </div>
                 <div
