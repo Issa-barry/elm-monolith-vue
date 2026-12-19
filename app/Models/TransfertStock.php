@@ -62,6 +62,11 @@ class TransfertStock extends Model
         return $this->statut === StatutTransfertStock::VALIDE;
     }
 
+    public function estAnnule(): bool
+    {
+        return $this->statut === StatutTransfertStock::ANNULE;
+    }
+
     public function estExpedie(): bool
     {
         return $this->statut === StatutTransfertStock::EXPEDIE;
@@ -85,5 +90,40 @@ class TransfertStock extends Model
     public function demandeur(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function modificateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'contenu_modifie_par');
+    }
+
+    public function validateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'validee_par');
+    }
+
+    public function expediteur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'expediee_par');
+    }
+
+    public function receptionnaire(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recue_par');
+    }
+
+    public function cloturateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cloturee_non_recue_par');
+    }
+
+    public function annulateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'annulee_par');
+    }
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
     }
 }

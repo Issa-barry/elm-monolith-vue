@@ -347,6 +347,18 @@ use App\Http\Controllers\Stock\Sorties\StoreRetourSortieStockController;
 use App\Http\Controllers\Stock\Sorties\StoreSortieStockController;
 use App\Http\Controllers\Stock\Sorties\UpdateSortieStockController;
 use App\Http\Controllers\Stock\Sorties\ValiderSortieStockController;
+use App\Http\Controllers\Stock\Transferts\AnnulerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\CloturerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\CreateTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\EditTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ExpedierTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\IndexTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\PdfTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ReceptionnerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ShowTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\StoreTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\UpdateTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ValiderTransfertStockController;
 use App\Http\Controllers\Testing\CommissionE2eDiagnosticController;
 use App\Http\Controllers\Testing\CommissionE2eFixturesController;
 use App\Http\Controllers\TransfertLogistiqueController;
@@ -986,6 +998,20 @@ Route::prefix('backoffice')->group(function () {
             Route::get('stock/sorties/{sortie}/pdf', PdfSortieStockController::class)->name('stock.sorties.pdf');
             // Onglet « Pièces » de la fiche véhicule (STK-068) : sorties remises vers ce véhicule.
             Route::get('vehicules/{vehicule}/pieces', PiecesVehiculeController::class)->name('stock.sorties.pieces-vehicule');
+
+            // Transferts de stock entre sites (ADR 0079, lot 5) : indépendants du circuit des sorties.
+            Route::get('stock/transferts', IndexTransfertStockController::class)->name('stock.transferts.index');
+            Route::get('stock/transferts/create', CreateTransfertStockController::class)->name('stock.transferts.create');
+            Route::post('stock/transferts', StoreTransfertStockController::class)->name('stock.transferts.store');
+            Route::get('stock/transferts/{transfert}', ShowTransfertStockController::class)->name('stock.transferts.show');
+            Route::get('stock/transferts/{transfert}/edit', EditTransfertStockController::class)->name('stock.transferts.edit');
+            Route::put('stock/transferts/{transfert}', UpdateTransfertStockController::class)->name('stock.transferts.update');
+            Route::patch('stock/transferts/{transfert}/valider', ValiderTransfertStockController::class)->name('stock.transferts.valider');
+            Route::patch('stock/transferts/{transfert}/expedier', ExpedierTransfertStockController::class)->name('stock.transferts.expedier');
+            Route::patch('stock/transferts/{transfert}/receptionner', ReceptionnerTransfertStockController::class)->name('stock.transferts.receptionner');
+            Route::patch('stock/transferts/{transfert}/cloturer', CloturerTransfertStockController::class)->name('stock.transferts.cloturer');
+            Route::patch('stock/transferts/{transfert}/annuler', AnnulerTransfertStockController::class)->name('stock.transferts.annuler');
+            Route::get('stock/transferts/{transfert}/pdf', PdfTransfertStockController::class)->name('stock.transferts.pdf');
 
             // Galerie photo produit — indépendante du formulaire principal, cf.
             // Produits\Medias\*.

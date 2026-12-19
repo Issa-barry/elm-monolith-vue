@@ -136,6 +136,24 @@ class TransfertsStockCircuitTest extends TestCase
         $this->assertErreur('lignes.0.variante_id', fn () => $this->service->creer($this->responsableKaloum, $saisie));
     }
 
+    public function test_demande_refusee_pour_un_utilisateur_rattache_a_aucun_site(): void
+    {
+        $sansSite = $this->utilisateur('gestionnaire_stock', null);
+
+        $this->assertErreur('site_source_id', fn () => $this->service->creer($sansSite, $this->saisie(2)));
+        $this->assertSame([], $this->service->sitesEcriture($sansSite));
+    }
+
+    public function test_demande_refusee_pour_un_produit_fabrique(): void
+    {
+        $eau = $this->produit('Pack eau 1,5 L', 50, null);
+        $eau->updateQuietly(['produit_type_id' => ProduitType::where('organization_id', $this->org->id)->where('code', 'fabricable')->value('id')]);
+        $saisie = $this->saisie(5);
+        $saisie['lignes'][0]['variante_id'] = $eau->variantePrincipale()->value('id');
+
+        $this->assertErreur('lignes.0.variante_id', fn () => $this->service->creer($this->responsableKaloum, $saisie));
+    }
+
     public function test_modification_possible_avant_validation_seulement(): void
     {
         $transfert = $this->demande(2);

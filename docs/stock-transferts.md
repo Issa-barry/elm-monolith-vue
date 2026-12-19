@@ -1,8 +1,9 @@
 # Transferts de stock entre sites
 
-> **Statut** : socle codé, non déployé (lot 5 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md))
+> **Statut** : codé, non déployé (lot 5 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md))
 > · **Dernière vérification** : 19/12/2026, d'après `TransfertStockService` et
-> `tests/Feature/Stock/TransfertsStockCircuitTest.php`
+> `tests/Feature/Stock/TransfertsStockCircuitTest.php`, `TransfertsStockHttpTest.php` et
+> `tests/e2e/stock-transferts.spec.ts`
 
 Un **transfert de stock** déplace des produits d'un site de l'organisation vers un autre (dépôt →
 agence, agence → agence), sans véhicule, sans équipe et sans commission : ce n'est pas un transfert
@@ -13,9 +14,13 @@ puis une réception au site destinataire.
 Les transferts de stock **ne dépendent pas** de l'activation du circuit des sorties (décision du
 19/12/2026) : ils sont disponibles dès que les rôles ont les permissions.
 
-**État du lot 5 (19/12/2026)** : le circuit serveur (`App\Services\Stock\TransfertStockService`),
-les tables, les permissions, le transit valorisé et le motif de l'historique sont codés et testés.
-Les écrans (liste, saisie, fiche), les routes et le bon PDF restent à faire.
+**Écrans** (Produits → Transferts de stock, `/backoffice/stock/transferts`) : liste (filtres Agence
+— départ ou destination —, Statut, Recherche, Période sur la date de la demande ; ancienneté du
+transit), saisie et modification de la demande, fiche avec les actions que le serveur accepterait
+pour l'utilisateur (Valider, Expédier, Réceptionner, Clore non reçu, Annuler, Modifier) et le
+journal des étapes. **Bon PDF** au modèle officiel (A6) : sites, quantités demandée, expédiée et
+reçue, motifs d'écart, emplacements de signature de l'expéditeur et du réceptionnaire, aucun
+montant ; filigrane « NON VALIDÉ » ou « ANNULÉ ».
 
 ## Circuit
 
@@ -30,13 +35,14 @@ Demandé ──valider──► Validé (réservé au site de départ) ──exp
 | Code | Règle |
 |---|---|
 | TRS-001 | **Demande** (STK-030) : site de départ et site destinataire actifs, de l'organisation, différents ; au moins une ligne (produit de l'organisation, quantité ≥ 1), un produit une seule fois ; observations facultatives. Numéro `TS-JJMMAA-NNN`. Aucune réservation. |
+| TRS-013 | **Produits transférables** : gérés en stock et **non fabriqués**. Les produits fabriqués (eau) circulent par les transferts logistiques, avec véhicule, équipe et commissions (ADR 0078) ; les accepter ici ouvrirait un déplacement sans commission. Le transfert de stock sert au matériel (ADR 0079, section 4). Refus serveur à la demande et à la modification. |
 | TRS-002 | **Modification** : seulement au statut « Demandé ». Les lignes sont remplacées ; auteur et date de la modification enregistrés. |
 | TRS-003 | **Validation** (STK-030) : la quantité validée est la quantité demandée, réservée au site de départ (`StockReservationService`). Refus sans aucun effet si le disponible manque sur une ligne. |
 | TRS-004 | **Expédition, une seule** (STK-030, STK-031) : quantité expédiée saisie par ligne, de 0 à la quantité validée, au moins une supérieure à 0 (sinon annuler). Une quantité inférieure exige un **motif** : le reliquat est clos et sa réservation libérée ; un nouveau besoin fait un nouveau transfert. La quantité expédiée sort du site de départ et passe **en transit** : elle n'est plus au site de départ, pas encore au destinataire, mais reste dans la quantité et la valeur valorisées. Le coût unitaire du moment est figé sur la ligne. |
 | TRS-005 | **Réception, une seule, qui clôt le transfert** (STK-032) : quantité reçue saisie par ligne, de 0 à la quantité expédiée ; date de réception jamais avant la date d'expédition. Un écart exige un **motif par ligne** : la quantité non reçue sort du transit comme une **perte** valorisée au coût moyen, jamais remise en stock automatiquement. Une réception à 0 d'un produit valorisé laisse un mouvement de 0 qui porte la perte. Pas de quantité « refusée » distincte en V1 (P-REC). |
 | TRS-006 | **Clôture « non reçu »** (STK-033) : un transfert en transit jamais reçu se clôt avec un motif obligatoire ; toute la quantité en transit sort comme une perte. Aucun délai d'alerte en V1 (décision du 19/12/2026) : un délai réglable par l'organisation viendra plus tard ; aucun délai n'est inventé par le code. |
 | TRS-007 | **Annulation** : motif obligatoire, seulement avant l'expédition ; les réservations sont libérées. |
-| TRS-008 | **Périmètres** (STK-036) : demander, modifier, valider, expédier, annuler et clore exigent d'être rattaché au **site de départ** ; réceptionner exige d'être rattaché au **site destinataire**. Un utilisateur sans restriction de site (toutes les agences) couvre les deux. Chaque étape exige aussi sa permission. |
+| TRS-008 | **Périmètres** (STK-036) : demander, modifier, valider, expédier, annuler et clore exigent d'être rattaché au **site de départ** ; réceptionner exige d'être rattaché au **site destinataire**. Seuls l'administrateur et le superviseur (agissent sur toutes les agences) couvrent tous les sites ; un utilisateur rattaché à aucun site ne peut rien faire. Chaque étape exige aussi sa permission. **Consultation** : transferts dont le site de départ ou le site destinataire est visible par l'utilisateur, plus ceux qu'il a demandés. |
 | TRS-009 | **Concurrence** : chaque étape relit le transfert sous verrou, vérifie son statut, puis verrouille les stocks dans l'ordre des produits. Une étape rejouée est refusée par le statut ; une entrée rejouée n'écrit rien (index unique des mouvements, STK-035). |
 | TRS-010 | **Valorisation** (STK-031, STK-034) : le transit compte les transferts logistiques et les transferts de stock en transit (somme des quantités expédiées). Seule la perte (TRS-005, TRS-006) change la quantité et la valeur valorisées. Le rapprochement (`stock:rapprocher-valorisation`) en tient compte. |
 | TRS-011 | **Historique des mouvements** : motif « Transfert de stock » suivi du numéro `TS-…`, au départ comme à la réception ; filtrable. Le motif d'un écart reste sur la ligne du transfert. |

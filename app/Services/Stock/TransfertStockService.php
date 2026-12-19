@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\SiteStatut;
 use App\Enums\StatutTransfertStock;
 use App\Models\MouvementStock;
+use App\Models\Produit;
 use App\Models\ProduitVariante;
 use App\Models\Site;
 use App\Models\TransfertStock;
@@ -17,6 +18,7 @@ use App\Services\MouvementStockService;
 use App\Services\ReferenceNumeroService;
 use App\Services\SiteScopeService;
 use App\Services\StockReservationService;
+use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -382,12 +384,31 @@ final class TransfertStockService
         ];
     }
 
-    /** L'utilisateur est-il rattaché à ce site (ou agit-il sur toutes les agences) ? */
+    /**
+     * L'utilisateur est-il rattaché à ce site, ou agit-il sur toutes les agences (administrateur,
+     * superviseur) ? Un utilisateur rattaché à aucun site ne couvre rien.
+     */
     public function couvre(User $user, string $siteId): bool
     {
-        $sites = $this->perimetre->assignedSiteIds($user);
+        return $user->agitSurToutesLesAgences() || $this->perimetre->assignedSiteIds($user)->contains($siteId);
+    }
 
-        return $sites->isEmpty() || $sites->contains($siteId);
+    /** Sites d'où l'utilisateur peut demander un transfert ; null = tous les sites de l'organisation. */
+    public function sitesEcriture(User $user): ?array
+    {
+        return $user->agitSurToutesLesAgences() ? null : $this->perimetre->assignedSiteIds($user)->values()->all();
+    }
+
+    /**
+     * Un produit se transfère s'il est géré en stock et n'est pas fabriqué : les produits
+     * fabriqués circulent par les transferts logistiques, qui portent les commissions (ADR 0078) ;
+     * le transfert de stock est réservé au matériel (ADR 0079, section 4).
+     */
+    public static function produitTransferable(?Produit $produit): bool
+    {
+        return $produit !== null
+            && (bool) $produit->produitType?->gere_stock
+            && $produit->produitType->code !== EligibiliteCommissionTransfert::TYPE_PRODUIT_ELIGIBLE;
     }
 
     // ── Interne ───────────────────────────────────────────────────────────────
@@ -485,12 +506,16 @@ final class TransfertStockService
         $ids = array_column($lignes, 'variante_id');
         $variantes = ProduitVariante::whereIn('id', $ids)
             ->whereHas('produit', fn ($q) => $q->where('organization_id', $organizationId))
-            ->with('produit')
+            ->with('produit.produitType')
             ->get()
             ->keyBy('id');
         foreach ($lignes as $i => $ligne) {
-            if (! $variantes->has($ligne['variante_id'])) {
+            $variante = $variantes->get($ligne['variante_id']);
+            if ($variante === null) {
                 throw ValidationException::withMessages(["lignes.{$i}.variante_id" => 'Ce produit est introuvable.']);
+            }
+            if (! self::produitTransferable($variante->produit)) {
+                throw ValidationException::withMessages(["lignes.{$i}.variante_id" => 'Ce produit ne se transfère pas par un transfert de stock : seuls les produits gérés en stock et non fabriqués le peuvent (les produits fabriqués passent par la logistique).']);
             }
         }
 
