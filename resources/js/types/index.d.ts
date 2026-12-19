@@ -116,6 +116,15 @@ export type StandalonePermission =
     | 'sorties-stock.annuler'
     | 'sorties-stock.retour'
     | 'sorties-stock.activer'
+    // Transferts de stock entre sites (ADR 0079, lot 5).
+    | 'transferts-stock.read'
+    | 'transferts-stock.create'
+    | 'transferts-stock.update'
+    | 'transferts-stock.valider'
+    | 'transferts-stock.expedier'
+    | 'transferts-stock.receptionner'
+    | 'transferts-stock.annuler'
+    | 'transferts-stock.cloturer'
     // Actions métier du catalogue serveur (PermissionCatalog::STANDALONE), gardées alignées par
     // tests/Unit/Architecture/PermissionsFrontTypesTest.php.
     | 'rh-paie.validate'

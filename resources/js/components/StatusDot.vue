@@ -180,6 +180,11 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     en_attente: 'bg-orange-500',
     // Bon de sortie de stock en attente de validation (StatutSortieStock::DEMANDEE, ADR 0079).
     demandee: 'bg-orange-500',
+    // Transfert de stock entre sites (StatutTransfertStock, ADR 0079, lot 5) : demande à valider,
+    // marchandise en transit (information), clos non reçu (perte constatée, opération terminée).
+    demande: 'bg-orange-500',
+    expedie: 'bg-blue-500',
+    non_recu: 'bg-amber-500',
     // Contrôle des encaissements : anomalie détectée, pas encore prise en charge.
     nouvelle: 'bg-amber-500',
     // Précommande en cours de préparation (StatutCommandeVente::A_PREPARER).

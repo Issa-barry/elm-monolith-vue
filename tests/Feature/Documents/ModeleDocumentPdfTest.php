@@ -16,6 +16,7 @@ use App\Enums\StatutContrat;
 use App\Enums\StatutFactureFournisseur;
 use App\Enums\StatutFactureVente;
 use App\Enums\StatutSortieStock;
+use App\Enums\StatutTransfertStock;
 use App\Enums\TypeContrat;
 use App\Models\AffectationRemuneration;
 use App\Models\Client;
@@ -38,6 +39,8 @@ use App\Models\ServiceRh;
 use App\Models\Site;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
+use App\Models\TransfertStock;
+use App\Models\TransfertStockLigne;
 use App\Models\TypeRemuneration;
 use App\Models\User;
 use App\Models\Vehicule;
@@ -46,6 +49,7 @@ use App\Services\Rh\PdgService;
 use App\Support\Documents\BonCommandeAchatDocument;
 use App\Support\Documents\BonCommandeVenteDocument;
 use App\Support\Documents\BonSortieStockDocument;
+use App\Support\Documents\BonTransfertStockDocument;
 use App\Support\Documents\CharteDocument;
 use App\Support\Documents\ContratDocument;
 use App\Support\Documents\DocumentPdf;
@@ -94,6 +98,7 @@ class ModeleDocumentPdfTest extends TestCase
             'bon_commande_vente' => BonCommandeVenteDocument::depuis($this->commandeVente(), $this->org),
             'contrat_travail' => ContratDocument::depuis($this->instantaneContrat(), $this->org),
             'bon_sortie_stock' => BonSortieStockDocument::depuis($this->bonSortie(), $this->org),
+            'bon_transfert_stock' => BonTransfertStockDocument::depuis($this->bonTransfert(), $this->org),
         ];
     }
 
@@ -677,6 +682,43 @@ class ModeleDocumentPdfTest extends TestCase
         $sortie->setRelation('annulateur', null);
 
         return $sortie;
+    }
+
+    private function bonTransfert(): TransfertStock
+    {
+        $transfert = (new TransfertStock)->forceFill([
+            'numero' => 'TS-191226-001', 'statut' => StatutTransfertStock::RECU, 'created_at' => '2026-12-18 08:00:00',
+            'date_expedition' => '2026-12-18', 'date_reception' => '2026-12-19',
+            'expediee_at' => '2026-12-18 10:00:00', 'recue_at' => '2026-12-19 09:00:00',
+        ]);
+        $ligne = (new TransfertStockLigne)->forceFill([
+            'libelle_snapshot' => 'Pneu 185/65 R15', 'qte_demandee' => 4, 'qte_validee' => 4, 'qte_expediee' => 4, 'qte_recue' => 3,
+            'motif_ecart' => 'Un pneu abîmé en route',
+        ]);
+        $ligne->setRelation('variante', null);
+        $transfert->setRelation('lignes', collect([$ligne]));
+        $transfert->setRelation('siteSource', new Site(['nom' => 'Dépôt central']));
+        $transfert->setRelation('siteDestination', new Site(['nom' => 'Kaloum']));
+        $transfert->setRelation('demandeur', $this->utilisateur('Issa', 'Barry'));
+        $transfert->setRelation('validateur', $this->utilisateur('Aïssatou', 'Bah'));
+        $transfert->setRelation('expediteur', $this->utilisateur('Issa', 'Barry'));
+        $transfert->setRelation('receptionnaire', $this->utilisateur('Mamadou', 'Diallo'));
+        foreach (['cloturateur', 'annulateur'] as $relation) {
+            $transfert->setRelation($relation, null);
+        }
+
+        return $transfert;
+    }
+
+    public function test_bon_de_transfert_reprend_les_quantites_l_ecart_et_les_signatures(): void
+    {
+        $html = $this->rendre(BonTransfertStockDocument::depuis($this->bonTransfert(), $this->org));
+
+        $this->assertStringContainsString('BON DE TRANSFERT DE STOCK', $html);
+        $this->assertStringContainsString('De Dépôt central vers Kaloum', $html);
+        $this->assertStringContainsString('Écart : Un pneu abîmé en route', $html);
+        $this->assertStringContainsString('Réceptionnaire', $html);
+        $this->assertStringNotContainsString('GNF', $html, 'Le bon de transfert ne porte aucun montant.');
     }
 
     private function utilisateur(string $prenom, string $nom): User

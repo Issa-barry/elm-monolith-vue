@@ -24,6 +24,7 @@ use App\Models\PropositionVehicule;
 use App\Models\Proprietaire;
 use App\Models\Site;
 use App\Models\SortieStock;
+use App\Models\TransfertStock;
 use App\Models\User;
 use App\Models\UserInvitation;
 use App\Models\Vehicule;
@@ -48,6 +49,7 @@ use App\Policies\PropositionVehiculePolicy;
 use App\Policies\ProprietairePolicy;
 use App\Policies\SitePolicy;
 use App\Policies\SortieStockPolicy;
+use App\Policies\TransfertStockPolicy;
 use App\Policies\UserInvitationPolicy;
 use App\Policies\UserPolicy;
 use App\Policies\VehiculePolicy;
@@ -60,6 +62,7 @@ class AuthServiceProvider extends ServiceProvider
     protected $policies = [
         Categorie::class => CategoriePolicy::class,
         SortieStock::class => SortieStockPolicy::class,
+        TransfertStock::class => TransfertStockPolicy::class,
         Client::class => ClientPolicy::class,
         Prestataire::class => PrestatairePolicy::class,
         Fournisseur::class => FournisseurPolicy::class,
