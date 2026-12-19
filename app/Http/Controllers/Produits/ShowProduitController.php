@@ -12,6 +12,7 @@ use App\Models\Site;
 use App\Models\VarianteStock;
 use App\Services\DroitAjustementStockService;
 use App\Services\MouvementStockMotifService;
+use App\Services\Stock\DestinationsSortieService;
 use App\Services\StockStatutService;
 use App\Support\Produits\ProduitFormOptions;
 use App\Support\Produits\ProduitModificationsHistory;
@@ -261,6 +262,8 @@ class ShowProduitController extends Controller
                 'updated_at' => $produit->updated_at?->toISOString(),
                 'stocks_par_site' => $stocksParSite,
                 'variante_stocks_detail' => $varianteStocksDetail,
+                // STK-003 (ADR 0079), une fois le circuit des sorties activé : catégorie qui autorise une sortie → diminution pour motif d'inventaire seulement.
+                'diminution_inventaire_seulement' => DestinationsSortieService::diminutionInventaireSeulement($produit),
                 'valeur_stock' => $ouvertes->isNotEmpty() ? round($ouvertes->sum(fn (array $v) => $v['valorisation']['valeur']), 2) : null,
                 'valorisation_partielle' => $ouvertes->isNotEmpty() && $ouvertes->count() < count($valorisations),
                 'medias' => $produit->medias->map(fn ($m) => [

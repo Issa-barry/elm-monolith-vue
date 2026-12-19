@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Produits\Categories;
 
 use App\Enums\CategorieStatut;
+use App\Enums\DestinationSortie;
 use App\Http\Controllers\Controller;
 use App\Models\Categorie;
 use App\Models\Vehicule;
+use App\Services\Stock\DestinationsSortieService;
 use Illuminate\Database\Eloquent\Builder;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,6 +19,9 @@ class IndexCategorieController extends Controller
         $this->authorize('viewAny', Categorie::class);
 
         $orgId = auth()->user()->organization_id;
+
+        // Sorties autorisées résolues (ADR 0079, STK-002) : réglage propre ou hérité du parent.
+        $catalogue = DestinationsSortieService::catalogue($orgId);
 
         $categories = Categorie::where('organization_id', $orgId)
             ->orderBy('position')
@@ -34,12 +39,15 @@ class IndexCategorieController extends Controller
                 'position' => $c->position,
                 'produits_count' => $c->produits_count,
                 'capacite_vehicule_obligatoire' => $c->capacite_vehicule_obligatoire,
+                'sorties_autorisees' => $c->sorties_autorisees,
+                'sorties_resolues' => DestinationsSortieService::resoudreDansCatalogue($c->id, $catalogue)->toArray(),
                 'vehicules_sans_capacite_count' => $this->vehiculesVenteSansCapacite($orgId, $c->id),
             ]);
 
         return Inertia::render('Produits/Categories/Index', [
             'categories' => $categories,
             'statuts' => CategorieStatut::options(),
+            'destinations_sortie' => DestinationSortie::options(),
         ]);
     }
 

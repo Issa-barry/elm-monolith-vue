@@ -50,7 +50,9 @@ Une seule transaction (`TransfertRetourService::enregistrer()`), sous verrou du 
    ligne de retour). Une part entièrement couverte passe au statut « régularisée ». Relu sous le
    verrou du transfert : une même quantité n'est jamais régularisée deux fois (ADR 0081,
    REGUL-009, REGUL-010). Une marchandise déclarée cassée, perdue ou dont l'écart est seulement
-   documenté ne revient jamais en stock par un retour.
+   documenté ne revient jamais en stock par un retour. Un retour après la réception se corrige par
+   **compensation** depuis « Écarts à régulariser » (REGUL-005) : sortie au site source, quantité
+   retournée diminuée, part de nouveau en attente. Un retour pendant la livraison ne s'annule pas.
 
 ## Réception et écarts
 
@@ -60,7 +62,9 @@ Une seule transaction (`TransfertRetourService::enregistrer()`), sous verrou du 
 - **Réception bornée** : la quantité reçue ne peut jamais dépasser chargée − retournée, retour ou non
   (ADR 0081, D3, qui remplace l'arbitrage A1). L'excédent physique se déclare à part et reste hors
   stock jusqu'à sa régularisation.
-- **Invalidation de la réception** (« renvoyer en livraison ») : toujours permise. Les retours
+- **Invalidation de la réception** (« renvoyer en livraison ») : refusée tant qu'une régularisation
+  avec mouvement, **retour après la réception compris**, n'est pas compensée (ADR 0081, REGUL-006,
+  18/12/2026 ; remplace l'arbitrage A2 « toujours permise »). Les retours faits pendant la livraison
   restent acquis ; la nouvelle réception est soumise à la même borne. La saisie d'écart invalidée
   reste au journal avec le statut « remplacé ».
 - **Saisies par étape** : la quantité chargée n'est modifiable qu'en chargement, la réception qu'en

@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
 import DetailEtapeActivite from '@/components/commande-vente/DetailEtapeActivite.vue';
-import MotifEcartSelect from '@/components/stock/MotifEcartSelect.vue';
-import SensEcartBadge from '@/components/stock/SensEcartBadge.vue';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -12,20 +10,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { lignesRetour, texteRetour } from '@/lib/activiteVente';
-import {
-    type CatalogueMotifsEcart,
-    calculerEcart,
-    classeEcart,
-    ecartsSaisis,
-    erreursSaisie,
-    formaterEcart,
-    motifObligatoire,
-    motifsProposes,
-} from '@/lib/saisieQuantites';
+import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
 import ChangerDestinationDialog, {
     type DestinationPossible,
     type MotifChangementDestination,
 } from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
+import ChargementDialog from '@/pages/Logistique/partials/ChargementDialog.vue';
+import EcartsARegulariser, {
+    type Regularisations,
+} from '@/pages/Logistique/partials/EcartsARegulariser.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -51,7 +44,6 @@ import {
     XCircle,
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
-import InputNumber from 'primevue/inputnumber';
 import { useToast } from 'primevue/usetoast';
 import {
     computed,
@@ -222,6 +214,7 @@ const props = defineProps<{
     contexte: 'transferts' | 'receptions';
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    regularisations: Regularisations;
     can_avancer: boolean;
     can_valider_reception: boolean;
     can_annuler: boolean;
@@ -387,41 +380,6 @@ const aDesRetours = computed(() =>
     props.transfert.lignes.some((l) => (l.quantite_retournee ?? 0) > 0),
 );
 
-// ── Données formulaires dialogs (réinitialisées à chaque ouverture) ───────────
-
-interface ChargementLigne {
-    id: number;
-    produit_nom: string;
-    quantite_demandee: number | null;
-    /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
-    quantite_chargee: number | null;
-    motif: string | null;
-    commentaire: string;
-}
-const chargementLignes = ref<ChargementLigne[]>([]);
-
-// Réinitialiser depuis les props courantes à chaque ouverture du dialog
-watch(showChargementDialog, (open) => {
-    if (open) {
-        dialogErrors.value = [];
-        chargementLignes.value = props.transfert.lignes.map((l) => ({
-            id: l.id,
-            produit_nom: l.produit_nom,
-            quantite_demandee: l.quantite_demandee,
-            quantite_chargee: null,
-            motif: null,
-            commentaire: '',
-        }));
-    }
-});
-
-/** Chargé − demandé ; null tant que la quantité est vide, ou sans quantité demandée. */
-function ecartChargement(l: ChargementLigne): number | null {
-    return l.quantite_demandee === null
-        ? null
-        : calculerEcart(l.quantite_chargee, l.quantite_demandee);
-}
-
 // ── Dispatch action principale ────────────────────────────────────────────────
 
 function onMainAction() {
@@ -444,55 +402,6 @@ function avancerDirect() {
                     severity: 'success',
                     summary: 'Statut mis à jour',
                     life: 3000,
-                });
-            },
-            onError: (errors) => {
-                dialogErrors.value = Object.values(errors).flat() as string[];
-            },
-            onFinish: () => {
-                processing.value = false;
-            },
-        },
-    );
-}
-
-function submitChargement() {
-    if (processing.value) return;
-
-    dialogErrors.value = erreursSaisie(
-        chargementLignes.value.map((l) => ({
-            article: l.produit_nom,
-            quantite: l.quantite_chargee,
-            ecart: ecartChargement(l),
-            motif: l.motif,
-            commentaire: l.commentaire,
-        })),
-    );
-    if (dialogErrors.value.length) return;
-
-    processing.value = true;
-    router.post(
-        `/backoffice/logistique/${props.transfert.id}/statut/avancer`,
-        {
-            // Le sens n'est jamais envoyé : le serveur le calcule (ADR 0081, ECLOG-001).
-            lignes: chargementLignes.value.map((l) => ({
-                id: l.id,
-                quantite_chargee: l.quantite_chargee,
-                ecarts: ecartsSaisis(
-                    ecartChargement(l),
-                    l.motif,
-                    l.commentaire,
-                ),
-            })),
-        },
-        {
-            onSuccess: () => {
-                showChargementDialog.value = false;
-                toast.add({
-                    severity: 'success',
-                    summary: 'Chargement validé',
-                    detail: 'Le transfert est en cours de livraison.',
-                    life: 4000,
                 });
             },
             onError: (errors) => {
@@ -739,6 +648,8 @@ function activiteDotClass(action: string): string {
     if (action === 'versement_effectue') return 'bg-purple-500';
     if (action === 'destination_changee') return 'bg-sky-500';
     if (action === 'reception_saisie_effacee') return 'bg-zinc-400';
+    if (action === 'regularisation_decidee') return 'bg-emerald-500';
+    if (action === 'regularisation_compensee') return 'bg-amber-500';
     return 'bg-primary';
 }
 </script>
@@ -1490,6 +1401,18 @@ function activiteDotClass(action: string): string {
                         </ul>
                     </div>
 
+                    <!-- Écarts à régulariser, décisions et compensations (ADR 0081) -->
+                    <EcartsARegulariser
+                        v-if="
+                            activeDetailTab === 'lignes' &&
+                            regularisations.parts.length
+                        "
+                        :transfert-id="transfert.id"
+                        :regularisations="regularisations"
+                        :site-source-nom="transfert.site_source_nom"
+                        :site-destination-nom="transfert.site_destination_nom"
+                    />
+
                     <!-- ══ Commission logistique ═══════════════════════════════════════ -->
                     <div
                         v-if="
@@ -1995,7 +1918,7 @@ function activiteDotClass(action: string): string {
             >
         </Dialog>
 
-        <!-- ══ Dialog : Valider le chargement ═════════════════════════════════ -->
+        <!-- ══ Dialog : Versements d'un bénéficiaire de la commission ═════════ -->
         <Dialog
             class="logistique-dialog"
             v-model:visible="showHistoriqueDialog"
@@ -2073,126 +1996,13 @@ function activiteDotClass(action: string): string {
             </p>
         </Dialog>
 
-        <Dialog
-            class="logistique-dialog"
+        <!-- ══ Dialog : Valider le chargement ═════════════════════════════════ -->
+        <ChargementDialog
             v-model:visible="showChargementDialog"
-            modal
-            header="Valider le chargement"
-            :style="{ width: 'min(820px, 92vw)' }"
-            :draggable="false"
-            :resizable="false"
-            @hide="dialogErrors = []"
-        >
-            <p class="mb-4 text-sm text-muted-foreground">
-                Renseignez les quantités réellement chargées dans le véhicule (0
-                si rien n'a été chargé). Le type d'écart est calculé ;
-                choisissez le motif de tout écart.
-            </p>
-            <div
-                v-if="dialogErrors.length"
-                class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
-            >
-                <p
-                    v-for="err in dialogErrors"
-                    :key="err"
-                    class="text-sm text-red-700 dark:text-red-400"
-                >
-                    {{ err }}
-                </p>
-            </div>
-            <table data-mobile-cards class="w-full text-sm">
-                <thead>
-                    <tr class="border-b text-xs text-muted-foreground">
-                        <th class="pb-2 text-left font-medium">Produit</th>
-                        <th class="pb-2 text-center font-medium">
-                            Qté demandée
-                        </th>
-                        <th class="pb-2 text-center font-medium">
-                            Qté chargée
-                        </th>
-                        <th class="px-2 pb-2 text-center font-medium">Écart</th>
-                        <th class="px-2 pb-2 text-left font-medium">Type</th>
-                        <th class="pb-2 text-left font-medium">Motif</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y">
-                    <tr v-for="(l, idx) in chargementLignes" :key="l.id">
-                        <td
-                            data-label="Produit"
-                            class="py-2.5 pr-4 font-medium"
-                        >
-                            {{ l.produit_nom }}
-                        </td>
-                        <td
-                            data-label="Qté demandée"
-                            class="py-2.5 text-center text-muted-foreground tabular-nums"
-                        >
-                            {{ l.quantite_demandee }}
-                        </td>
-                        <td data-label="Qté chargée" class="py-2.5">
-                            <InputNumber
-                                :input-id="`chargement-qte-${l.id}`"
-                                :aria-label="`Quantité chargée : ${l.produit_nom}`"
-                                v-model="chargementLignes[idx].quantite_chargee"
-                                :min="0"
-                                :use-grouping="false"
-                                class="w-full"
-                                input-class="w-full text-center"
-                            />
-                        </td>
-                        <td
-                            data-label="Écart"
-                            class="px-2 py-2.5 text-center font-semibold tabular-nums"
-                            :class="classeEcart(ecartChargement(l))"
-                        >
-                            {{ formaterEcart(ecartChargement(l)) }}
-                        </td>
-                        <td data-label="Type" class="px-2 py-2.5">
-                            <SensEcartBadge :ecart="ecartChargement(l)" />
-                        </td>
-                        <td data-label="Motif" data-wide class="py-2.5">
-                            <MotifEcartSelect
-                                v-model:motif="chargementLignes[idx].motif"
-                                v-model:commentaire="
-                                    chargementLignes[idx].commentaire
-                                "
-                                :options="
-                                    motifsProposes(
-                                        motifs_ecart,
-                                        'chargement_transfert',
-                                        ecartChargement(l),
-                                    )
-                                "
-                                :article="l.produit_nom"
-                                :obligatoire="
-                                    motifObligatoire(ecartChargement(l))
-                                "
-                            />
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-            <template #footer>
-                <Button
-                    variant="outline"
-                    :disabled="processing"
-                    @click="showChargementDialog = false"
-                    >Annuler</Button
-                >
-                <Button :disabled="processing" @click="submitChargement">
-                    <Truck v-if="!processing" class="mr-2 h-4 w-4" />
-                    <span
-                        v-if="processing"
-                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
-                    />
-                    {{
-                        processing
-                            ? 'Enregistrement…'
-                            : 'Valider et partir en livraison'
-                    }}
-                </Button>
-            </template>
-        </Dialog>
+            :transfert-id="transfert.id"
+            :lignes="transfert.lignes"
+            :motifs-ecart="motifs_ecart"
+        />
 
         <!-- ══ Dialog : Retour au site source (ADR 0029) ══════════════════════ -->
         <RetourTransfertDialog
@@ -2506,6 +2316,37 @@ function activiteDotClass(action: string): string {
                                 ({{ (activite.details.lignes ?? []).length }}
                                 ligne(s)) effacée : la nouvelle destination
                                 saisit sa propre réception.
+                            </p>
+                            <!-- Régularisation d'un écart ou sa compensation (ADR 0081) : détail figé -->
+                            <p
+                                v-if="
+                                    (activite.action ===
+                                        'regularisation_decidee' ||
+                                        activite.action ===
+                                            'regularisation_compensee') &&
+                                    activite.details
+                                "
+                                class="mt-1.5 text-xs"
+                                data-testid="activite-detail-regularisation"
+                            >
+                                {{ activite.details.produit }} ·
+                                {{ activite.details.motif_ecart }} :
+                                {{ activite.details.decision_label }}
+                                ({{ activite.details.quantite }})
+                                <span
+                                    v-if="activite.details.commentaire"
+                                    class="text-muted-foreground"
+                                >
+                                    —
+                                    {{
+                                        activite.action ===
+                                        'regularisation_compensee'
+                                            ? 'motif'
+                                            : 'commentaire'
+                                    }}
+                                    : «
+                                    {{ activite.details.commentaire }} »</span
+                                >
                             </p>
                             <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
                             <DetailEtapeActivite

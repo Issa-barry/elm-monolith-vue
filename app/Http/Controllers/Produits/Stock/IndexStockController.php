@@ -13,6 +13,8 @@ use App\Models\Site;
 use App\Services\DroitAjustementStockService;
 use App\Services\MouvementStockMotifService;
 use App\Services\SavedFilterService;
+use App\Services\Stock\ActivationSortiesStockService;
+use App\Services\Stock\DestinationsSortieService;
 use App\Services\StockStatutService;
 use App\Support\Stock\EtatStock;
 use Illuminate\Database\Query\Builder;
@@ -158,7 +160,12 @@ class IndexStockController extends Controller
         // Historique, plutôt que de dupliquer cette résolution ici.
         MouvementStockMotifService::annoter($derniersMouvements);
 
-        $stocks->setCollection($rows->map(function ($row) use ($variantes, $derniersMouvements, $sitesAjustablesIds) {
+        // STK-003 (ADR 0079) : diminution limitée aux motifs d’inventaire selon la catégorie (résolue en
+        // mémoire), seulement une fois le circuit des sorties activé pour l’organisation.
+        $circuitSortiesActive = ActivationSortiesStockService::estActive($orgId);
+        $catalogue = $circuitSortiesActive ? DestinationsSortieService::catalogue($orgId) : [];
+
+        $stocks->setCollection($rows->map(function ($row) use ($variantes, $derniersMouvements, $sitesAjustablesIds, $catalogue, $circuitSortiesActive) {
             $variante = $variantes->get($row->variante_id);
             // L'état (Rupture / Stock faible / Disponible) se base sur le DISPONIBLE — jamais le
             // physique brut : un stock physique positif mais entièrement réservé par des
@@ -179,6 +186,7 @@ class IndexStockController extends Controller
                 'image_url' => $variante?->effective_image_url,
                 'categorie_id' => $row->categorie_id,
                 'categorie_nom' => $row->categorie_nom,
+                'diminution_inventaire_seulement' => $circuitSortiesActive && DestinationsSortieService::resoudreDansCatalogue($row->categorie_id, $catalogue)->destination->autoriseUneDestination(),
                 'variante_id' => $row->variante_id,
                 'variante_libelle' => EtatStock::libelleVariante($variante),
                 'is_default' => (bool) $row->is_default,

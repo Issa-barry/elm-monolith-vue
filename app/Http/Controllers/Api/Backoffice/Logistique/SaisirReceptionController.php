@@ -10,6 +10,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Logistique\DestinationAttendueReception;
+use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,9 @@ class SaisirReceptionController extends Controller
         if ($transfert->statut !== StatutTransfert::TRANSIT) {
             return response()->json(['message' => 'Seul un transfert en transit peut être réceptionné.'], 422);
         }
+
+        // Seules les quantités s'enregistrent ici ; un type ou un motif envoyé est l'ancien format (ADR 0081, lot 6).
+        SaisieEcartsApi::controlerBrouillon($request, $transfert, 'reception', $request->validated()['lignes']);
 
         $lignesData = collect($request->validated()['lignes'])->keyBy('id');
         $destinationAttendueId = DestinationAttendueReception::lire($request, $transfert);

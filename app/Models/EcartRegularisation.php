@@ -68,4 +68,20 @@ class EcartRegularisation extends Model
     {
         return $this->morphTo();
     }
+
+    public function auteur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'auteur_id');
+    }
+
+    /** Décision de compensation qui a annulé celle-ci (REGUL-005). */
+    public function compensation(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'compensee_par_id');
+    }
+
+    public function estCompensee(): bool
+    {
+        return $this->compensee_par_id !== null;
+    }
 }

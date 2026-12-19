@@ -31,6 +31,7 @@ class Organization extends Model
     {
         return [
             'domaine_activite' => DomaineActivite::class,
+            'sorties_stock_activees_le' => 'datetime',
         ];
     }
 

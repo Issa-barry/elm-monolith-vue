@@ -2140,6 +2140,258 @@
                 }
             }
         },
+        "/v1/mobile/sorties-stock/mine": {
+            "get": {
+                "operationId": "client.sorties-stock.mine",
+                "tags": [
+                    "Autres"
+                ],
+                "parameters": [
+                    {
+                        "name": "vehicule_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "periode",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "enum": [
+                                "aujourd_hui",
+                                "hier",
+                                "cette_semaine",
+                                "semaine_precedente",
+                                "ce_mois",
+                                "mois_precedent",
+                                "cette_annee",
+                                "annee_precedente",
+                                "tout",
+                                "today",
+                                "week",
+                                "month",
+                                "all",
+                                "semaine_derniere",
+                                "mois_dernier",
+                                null
+                            ]
+                        }
+                    },
+                    {
+                        "name": "date_debut",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "date_fin",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ],
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated set of `SortieStockResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/SortieStockResource"
+                                            }
+                                        },
+                                        "links": {
+                                            "type": "object",
+                                            "properties": {
+                                                "first": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "last": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "prev": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "next": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "first",
+                                                "last",
+                                                "prev",
+                                                "next"
+                                            ]
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "properties": {
+                                                "current_page": {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                },
+                                                "from": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "minimum": 1
+                                                },
+                                                "last_page": {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                },
+                                                "links": {
+                                                    "type": "array",
+                                                    "description": "Generated paginator links.",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "url": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "label": {
+                                                                "type": "string"
+                                                            },
+                                                            "active": {
+                                                                "type": "boolean"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "url",
+                                                            "label",
+                                                            "active"
+                                                        ]
+                                                    }
+                                                },
+                                                "path": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "description": "Base path for paginator generated URLs."
+                                                },
+                                                "per_page": {
+                                                    "type": "integer",
+                                                    "description": "Number of items shown per page.",
+                                                    "minimum": 0
+                                                },
+                                                "to": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "Number of the last item in the slice.",
+                                                    "minimum": 1
+                                                },
+                                                "total": {
+                                                    "type": "integer",
+                                                    "description": "Total number of items being paginated.",
+                                                    "minimum": 0
+                                                }
+                                            },
+                                            "required": [
+                                                "current_page",
+                                                "from",
+                                                "last_page",
+                                                "links",
+                                                "path",
+                                                "per_page",
+                                                "to",
+                                                "total"
+                                            ]
+                                        },
+                                        "filters": {
+                                            "type": "object",
+                                            "properties": {
+                                                "vehicule_id": {},
+                                                "periode": {},
+                                                "date_debut": {
+                                                    "type": "string"
+                                                },
+                                                "date_fin": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "vehicule_id",
+                                                "periode",
+                                                "date_debut",
+                                                "date_fin"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "links",
+                                        "meta",
+                                        "filters"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
         "/v1/mobile/vehicules/rattaches": {
             "get": {
                 "operationId": "client.vehicules.rattaches",
@@ -7767,6 +8019,139 @@
                 ],
                 "title": "SaisirQuantitesChargeesRequest"
             },
+            "SortieStockResource": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "numero": {
+                        "type": "string"
+                    },
+                    "date_intervention": {
+                        "type": "string"
+                    },
+                    "motif": {
+                        "type": "string"
+                    },
+                    "vehicule": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "nom_vehicule": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "immatriculation": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "nom_vehicule",
+                            "immatriculation"
+                        ]
+                    },
+                    "lignes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "produit": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "quantite": {
+                                    "type": "integer"
+                                },
+                                "quantite_retournee": {
+                                    "type": "integer"
+                                },
+                                "valeur_unitaire": {
+                                    "type": "number"
+                                },
+                                "montant": {
+                                    "type": "number"
+                                }
+                            },
+                            "required": [
+                                "produit",
+                                "quantite",
+                                "quantite_retournee",
+                                "valeur_unitaire",
+                                "montant"
+                            ]
+                        }
+                    },
+                    "montant": {
+                        "type": "number"
+                    },
+                    "montant_retours": {
+                        "type": "number"
+                    },
+                    "montant_retenu": {
+                        "type": "string"
+                    },
+                    "retenue": {
+                        "type": "object",
+                        "properties": {
+                            "statut": {
+                                "type": "string",
+                                "enum": [
+                                    "retenue",
+                                    "a_retenir"
+                                ]
+                            },
+                            "label": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "string",
+                                        "enum": [
+                                            "\u00c0 retenir sur une prochaine fiche"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "fiche_reference": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "statut",
+                            "label",
+                            "fiche_reference"
+                        ]
+                    }
+                },
+                "required": [
+                    "id",
+                    "numero",
+                    "date_intervention",
+                    "motif",
+                    "vehicule",
+                    "lignes",
+                    "montant",
+                    "montant_retours",
+                    "montant_retenu",
+                    "retenue"
+                ],
+                "title": "SortieStockResource"
+            },
             "StatutDepense": {
                 "type": "string",
                 "enum": [
@@ -8173,9 +8558,156 @@
                         ]
                     },
                     "lignes": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/TransfertLigneResource"
+                        "anyOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "variante_id": {
+                                            "type": "string"
+                                        },
+                                        "produit_nom": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "variante_libelle": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "sku": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "produit_image_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_demandee": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_chargee": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "motif_ecart_chargement": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_recue": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_retournee": {
+                                            "type": "integer"
+                                        },
+                                        "ecart_type": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "ecart_label": {
+                                            "type": "string"
+                                        },
+                                        "ecart": {
+                                            "type": "string"
+                                        },
+                                        "ecart_motif": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "reception_complete": {
+                                            "type": "boolean"
+                                        },
+                                        "ecarts": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {}
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "variante_id",
+                                        "produit_nom",
+                                        "variante_libelle",
+                                        "sku",
+                                        "produit_image_url",
+                                        "quantite_demandee",
+                                        "quantite_chargee",
+                                        "motif_ecart_chargement",
+                                        "quantite_recue",
+                                        "quantite_retournee",
+                                        "ecart_type",
+                                        "ecart_label",
+                                        "ecart",
+                                        "ecart_motif",
+                                        "reception_complete",
+                                        "ecarts"
+                                    ]
+                                }
+                            },
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/TransfertLigneResource"
+                                }
+                            }
+                        ]
+                    },
+                    "motifs_ecart": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "value": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "commentaire_obligatoire": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "value",
+                                        "label",
+                                        "commentaire_obligatoire"
+                                    ]
+                                }
+                            }
                         }
                     },
                     "validation_reception": {

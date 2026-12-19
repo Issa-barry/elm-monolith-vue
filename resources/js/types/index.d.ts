@@ -96,7 +96,16 @@ export type StandalonePermission =
     | 'contacts.update'
     | 'contacts.gerer_categories'
     | 'contacts.gerer_interlocuteurs'
-    | 'contacts.fusionner';
+    | 'contacts.fusionner'
+    // Circuit des bons de sortie de stock (ADR 0079, lot 3).
+    | 'sorties-stock.read'
+    | 'sorties-stock.create'
+    | 'sorties-stock.update'
+    | 'sorties-stock.valider'
+    | 'sorties-stock.remettre'
+    | 'sorties-stock.annuler'
+    | 'sorties-stock.retour'
+    | 'sorties-stock.activer';
 export type PermissionKey = `${Resource}.${CrudAction}` | StandalonePermission;
 export type PermissionsMap = Partial<Record<PermissionKey, boolean>>;
 /**

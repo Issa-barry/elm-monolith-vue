@@ -81,6 +81,93 @@ class FicheComptabilisationServiceTest extends TestCase
         $this->assertSame('proprietaire', $tiers->type);
     }
 
+    /**
+     * @test
+     * Déductions supérieures au brut (ADR 0079, STK-066) : la fiche ne doit rien, l'excédent est
+     * reporté. Seules les déductions appliquées (brut − net) créditent l'avance ; aucune ligne de
+     * dette à 0. Avant, la pièce (D brut / C 0 / C total des déductions) était refusée.
+     */
+    public function fiche_dont_les_deductions_depassent_le_brut_credite_l_avance_des_seules_deductions_appliquees(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 300000, 800000);
+        $fiche->update(['montant_net' => 0]);
+
+        $piece = app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche);
+
+        $this->assertNotNull($piece);
+        $lignes = $piece->lignes()->with('compte')->get()->keyBy(fn ($l) => $l->compte->numero);
+        $this->assertCount(2, $lignes);
+        $this->assertEquals(300000.0, (float) $lignes['622100']->debit);
+        $this->assertEquals(300000.0, (float) $lignes['467130']->credit, '500 000 restent à imputer sur la fiche suivante');
+        $this->assertArrayNotHasKey('467110', $lignes->all());
+    }
+
+    /**
+     * @test
+     *
+     * Retours de pièces supérieurs aux déductions (ADR 0079, STK-065) : le net dépasse le brut,
+     * l'avance est débitée de la différence au lieu d'être créditée.
+     */
+    public function fiche_dont_les_retours_l_emportent_debite_l_avance(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 5000, -1000);
+
+        $lignes = app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche)
+            ->lignes()->with('compte')->get()->keyBy(fn ($l) => $l->compte->numero);
+
+        $this->assertEquals(5000.0, (float) $lignes['622100']->debit);
+        $this->assertEquals(1000.0, (float) $lignes['467130']->debit);
+        $this->assertEquals(6000.0, (float) $lignes['467110']->credit);
+    }
+
+    /** @test */
+    public function fiche_sans_gain_portant_un_retour_engage_la_dette_sans_charge(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 0, -1000, '2026-08-01', '2026-08-31');
+
+        $lignes = app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche)
+            ->lignes()->with('compte')->get()->keyBy(fn ($l) => $l->compte->numero);
+
+        $this->assertCount(2, $lignes);
+        $this->assertEquals(1000.0, (float) $lignes['467130']->debit);
+        $this->assertEquals(1000.0, (float) $lignes['467110']->credit);
+    }
+
+    /** @test */
+    public function regularisation_de_cloture_d_une_fiche_dont_les_retours_l_emportent_est_equilibree(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $this->fiche($org, 'proprietaire', $proprietaire, 0, -1000, '2026-08-01', '2026-08-31');
+
+        $periodeComptable = app(PeriodeComptableResolver::class)->resolveOrCreate($org->id, Carbon::parse('2026-08-15'));
+        $regularisees = app(RegularisationClotureService::class)->cloturerPeriode($periodeComptable, null);
+
+        $this->assertCount(1, $regularisees);
+        $lignes = PieceComptable::findOrFail($regularisees[0])->lignes()->get();
+        $this->assertCount(2, $lignes);
+        $this->assertEqualsWithDelta((float) $lignes->sum('debit'), (float) $lignes->sum('credit'), 0.001);
+        $this->assertEqualsWithDelta(1000.0, (float) $lignes->sum('debit'), 0.001);
+    }
+
+    /** @test */
+    public function fiche_sans_gain_n_ecrit_aucune_piece(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 0, 200000);
+        $fiche->update(['montant_net' => 0]);
+
+        $this->assertNull(app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche));
+        $this->assertSame(0, PieceComptable::count());
+    }
+
     /** @test */
     public function fiche_livreur_validee_utilise_les_comptes_livreurs(): void
     {

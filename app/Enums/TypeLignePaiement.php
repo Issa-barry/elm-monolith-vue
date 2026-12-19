@@ -14,6 +14,11 @@ enum TypeLignePaiement: string
     case AJUSTEMENT = 'ajustement';
     // Déduction reportée d'une fiche figée (payée) dont le solde était négatif (ADR 0010).
     case REPORT = 'report';
+    // Retenue d'un bon de sortie de stock remis vers un véhicule du bénéficiaire (ADR 0079, STK-062).
+    case SORTIE_STOCK = 'sortie_stock';
+    // Retour d'une pièce déjà retenue sur une fiche figée (ADR 0079, STK-065) : montant positif qui
+    // réduit les déductions, jamais le brut.
+    case SORTIE_STOCK_RETOUR = 'sortie_stock_retour';
 
     public function label(): string
     {
@@ -27,12 +32,41 @@ enum TypeLignePaiement: string
             self::DEPENSE => 'Dépense déduite',
             self::RETENUE => 'Retenue',
             self::AJUSTEMENT => 'Ajustement',
+            self::SORTIE_STOCK => 'Retenue sortie de stock',
+            self::SORTIE_STOCK_RETOUR => 'Retour de sortie de stock',
         };
     }
 
     public function isDeduction(): bool
     {
-        return in_array($this, [self::AVANCE, self::DEPENSE, self::RETENUE, self::REPORT], true);
+        return in_array($this, [self::AVANCE, self::DEPENSE, self::RETENUE, self::REPORT, self::SORTIE_STOCK, self::SORTIE_STOCK_RETOUR], true);
+    }
+
+    /**
+     * Brut et total des déductions d'un ensemble de lignes (tableaux du calcul ou modèles) : une
+     * ligne positive est un gain, une ligne négative une déduction ; un retour de sortie (positif)
+     * réduit les déductions, qui peuvent alors devenir négatives (STK-065).
+     *
+     * @param  iterable<int, array<string, mixed>|object>  $lignes
+     * @return array{brut: float, deductions: float}
+     */
+    public static function totaux(iterable $lignes): array
+    {
+        $brut = 0.0;
+        $deductions = 0.0;
+        foreach ($lignes as $ligne) {
+            $montant = (float) data_get($ligne, 'montant');
+            $type = data_get($ligne, 'type_ligne');
+            if (($type instanceof self ? $type : self::tryFrom((string) $type)) === self::SORTIE_STOCK_RETOUR) {
+                $deductions -= $montant;
+            } elseif ($montant > 0) {
+                $brut += $montant;
+            } else {
+                $deductions -= $montant;
+            }
+        }
+
+        return ['brut' => round($brut, 2), 'deductions' => round($deductions, 2)];
     }
 
     public function isGain(): bool

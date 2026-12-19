@@ -20,6 +20,7 @@ use App\Models\MouvementStock;
 use App\Models\Parametre;
 use App\Models\User;
 use App\Services\Comptabilite\EcritureComptableService;
+use App\Services\Stock\PertesChargementService;
 use App\Services\Tresorerie\TresorerieDisponibiliteService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -139,6 +140,10 @@ class AnnulationExceptionnelleService
         $commissions = $commande->commissions->filter(fn ($c) => $c->statut !== StatutCommission::ANNULEE);
         $cashback = $this->gainCashback($commande);
 
+        // Pertes déclarées au chargement, sorties du stock à part (ADR 0081, D11) : réintégrées avec
+        // les autres sorties de la ligne.
+        $pertes = PertesChargementService::quantitesAReintegrer($commande);
+
         $stock = $commande->lignes->map(fn (CommandeVenteLigne $ligne) => [
             'id' => $ligne->id,
             'produit' => $ligne->libelle_snapshot ?? $ligne->variante?->produit?->nom ?? 'Produit',
@@ -152,7 +157,8 @@ class AnnulationExceptionnelleService
                 ->where('site_id', $commande->site_id)
                 ->where('type', 'sortie')
                 ->whereNull('annule_par_id')
-                ->sum('quantite'),
+                ->sum('quantite') + ($pertes[$ligne->id] ?? 0),
+            'quantite_pertes_chargement' => $pertes[$ligne->id] ?? 0,
         ])->values();
 
         $recap = [

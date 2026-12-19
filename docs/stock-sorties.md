@@ -1,0 +1,118 @@
+# Sorties de stock (bons de sortie)
+
+> **Statut** : codé, non déployé (lot 3 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md))
+> · **Dernière vérification** : 18/12/2026, d'après `SortieStockService`, `SortieStockPolicy` et
+> `tests/Feature/Stock/SortiesStockCircuitTest.php`
+
+Un **bon de sortie** fait sortir des pièces du stock d'un site vers un **véhicule** (retenue sur
+son propriétaire) ou vers un **usage interne** (charge d'un site de l'organisation). Il passe par
+une demande, une validation qui réserve les quantités, puis une remise qui diminue le stock au coût
+moyen du moment. Les produits concernés sont ceux dont la catégorie autorise la destination
+([stock-destinations-sortie.md](stock-destinations-sortie.md)).
+
+Le circuit ne s'applique qu'aux organisations qui l'ont **activé** (DST-009). Avant, aucune sortie
+ne peut être demandée et les ajustements gardent tous leurs motifs.
+
+## Circuit
+
+```
+Demandée ──valider──► Validée (quantités réservées) ──remettre──► Remise ──retour──► entrée au site
+   │                     │      └─ montant > plafond de la validation ──► retour à « Demandée »
+   └──── annuler ────────┴──► Annulée (réservations libérées)
+```
+
+## Règles
+
+| Code | Règle |
+|---|---|
+| SOR-001 | **Demande** (STK-040, STK-041) : site de sortie dans le périmètre d'écriture du demandeur, destination `vehicule` (véhicule de l'organisation, non supprimé, **avec propriétaire**) ou `interne` (site bénéficiaire de l'organisation), motif, date d'intervention (jamais dans le futur), observations facultatives, au moins une ligne (produit, quantité ≥ 1, n° de série et repère facultatifs). Un produit n'apparaît qu'une fois. Numéro `BS-JJMMAA-NNN`. |
+| SOR-002 | **Motifs** (P-MOT, validé le 18/12/2026) : Remplacement (usure), Crevaison ou dommage, Équipement initial, Autre (précision obligatoire). Le motif est enregistré avec la sortie et ne change plus après la validation. |
+| SOR-003 | **Destination de chaque ligne** (STK-042) : la catégorie du produit doit autoriser la destination de la sortie. Contrôlé à la demande, à la validation et à la remise, sous verrou ; aucune dérogation. |
+| SOR-004 | **Valorisation** (STK-024) : vers un véhicule, une variante sans valorisation ouverte est refusée dès la demande. Vers un usage interne, elle est acceptée ; la valeur reste inconnue et le montant de la sortie vide. |
+| SOR-005 | **Modification** : seule une demande (pas encore validée) se modifie ; l'auteur et la date de la dernière modification sont enregistrés. |
+| SOR-006 | **Validation** (P-DEF V1, validé le 18/12/2026 ; STK-044) : permission `sorties-stock.valider` **et** règle de validation du rôle pour le domaine `sorties_stock`. En V1, la seule règle est celle du **super administrateur** : tous les sites, sans limite, **sans auto-validation**. Le demandeur et le dernier modificateur ne valident pas leur propre demande, super administrateur compris. Aucun autre rôle ne valide, même avec la permission. La règle appliquée (rôle, plafond, sites) et le montant estimé au coût moyen sont figés sur la sortie. |
+| SOR-007 | **Réservation** (STK-045) : la validation réserve les quantités au site, une réservation par ligne ; la disponibilité (stock − réservé) est relue sous verrou. Stock insuffisant : validation refusée. |
+| SOR-008 | **Remise** (STK-046) : sortie validée, site dans le périmètre d'écriture, date de remise jamais dans le futur. Destinations, bénéficiaire et coût moyen sont relus sous verrou. Si la règle figée a un plafond et que le montant du jour le dépasse (ou devient inconnu), la remise est refusée et la sortie **revient à « Demandée »** (réservations libérées, validation effacée) ; la nouvelle validation réactive la réservation. Sinon : mouvement de sortie daté de la remise, valeur au coût moyen, réservation consommée. |
+| SOR-009 | **Données figées à la remise** (STK-012, STK-043) : par ligne, libellé, référence, catégorie, destination résolue, valeur unitaire, montant et mouvement ; sur la sortie, site, immatriculation et catégorie du véhicule, propriétaire (identifiant et nom) ou site bénéficiaire, **imputation** (retenue sur le propriétaire ou charge interne, déduite par le serveur) et montant total. |
+| SOR-010 | **Annulation** (STK-047) : une sortie demandée ou validée s'annule avec un motif ; les réservations sont libérées, rien ne sort. Une sortie remise ne s'annule pas : on enregistre un retour. |
+| SOR-011 | **Retour** (STK-048) : sur une sortie remise, ligne par ligne, quantité au plus égale au reste non retourné, date ≥ date de remise (jamais dans le futur), motif obligatoire. Entrée au site de la sortie **à la valeur unitaire figée de la ligne**, quel que soit le coût moyen du jour. |
+| SOR-012 | **Traçabilité** : demande, modification, validation, remise, annulation et retour sont inscrits au journal d'audit avec leur auteur. Dans l'historique d'un produit, les mouvements s'affichent « Sortie de stock — BS-… » et « Retour de sortie — BS-… ». |
+| SOR-013 | **Périmètre** : consultation sur les agences visibles par l'utilisateur, plus les sorties qu'il a demandées ou validées ; demande, modification, remise, annulation et retour sur les agences auxquelles il est rattaché (administrateur et superviseur : toutes). Aucun accès à une autre organisation, super administrateur compris (404). |
+| SOR-014 | **Bon PDF** (STK-049) : modèle officiel, filigrane « NON VALIDÉ » tant que la sortie est demandée, « ANNULÉ » si elle est annulée ; valeurs estimées avant la remise, figées après. |
+| SOR-015 | **Pièces du véhicule** (STK-068, lot 4) : la fiche véhicule affiche, dans l'onglet « Pièces », les lignes des sorties **remises** vers ce véhicule : produit, quantité, quantité retournée, valeur et propriétaire figés à la remise, numéro du bon, date d'intervention, repère et n° de série. Période sur la date d'intervention (moteur des périodes), 20 lignes par page. Exige `vehicules.read` **et** `sorties-stock.read`, dans le périmètre de consultation de SOR-013 (une autre agence ne voit pas les sorties qu'elle ne peut pas consulter). Le statut de retenue s'y ajoutera avec les retenues sur les fiches. |
+
+## Retenues sur les fiches du propriétaire (lot 4)
+
+| Code | Règle |
+|---|---|
+| SOR-020 | **File des retenues** (STK-060 à STK-064) : une sortie **remise** vers un véhicule, imputée « retenue sur le propriétaire », est retenue sur une fiche Propriétaire du **propriétaire figé à la remise** (jamais le propriétaire actuel du véhicule), en ligne « Retenue sortie de stock » (`SORTIE_STOCK`, montant négatif, libellé « Sortie BS-… — immatriculation »). |
+| SOR-021 | **Comptabilisée d'abord** (STK-071) : seule une sortie comptabilisée (`comptabilisee_at`) entre dans la file. **La comptabilisation des retenues est désactivée tant que le compte de contrepartie n'est pas validé par le comptable (P-CPT)** : aucune sortie n'est donc retenue aujourd'hui, et la fiche de la sortie affiche « Non comptabilisée : retenue en attente du paramétrage comptable ». |
+| SOR-022 | **Période** (P-PER) : la retenue entre sur la **première période Propriétaire non validée dont la date de fin couvre la date d'intervention** ; une période validée ou clôturée n'est jamais rouverte, la retenue passe sur la période ouverte suivante. |
+| SOR-023 | **Fiche créée au besoin** (P-HF) : un propriétaire sans commission sur la période reçoit une fiche pour sa retenue ; si les déductions dépassent les gains, l'excédent est reporté sur sa fiche suivante à la validation de la période (P-NEG, [commissions.md](commissions.md)). |
+| SOR-024 | **Une seule fiche par sortie** (STK-062) : une sortie portée par une fiche d'une autre période n'est jamais reprise ; la validation d'une période est refusée, sous verrou, si l'un de ses bons figure aussi sur une autre fiche. |
+| SOR-025 | **Retours avant que la retenue soit figée** : un retour enregistré tant que la fiche qui porte la retenue est recalculable réduit la retenue (valeur de la sortie moins valeur des retours). |
+| SOR-026 | **Statut de retenue** affiché sur la fiche de la sortie et dans l'onglet « Pièces » du véhicule : non comptabilisée, en attente de retenue, ou retenue sur la fiche FICHE-…. |
+| SOR-027 | **Retours après une retenue figée** (STK-065) : quand la fiche qui porte la retenue est figée (période validée ou clôturée, fiche payée ou portant un report), chaque retour qu'elle n'a pas déduit reçoit sa propre ligne « Retour de sortie de stock » (`SORTIE_STOCK_RETOUR`, montant **positif**, libellé « Retour sortie BS-… — immatriculation ») sur la **première période Propriétaire non validée dont la date de fin couvre la date du retour**. La ligne **réduit les déductions, jamais le brut** ; les déductions d'une fiche peuvent devenir négatives et son net dépasser son brut (le propriétaire est remboursé). Retours déduits par la retenue figée : les premiers retours enregistrés dont la somme égale la valeur de la sortie moins le montant retenu ; une validation faite sur un calcul périmé est donc rattrapée. Un retour n'est compensé qu'une fois : la validation est refusée, sous verrou, s'il figure aussi sur une autre fiche. |
+| SOR-028 | **Espace client** (STK-067) : le propriétaire voit ses pièces remises (`GET /v1/mobile/sorties-stock/mine`, [contrat](api-espace-client-contract.md)) : sorties remises dont il est le propriétaire figé, produits, quantités, retours, montant retenu et statut de retenue (« À retenir sur une prochaine fiche » ou « Retenue sur la fiche … »). Période sur la date d'intervention. |
+
+**Écriture de la fiche** : quand les retours l'emportent sur les déductions (net supérieur au brut),
+la validation de la fiche **débite** l'avance du propriétaire (467130) de la différence au lieu de la
+créditer ; la régularisation de clôture d'une fiche non validée suit la même règle. **Affichage** :
+la fiche et son PDF montrent alors le total des déductions comme un ajout (« +1 000 GNF », en vert),
+et chaque ligne de retour avec un « + ». Sans effet tant qu'aucune sortie n'est comptabilisée
+(SOR-021).
+
+Les écritures comptables des sorties (STK-070 à STK-072) restent à livrer : elles attendent P-CPT.
+
+## Permissions
+
+Accordées au seul super administrateur par la migration ; les autres rôles les reçoivent depuis
+« Rôles et permissions ».
+
+| Permission | Action |
+|---|---|
+| `sorties-stock.read` | Consulter la liste, la fiche et le bon PDF |
+| `sorties-stock.create` | Demander une sortie |
+| `sorties-stock.update` | Modifier une demande non validée |
+| `sorties-stock.valider` | Valider (avec une règle de validation pour son rôle) |
+| `sorties-stock.remettre` | Remettre les pièces |
+| `sorties-stock.annuler` | Annuler une sortie non remise |
+| `sorties-stock.retour` | Enregistrer un retour |
+| `sorties-stock.activer` | Activer le circuit pour l'organisation |
+
+## Écrans
+
+- **Produits › Sorties de stock** : liste filtrée par Agence, Statut, Recherche (numéro, immatriculation, propriétaire des sorties
+  remises, site bénéficiaire, pièce, n° de série), Période (date d’intervention) et
+  Destination ; bouton « Nouvelle sortie ». Sans activation : explication et bouton d'activation
+  (si permission).
+- **Formulaire de demande** : seuls les produits gérés en stock dont la catégorie autorise la
+  destination choisie sont proposés, avec le disponible au site, à titre indicatif.
+- **Fiche** : statut, bénéficiaire, motif, valeur (estimée puis figée), journal des étapes, lignes,
+  retours ; boutons selon les permissions et l'état (Modifier, Valider, Remettre, Annuler,
+  Enregistrer un retour, Bon PDF). Si l'utilisateur ne peut pas valider, la raison est affichée.
+- **Fiche véhicule › onglet « Pièces »** (`?tab=pieces`) : voir SOR-015 ; onglet visible avec
+  `sorties-stock.read`.
+
+## Points d'entrée
+
+| Route | Rôle |
+|---|---|
+| `GET /backoffice/stock/sorties` | Liste |
+| `POST /backoffice/stock/sorties/activer` | Activation du circuit |
+| `GET /backoffice/stock/sorties/create` · `POST /backoffice/stock/sorties` | Demande |
+| `GET /backoffice/stock/sorties/{sortie}` | Fiche |
+| `GET /backoffice/stock/sorties/{sortie}/edit` · `PUT /backoffice/stock/sorties/{sortie}` | Modification |
+| `PATCH /backoffice/stock/sorties/{sortie}/valider` | Validation |
+| `PATCH /backoffice/stock/sorties/{sortie}/remettre` | Remise (`date_remise`) |
+| `PATCH /backoffice/stock/sorties/{sortie}/annuler` | Annulation (`motif`) |
+| `POST /backoffice/stock/sorties/{sortie}/retours` | Retour (`ligne_id`, `quantite`, `date`, `motif`) |
+| `GET /backoffice/stock/sorties/{sortie}/pdf` | Bon PDF |
+| `GET /backoffice/vehicules/{vehicule}/pieces` | Pièces remises vers le véhicule (JSON, `periode` ou `date_debut` + `date_fin`, `page`) |
+
+## Données
+
+Tables `sorties_stock`, `sortie_stock_lignes` et `sortie_stock_retours` ; colonne
+`regles_validation_roles.peut_valider_ses_propres_sorties` (faux par défaut, sans écran en V1).
+La migration de données crée les permissions et la règle du super administrateur pour chaque
+organisation ; elle n'active aucune organisation.

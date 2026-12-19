@@ -10,6 +10,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\LivreurCompteResolver;
+use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,9 @@ class SaisirQuantitesChargeesController extends Controller
         if ($transfert->statut !== StatutTransfert::CHARGEMENT) {
             return response()->json(['message' => 'Le transfert n\'est pas en chargement.'], 422);
         }
+
+        // Seules les quantités s'enregistrent ici ; un motif envoyé est l'ancien format (ADR 0081, lot 6).
+        SaisieEcartsApi::controlerBrouillon($request, $transfert, 'chargement', $request->validated()['lignes']);
 
         $lignesData = collect($request->validated()['lignes'])->keyBy('id');
 

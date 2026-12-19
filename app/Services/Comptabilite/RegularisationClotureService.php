@@ -74,26 +74,30 @@ class RegularisationClotureService
             return null;
         }
 
-        $lignes = [
-            [
+        $lignes = [];
+        if ((float) $fiche->montant_brut > 0.009) {
+            $lignes[] = [
                 'role' => 'charge_commission_'.$fiche->beneficiaire_type,
                 'sens' => 'debit',
                 'montant' => (float) $fiche->montant_brut,
-            ],
-            [
-                'role' => 'dette_tiers_provisoire_'.$fiche->beneficiaire_type,
-                'sens' => 'credit',
-                'montant' => (float) $fiche->montant_net,
-                'tiers_type' => $fiche->beneficiaire_type,
-                'tiers_model' => $beneficiaire,
-            ],
+            ];
+        }
+        $lignes[] = [
+            'role' => 'dette_tiers_provisoire_'.$fiche->beneficiaire_type,
+            'sens' => 'credit',
+            'montant' => (float) $fiche->montant_net,
+            'tiers_type' => $fiche->beneficiaire_type,
+            'tiers_model' => $beneficiaire,
         ];
 
-        if ((float) $fiche->total_deductions > 0) {
+        // Déductions négatives quand des retours de pièces l'emportent (ADR 0079, STK-065) :
+        // l'avance est alors débitée.
+        $deductions = (float) $fiche->total_deductions;
+        if (abs($deductions) > 0.009) {
             $lignes[] = [
                 'role' => 'avance_tiers_'.$fiche->beneficiaire_type,
-                'sens' => 'credit',
-                'montant' => (float) $fiche->total_deductions,
+                'sens' => $deductions > 0 ? 'credit' : 'debit',
+                'montant' => abs($deductions),
                 'tiers_type' => $fiche->beneficiaire_type,
                 'tiers_model' => $beneficiaire,
             ];

@@ -1750,6 +1750,19 @@ paiement groupé, sur toutes les fiches (livreurs, propriétaires, sites, consul
   dépassent les gains n'est pas due (montant net 0) et reporte le solde (`report_a_deduire`) sur la
   prochaine fiche du bénéficiaire, dans la même période si possible, sinon la suivante (ligne
   « Report de déduction »). Jamais imputé deux fois.
+- **Net négatif d'une fiche ordinaire** (18/12/2026, ADR 0079 STK-066) : même report, posé à la
+  **validation de la période** (la fiche reste recalculable tant que la période est ouverte) ; la
+  fiche passe « Payée » sans rien à payer. Paie des salariés non concernée.
+- **Écriture de la fiche validée** : D charge = brut ; C dette = net (ligne omise si le net est
+  nul) ; C avance (467130 pour un propriétaire) = **déductions appliquées** (brut − net). La part
+  reportée reste au débit de l'avance jusqu'à la fiche qui l'impute. Une fiche sans gain ni net
+  n'écrit aucune pièce. Avant, une fiche dont les déductions atteignaient le brut produisait une
+  pièce déséquilibrée, refusée (fiche validée sans écriture).
+- **Retour de pièce après une retenue figée** (19/12/2026, ADR 0079 STK-065,
+  [stock-sorties.md](stock-sorties.md) SOR-027) : ligne « Retour de sortie de stock », positive,
+  qui **réduit les déductions** sans entrer dans le brut. Si les retours l'emportent, les
+  déductions sont négatives, le net dépasse le brut et l'écriture **débite** l'avance de la
+  différence (aucune charge si le brut est nul) ; même règle pour la régularisation de clôture.
 - Les fiches des périodes déjà validées ont reçu `validated_at` = validation de leur période
   (reprise non destructive).
 - Tests : `tests/Feature/Comptabilite/FicheFigeeEtComplementaireTest.php`.

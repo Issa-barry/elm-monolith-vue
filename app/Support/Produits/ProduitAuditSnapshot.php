@@ -18,6 +18,8 @@ final class ProduitAuditSnapshot
         return array_filter([
             'nom' => $produit->nom,
             'type' => $produit->produitType?->nom,
+            // Catégorie tracée (ADR 0079, STK-011) : elle décide des destinations de sortie du produit.
+            'categorie' => $produit->categorie?->nom,
             'statut' => $produit->statut?->label(),
             'prix_vente' => $variante?->prix_vente,
             'prix_achat' => $variante?->prix_achat,
