@@ -15,6 +15,7 @@ use App\Models\SortieStockLigne;
 use App\Models\SortieStockRetour;
 use App\Models\TransfertLigne;
 use App\Models\TransfertRetourLigne;
+use App\Models\TransfertStockLigne;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -53,6 +54,9 @@ class MouvementStockMotifService
 
     public const KEY_RETOUR_SORTIE_STOCK = 'retour_sortie_stock';
 
+    /** Départ ou réception d'un transfert de stock entre sites (ADR 0079, lot 5). */
+    public const KEY_TRANSFERT_STOCK = 'transfert_stock';
+
     /** Régularisation d'un écart de transfert et sa compensation (ADR 0081, JOURNAL-004). */
     public const KEY_ECART_LOGISTIQUE = 'ecart_logistique';
 
@@ -71,6 +75,7 @@ class MouvementStockMotifService
         CommandeAchatLigne::class => self::KEY_RECEPTION_ACHAT,
         SortieStockLigne::class => self::KEY_SORTIE_STOCK,
         SortieStockRetour::class => self::KEY_RETOUR_SORTIE_STOCK,
+        TransfertStockLigne::class => self::KEY_TRANSFERT_STOCK,
         EcartRegularisation::class => self::KEY_ECART_LOGISTIQUE,
     ];
 
@@ -82,6 +87,7 @@ class MouvementStockMotifService
         self::KEY_RECEPTION_ACHAT => 'Réception achat',
         self::KEY_SORTIE_STOCK => 'Sortie de stock',
         self::KEY_RETOUR_SORTIE_STOCK => 'Retour de sortie',
+        self::KEY_TRANSFERT_STOCK => 'Transfert de stock',
         self::KEY_ECART_LOGISTIQUE => 'Écart logistique',
     ];
 
@@ -192,7 +198,7 @@ class MouvementStockMotifService
 
         $referencesAchat = self::referencesAchat($mouvements);
         $referencesPertes = self::referencesPertesChargement($mouvements);
-        $referencesSorties = self::referencesSorties($mouvements);
+        $referencesSorties = self::referencesSorties($mouvements)->merge(self::referencesTransfertsStock($mouvements));
         $referencesRegularisations = self::referencesRegularisations($mouvements);
 
         return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes, $referencesSorties, $referencesRegularisations) {
@@ -217,7 +223,7 @@ class MouvementStockMotifService
                 self::KEY_RETOUR_LIVRAISON => self::avecReference($baseLabel, $referencesRetour->get($m->source_id)),
                 self::KEY_RETOUR_TRANSFERT => self::avecReference($baseLabel, $referencesRetourTransfert->get($m->source_id)),
                 self::KEY_RECEPTION_ACHAT => self::avecReference($baseLabel, $referencesAchat->get($m->source_type.'|'.$m->source_id)),
-                self::KEY_SORTIE_STOCK, self::KEY_RETOUR_SORTIE_STOCK => self::avecReference($baseLabel, $referencesSorties->get($m->source_type.'|'.$m->source_id)),
+                self::KEY_SORTIE_STOCK, self::KEY_RETOUR_SORTIE_STOCK, self::KEY_TRANSFERT_STOCK => self::avecReference($baseLabel, $referencesSorties->get($m->source_type.'|'.$m->source_id)),
                 // Décision ou compensation : « Écart logistique (Provenance inconnue) — TRF-… ».
                 self::KEY_ECART_LOGISTIQUE => self::avecReference(
                     $baseLabel.($referencesRegularisations->get($m->source_id)['decision'] ?? ''),
@@ -275,6 +281,7 @@ class MouvementStockMotifService
             $motif === self::KEY_RECEPTION_ACHAT => $query->whereIn('source_type', [ReceptionAchatLigne::class, CommandeAchatLigne::class]),
             $motif === self::KEY_SORTIE_STOCK => $query->where('source_type', SortieStockLigne::class),
             $motif === self::KEY_RETOUR_SORTIE_STOCK => $query->where('source_type', SortieStockRetour::class),
+            $motif === self::KEY_TRANSFERT_STOCK => $query->where('source_type', TransfertStockLigne::class),
             $motif === self::KEY_ECART_LOGISTIQUE => $query->where('source_type', EcartRegularisation::class),
             MotifAjustementStock::tryFrom($motif) !== null => self::whereNotesMotif($query, MotifAjustementStock::from($motif)),
             // Clé inconnue (jamais proposée par optionsDisponibles()) : filtre ignoré
@@ -377,6 +384,17 @@ class MouvementStockMotifService
                 ->mapWithKeys(fn (SortieStockRetour $r) => [SortieStockRetour::class.'|'.$r->id => $r->sortie?->numero]);
 
         return $parLigne->merge($parRetour);
+    }
+
+    /** Numéro du transfert de stock (TS-…), indexé par « source_type|source_id ». */
+    private static function referencesTransfertsStock(Collection $mouvements): Collection
+    {
+        $ids = $mouvements->where('source_type', TransfertStockLigne::class)->pluck('source_id')->filter()->unique();
+
+        return $ids->isEmpty()
+            ? collect()
+            : TransfertStockLigne::whereIn('id', $ids)->with('transfert:id,numero')->get()
+                ->mapWithKeys(fn (TransfertStockLigne $l) => [TransfertStockLigne::class.'|'.$l->id => $l->transfert?->numero]);
     }
 
     /**

@@ -176,10 +176,10 @@ Règles (codées au lot 1, détail et exemples : [stock-valorisation.md](../stoc
 | STK-030 | Circuit : **demandé** → **validé** (quantités réservées au site source, `StockReservationService`) → **expédié** (SORTIE au site source) → **reçu** (ENTRÉE au site destinataire). Quantités expédiées et reçues saisies explicitement (ADR 0074). **Une seule expédition par transfert** : une quantité expédiée inférieure à la quantité validée exige un motif, le reliquat est **clos** à l'expédition et sa réservation libérée ; un nouveau besoin fait un nouveau transfert. Annulable avec motif tant qu'il n'est pas expédié. |
 | STK-031 | **En transit** entre l'expédition et la réception : ni au site source (sorti), ni au destinataire (pas encore entré), mais compté dans la quantité valorisée (STK-020). Le stock en transit se lit sur les transferts expédiés non reçus. |
 | STK-032 | **Une seule réception, qui clôt le transfert.** Écart reçu ≠ expédié : motif obligatoire ; l'écart **sort du transit** à la réception comme une perte constatée, valorisée au CUMP (nature (d) de STK-022), jamais remise en stock automatiquement (même principe que les transferts logistiques, ADR 0032). |
-| STK-033 | Un transfert expédié et jamais reçu reste visible « en transit » avec son ancienneté, et une alerte est émise après un délai réglé par l'organisation (aucun délai par défaut inventé). Seul un détenteur de `transferts-stock.cloturer` peut le clore comme **non reçu** (motif obligatoire) : la quantité sort du transit comme une perte valorisée. |
+| STK-033 | Un transfert expédié et jamais reçu reste visible « en transit » avec son ancienneté, et une alerte est émise après un délai réglé par l'organisation (aucun délai par défaut inventé). Seul un détenteur de `transferts-stock.cloturer` peut le clore comme **non reçu** (motif obligatoire) : la quantité sort du transit comme une perte valorisée. **Décision du 19/12/2026** : aucun délai par défaut en V1, paramètre réglable par l’organisation prévu plus tard. |
 | STK-034 | Aucun véhicule, aucune équipe, aucune commission : ce n'est pas un `TransfertLogistique`. Valeur : nature (c) de STK-022 ; seule la perte (STK-032, STK-033) change la valeur valorisée. |
 | STK-035 | Une réception rejouée n'écrit rien (index unique `(source_type, source_id, site_id, type, occurrence)` existant). |
-| STK-036 | **Deux périmètres distincts** : demander, valider et expédier exigent que le périmètre du rôle couvre le **site source** ; réceptionner exige qu'il couvre le **site destinataire** (comme « Peut réceptionner pour », ACH-009). |
+| STK-036 | **Deux périmètres distincts** : demander, valider et expédier exigent que le périmètre du rôle couvre le **site source** ; réceptionner exige qu'il couvre le **site destinataire** (comme « Peut réceptionner pour », ACH-009). **V1 (19/12/2026)** : permission et rattachement au site concerné ; la règle « Peut réceptionner pour » n’est pas étendue aux transferts ([stock-transferts.md](../stock-transferts.md), TRS-008). |
 
 ## 5. Sorties de stock
 
@@ -306,7 +306,7 @@ Permissions (indépendantes, aucune implicite), à ajouter à `PermissionCatalog
 | `sorties-stock.remettre` | remettre (sortie physique) |
 | `sorties-stock.annuler` | annuler avant remise |
 | `sorties-stock.retour` | enregistrer un retour après remise |
-| `transferts-stock.read` / `create` / `valider` / `expedier` / `receptionner` / `annuler` | circuit des transferts |
+| `transferts-stock.read` / `create` / `update` / `valider` / `expedier` / `receptionner` / `annuler` | circuit des transferts (`update` : modifier une demande non validée, ajouté au lot 5) |
 | `transferts-stock.cloturer` | clore un transfert non reçu (STK-033) |
 
 Aucun seuil n'est fixé par le code. Règles de départ (migration et installation) : « tous les sites,
@@ -360,7 +360,7 @@ Les lots 2 à 6 restent des propositions, soumises aux arbitrages de la section 
 | 2 | Catalogue : `categories.sorties_autorisees`, héritage, audit de la catégorie, aperçu d'impact, limitation des motifs d'ajustement (STK-001 à STK-015) | 0 | intégré à `dev` (PR #627 ; sorties en cours de l’aperçu ajoutées au lot 3) |
 | 3 | Sorties : demande, validation par plafond, réservation, remise avec revérification du plafond, annulation, retour, PDF, règles de rôle | 1, 2, P-MOT, P-DEF | codé, non commité ([stock-sorties.md](../stock-sorties.md) ; P-MOT et P-DEF validés le 18/12/2026) |
 | 4 | Imputation : file des retenues, lignes de fiche, signature, comptabilité et rattrapage, espace client, onglet véhicule | 3, compte comptable, P-CPT, P-HF, P-PER, P-NEG | proposé ; **onglet véhicule (STK-068) codé le 18/12/2026** sans le statut de retenue, seule partie indépendante des arbitrages ([stock-sorties.md](../stock-sorties.md), SOR-015) ; **19/12/2026 : file des retenues, lignes de fiche, signature, contrôle sous verrou et statut de retenue codés (SOR-020 à SOR-026), comptabilisation désactivée jusqu'à P-CPT** ; **retour après une retenue figée (STK-065) codé le même jour** ; reste : écritures (STK-070 à STK-072), espace client (STK-067) |
-| 5 | Transferts de stock dépôt → agences, transit, clôture des non-reçus | 1, P-REC | proposé ; P-REC validé le 19/12/2026 |
+| 5 | Transferts de stock dépôt → agences, transit, clôture des non-reçus | 1, P-REC | P-REC validé le 19/12/2026 ; **19/12/2026 : socle serveur codé** (circuit, réservation, transit valorisé, perte, clôture non reçu, permissions, historique, [stock-transferts.md](../stock-transferts.md)), indépendant de l’activation des sorties ; reste : écrans, routes, bon PDF |
 | 6 | Inventaire initial par comptage, date de bascule, fermeture des types PNEUS, Stat-Carburant & Pneus | 3, 4, 5, P-REP | proposé |
 
 Les sorties précèdent les transferts : elles portent la valeur métier (imputation) et se testent

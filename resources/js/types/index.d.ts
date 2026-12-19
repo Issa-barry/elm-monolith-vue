@@ -105,7 +105,16 @@ export type StandalonePermission =
     | 'sorties-stock.remettre'
     | 'sorties-stock.annuler'
     | 'sorties-stock.retour'
-    | 'sorties-stock.activer';
+    | 'sorties-stock.activer'
+    // Transferts de stock entre sites (ADR 0079, lot 5).
+    | 'transferts-stock.read'
+    | 'transferts-stock.create'
+    | 'transferts-stock.update'
+    | 'transferts-stock.valider'
+    | 'transferts-stock.expedier'
+    | 'transferts-stock.receptionner'
+    | 'transferts-stock.annuler'
+    | 'transferts-stock.cloturer';
 export type PermissionKey = `${Resource}.${CrudAction}` | StandalonePermission;
 export type PermissionsMap = Partial<Record<PermissionKey, boolean>>;
 /**
