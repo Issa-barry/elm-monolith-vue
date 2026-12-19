@@ -11,12 +11,10 @@ use App\Models\TransfertStock;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Services\ProduitService;
-use Database\Seeders\ProduitTypeDefaultSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
+use Tests\Concerns\PrepareTransfertsStock;
 use Tests\TestCase;
 
 /**
@@ -26,18 +24,8 @@ use Tests\TestCase;
  */
 class TransfertsStockHttpTest extends TestCase
 {
+    use PrepareTransfertsStock;
     use RefreshDatabase;
-
-    private const TOUTES = [
-        'transferts-stock.read', 'transferts-stock.create', 'transferts-stock.update', 'transferts-stock.valider',
-        'transferts-stock.expedier', 'transferts-stock.receptionner', 'transferts-stock.annuler', 'transferts-stock.cloturer',
-    ];
-
-    private Organization $org;
-
-    private Site $kaloum;
-
-    private Site $matoto;
 
     private Site $dixinn;
 
@@ -50,18 +38,7 @@ class TransfertsStockHttpTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Carbon::setTestNow('2026-12-19 10:00:00');
-
-        foreach (self::TOUTES as $permission) {
-            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
-        }
-        Role::firstOrCreate(['name' => 'gestionnaire_stock', 'guard_name' => 'web'])->givePermissionTo(self::TOUTES);
-        Role::firstOrCreate(['name' => 'lecteur', 'guard_name' => 'web'])->givePermissionTo('transferts-stock.read');
-
-        $this->org = Organization::factory()->create();
-        ProduitTypeDefaultSeeder::seedPourOrganisation($this->org->id);
-        $this->kaloum = Site::factory()->for($this->org)->create(['nom' => 'Kaloum']);
-        $this->matoto = Site::factory()->for($this->org)->create(['nom' => 'Matoto']);
+        $this->preparerTransferts();
         $this->dixinn = Site::factory()->for($this->org)->create(['nom' => 'Dixinn']);
         $this->kaloumUser = $this->utilisateur('gestionnaire_stock', $this->kaloum);
         $this->matotoUser = $this->utilisateur('gestionnaire_stock', $this->matoto);
@@ -74,12 +51,6 @@ class TransfertsStockHttpTest extends TestCase
             'site_id' => $this->kaloum->id,
             'qte_stock' => 10,
         ]);
-    }
-
-    protected function tearDown(): void
-    {
-        Carbon::setTestNow();
-        parent::tearDown();
     }
 
     public function test_circuit_complet_par_les_routes(): void
@@ -238,15 +209,6 @@ class TransfertsStockHttpTest extends TestCase
             'site_destination_id' => $this->matoto->id,
             'lignes' => [['variante_id' => $this->variante, 'quantite' => $quantite]],
         ];
-    }
-
-    private function utilisateur(string $role, Site $site, ?Organization $org = null): User
-    {
-        $user = User::factory()->create(['organization_id' => ($org ?? $this->org)->id]);
-        $user->assignRole($role);
-        $user->sites()->attach($site->id, ['role' => 'employe', 'is_default' => true]);
-
-        return $user;
     }
 
     private function produit(string $nom): Produit

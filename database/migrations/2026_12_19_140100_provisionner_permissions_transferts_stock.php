@@ -13,38 +13,19 @@ use Spatie\Permission\PermissionRegistrar;
  * s'attribuent depuis l'écran « Rôles et permissions ». Les transferts ne dépendent pas de
  * l'activation du circuit des sorties (décision du 19/12/2026).
  *
- * Non destructive et idempotente : une permission existante n'est jamais modifiée.
+ * Non destructive et idempotente : une permission existante n'est jamais modifiée, et
+ * givePermissionTo() n'attache que les permissions que le rôle n'a pas encore.
  */
 return new class extends Migration
 {
-    private const PERMISSIONS = [
-        'transferts-stock.read',
-        'transferts-stock.create',
-        'transferts-stock.update',
-        'transferts-stock.valider',
-        'transferts-stock.expedier',
-        'transferts-stock.receptionner',
-        'transferts-stock.annuler',
-        'transferts-stock.cloturer',
-    ];
-
     public function up(): void
     {
-        foreach (self::PERMISSIONS as $permission) {
-            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
-        }
+        $permissions = collect(['read', 'create', 'update', 'valider', 'expedier', 'receptionner', 'annuler', 'cloturer'])
+            ->map(fn (string $action) => Permission::firstOrCreate(['name' => "transferts-stock.{$action}", 'guard_name' => 'web']));
 
-        Role::query()
-            ->whereNull('organization_id')
-            ->where('name', 'super_admin')
-            ->with('permissions')
-            ->get()
-            ->each(function (Role $role) {
-                $manquantes = array_values(array_diff(self::PERMISSIONS, $role->permissions->pluck('name')->all()));
-                if ($manquantes !== []) {
-                    $role->givePermissionTo($manquantes);
-                }
-            });
+        Role::query()->whereNull('organization_id')->where('name', 'super_admin')->get()
+            ->each(fn (Role $role) => $role->givePermissionTo($permissions));
+
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
     }
 

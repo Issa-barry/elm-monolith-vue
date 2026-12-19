@@ -24,10 +24,8 @@ use App\Services\Stock\ValorisationStockService;
 use Database\Seeders\ProduitTypeDefaultSeeder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
-use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
+use Tests\Concerns\PrepareTransfertsStock;
 use Tests\TestCase;
 
 /**
@@ -38,18 +36,8 @@ use Tests\TestCase;
  */
 class TransfertsStockCircuitTest extends TestCase
 {
+    use PrepareTransfertsStock;
     use RefreshDatabase;
-
-    private const TOUTES = [
-        'transferts-stock.read', 'transferts-stock.create', 'transferts-stock.update', 'transferts-stock.valider',
-        'transferts-stock.expedier', 'transferts-stock.receptionner', 'transferts-stock.annuler', 'transferts-stock.cloturer',
-    ];
-
-    private Organization $org;
-
-    private Site $kaloum;
-
-    private Site $matoto;
 
     private User $responsableKaloum;
 
@@ -64,30 +52,13 @@ class TransfertsStockCircuitTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Carbon::setTestNow('2026-12-19 10:00:00');
-
-        foreach (self::TOUTES as $permission) {
-            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
-        }
-        Role::firstOrCreate(['name' => 'gestionnaire_stock', 'guard_name' => 'web'])->givePermissionTo(self::TOUTES);
-        Role::firstOrCreate(['name' => 'lecteur', 'guard_name' => 'web'])->givePermissionTo('transferts-stock.read');
-
-        $this->org = Organization::factory()->create();
-        ProduitTypeDefaultSeeder::seedPourOrganisation($this->org->id);
-        $this->kaloum = Site::factory()->for($this->org)->create(['nom' => 'Kaloum']);
-        $this->matoto = Site::factory()->for($this->org)->create(['nom' => 'Matoto']);
+        $this->preparerTransferts();
         $this->responsableKaloum = $this->utilisateur('gestionnaire_stock', $this->kaloum);
         $this->responsableMatoto = $this->utilisateur('gestionnaire_stock', $this->matoto);
 
         $this->pneu = $this->produit('Pneu 185', 10, 1000);
         $this->variante = $this->pneu->variantePrincipale()->value('id');
         $this->service = app(TransfertStockService::class);
-    }
-
-    protected function tearDown(): void
-    {
-        Carbon::setTestNow();
-        parent::tearDown();
     }
 
     // ── Demande ───────────────────────────────────────────────────────────────
@@ -372,17 +343,6 @@ class TransfertsStockCircuitTest extends TestCase
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private function utilisateur(string $role, ?Site $site, ?Organization $org = null): User
-    {
-        $user = User::factory()->create(['organization_id' => ($org ?? $this->org)->id]);
-        $user->assignRole($role);
-        if ($site) {
-            $user->sites()->attach($site->id, ['role' => 'employe', 'is_default' => true]);
-        }
-
-        return $user;
-    }
 
     private function produit(string $nom, int $stock, ?float $cump, ?Organization $org = null): Produit
     {
