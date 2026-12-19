@@ -640,6 +640,15 @@ class SortiesStockCircuitTest extends TestCase
                 ->where('options.disponibles.'.$this->varianteId($this->pneu).'.'.$this->site->id, 10));
     }
 
+    public function test_le_formulaire_nomme_le_vehicule_pour_le_retrouver_par_son_nom(): void
+    {
+        $this->vehicule->update(['immatriculation' => 'AI3462', 'nom_vehicule' => 'Abarry']);
+
+        $this->actingAs($this->magasinier)->get(route('stock.sorties.create'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Stock/Sorties/Form')
+                ->where('options.vehicules.0.label', 'Abarry — AI3462'));
+    }
+
     public function test_perimetre_d_agence_pour_remettre_et_consulter(): void
     {
         $this->demander()->assertSessionHasNoErrors();

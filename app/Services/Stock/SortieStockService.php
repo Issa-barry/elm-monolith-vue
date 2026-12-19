@@ -80,7 +80,7 @@ final class SortieStockService
             'destination.required' => 'La destination est obligatoire.',
             'destination.in' => 'La destination doit être un véhicule ou un usage interne.',
             'vehicule_id.required_if' => 'Le véhicule est obligatoire pour une sortie vers un véhicule.',
-            'site_beneficiaire_id.required_if' => 'Le site bénéficiaire est obligatoire pour un usage interne.',
+            'site_beneficiaire_id.required_if' => 'Le site utilisateur est obligatoire pour un usage interne.',
             'motif.required' => 'Le motif est obligatoire.',
             'motif.in' => 'Le motif est invalide.',
             'motif_precision.required_if' => 'Précisez le motif « Autre ».',

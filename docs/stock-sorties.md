@@ -88,6 +88,10 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
   (si permission).
 - **Formulaire de demande** : seuls les produits gérés en stock dont la catégorie autorise la
   destination choisie sont proposés, avec le disponible au site, à titre indicatif.
+  Les véhicules (ceux qui ont un propriétaire) sont proposés par nom puis immatriculation
+  (« Abarry — AI3462 ») et se recherchent par l'un ou l'autre. En usage interne, le champ
+  « Site utilisateur » désigne le site qui consomme la pièce (charge interne) : la pièce n'entre
+  pas dans son stock. Pour déplacer du stock entre sites, faire un transfert de stock.
 - **Fiche** : statut, bénéficiaire, motif, valeur (estimée puis figée), journal des étapes, lignes,
   retours ; boutons selon les permissions et l'état (Modifier, Valider, Remettre, Annuler,
   Enregistrer un retour, Bon PDF). Si l'utilisateur ne peut pas valider, la raison est affichée.

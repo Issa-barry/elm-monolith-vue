@@ -291,7 +291,7 @@ function submit() {
                                 option-value="value"
                                 placeholder="Choisir un véhicule"
                                 filter
-                                filter-placeholder="Immatriculation, propriétaire…"
+                                filter-placeholder="Nom ou immatriculation…"
                                 class="w-full"
                                 :invalid="!!form.errors.vehicule_id"
                             />
@@ -314,7 +314,7 @@ function submit() {
                                 for="sortie-site-beneficiaire"
                                 class="mb-1.5 block text-sm"
                             >
-                                Site bénéficiaire
+                                Site utilisateur
                                 <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
@@ -337,7 +337,9 @@ function submit() {
                                 v-else
                                 class="mt-1 text-xs text-muted-foreground"
                             >
-                                La sortie sera une charge interne.
+                                Le site où la pièce sera utilisée. Pour déplacer
+                                du stock entre sites, utilisez Transferts de
+                                stock.
                             </p>
                         </div>
                         <div>

@@ -193,14 +193,16 @@ final class PresentationSortieStock
             'sites' => $sites->map(fn (Site $s) => ['value' => $s->id, 'label' => $s->nom])->values(),
             'sites_beneficiaires' => Site::where('organization_id', $orgId)->orderBy('nom')->get(['id', 'nom'])
                 ->map(fn (Site $s) => ['value' => $s->id, 'label' => $s->nom])->values(),
-            'vehicules' => Vehicule::with('proprietaire')
+            'vehicules' => Vehicule::query()
                 ->where('organization_id', $orgId)
                 ->whereNotNull('proprietaire_id')
-                ->orderBy('immatriculation')
+                ->orderBy('nom_vehicule')->orderBy('immatriculation')
                 ->get()
                 ->map(fn (Vehicule $v) => [
                     'value' => $v->id,
-                    'label' => $v->immatriculation.($v->proprietaire ? ' — '.$v->proprietaire->nom_affichage : ''),
+                    'label' => collect([$v->nom_vehicule, $v->immatriculation])
+                        ->filter(fn (?string $partie) => filled($partie))
+                        ->implode(' — '),
                 ])->values(),
             'variantes' => $variantes,
             'disponibles' => (object) $disponibles,
