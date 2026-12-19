@@ -495,8 +495,12 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
         await quantites.nth(i).fill('1000');
         await quantites.nth(i).blur();
     }
-    await submit.click();
-    await expect(dialog).toContainText("indiquez le motif de l'écart (-150)");
+    // Écart sans motif : bouton désactivé, la raison est dans son infobulle.
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveAttribute(
+        'title',
+        /indiquez le motif de l'écart \(-150\)/,
+    );
     expect(payloads).toHaveLength(0);
     // Le type est calculé (ADR 0081) : seul le motif se choisit, dans la liste de l'étape.
     await expect(dialog).toContainText('Manquant');

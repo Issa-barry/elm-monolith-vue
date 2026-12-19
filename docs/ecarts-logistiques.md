@@ -96,13 +96,20 @@ les contrôles.
   type sont calculés pendant la saisie.
 - **Motifs** : par défaut, un seul motif couvre tout l'écart à qualifier. « Ajouter un motif »
   répartit l'écart : chaque motif porte sa quantité, un motif déjà choisi n'est plus proposé et
-  le reste à répartir s'affiche ; l'envoi attend que la somme couvre l'écart (ECLOG-004). Un
-  changement de sens ramène à un seul motif.
+  le reste à répartir s'affiche ; l'envoi attend que la somme couvre l'écart (ECLOG-004). Une part
+  ajoutée puis laissée sans motif ou sans quantité est signalée (« Motif 2 incomplet… ») et bloque
+  la validation jusqu'à ce qu'elle soit complétée ou retirée ; en la retirant, on revient à un seul
+  motif. Un changement de sens ramène à un seul motif.
 - **Excédent** (réception d'un transfert seulement, ECLOG-010) : lien « Déclarer un excédent » sur
   chaque ligne, quantité d'au moins 1 et commentaire facultatif. La quantité reçue reste plafonnée
   au chargé net des retours.
 - Une ligne conforme n'a qu'un champ de quantité : la répartition et l'excédent ne s'ouvrent qu'à
   la demande.
+- **Bouton de validation** (19/12/2026) : désactivé dès l'ouverture et tant qu'une ligne est
+  incomplète ou incohérente (quantité vide, négative ou invalide ; écart sans motif ; « Autre »
+  sans commentaire ; répartition qui ne couvre pas exactement l'écart ; excédent ouvert sans
+  quantité). Son infobulle donne la première raison. Une ligne conforme n'exige aucun motif. Ce
+  contrôle reprend les règles du contrôle à l'envoi (`erreursSaisie`) ; le serveur reste seul juge.
 - Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas
   de l'écran, pour les ventes comme pour les transferts.
 

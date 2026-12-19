@@ -31,7 +31,7 @@ import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import { useToast } from 'primevue/usetoast';
-import { type Component, ref, watch } from 'vue';
+import { type Component, computed, ref, watch } from 'vue';
 import '../../../css/logistique-mobile.css';
 
 /** Quantité affichée pour information (demandée, préparée, chargée, retournée…). */
@@ -150,10 +150,12 @@ function retirerExcedent(idx: number): void {
     saisies.value[idx].excedent = null;
 }
 
-function submit(): void {
-    if (processing.value) return;
-
-    dialogErrors.value = erreursSaisie(
+/**
+ * Saisie incomplète ou incohérente, avec les règles du contrôle à l'envoi : le bouton de validation
+ * reste désactivé dès l'ouverture, et le premier message explique pourquoi (infobulle).
+ */
+const erreursEnCours = computed(() =>
+    erreursSaisie(
         lignesOuvertes.value.map((l, idx) => {
             const s = saisies.value[idx];
             return {
@@ -167,7 +169,13 @@ function submit(): void {
                 excedent: s.excedent,
             };
         }),
-    );
+    ),
+);
+
+function submit(): void {
+    if (processing.value) return;
+
+    dialogErrors.value = erreursEnCours.value;
     if (dialogErrors.value.length) return;
 
     processing.value = true;
@@ -405,7 +413,11 @@ defineExpose({ submit });
             >
                 Annuler
             </Button>
-            <Button :disabled="processing" @click="submit">
+            <Button
+                :disabled="processing || erreursEnCours.length > 0"
+                :title="erreursEnCours[0]"
+                @click="submit"
+            >
                 <component
                     :is="icone"
                     v-if="!processing"

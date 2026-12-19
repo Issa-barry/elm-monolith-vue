@@ -200,6 +200,15 @@ async function choisirMotif(
 const sens = (wrapper: VueWrapper) =>
     wrapper.find('[data-testid="sens-ecart"]').text();
 
+/** Bouton de validation : actif ou non, et raison affichée en infobulle quand il est désactivé. */
+function etatBouton(wrapper: VueWrapper, cas: Cas) {
+    const b = bouton(wrapper, cas.libelle)!;
+    return {
+        actif: b.attributes('disabled') === undefined,
+        raison: b.attributes('title'),
+    };
+}
+
 async function valider(wrapper: VueWrapper, cas: Cas): Promise<void> {
     await wrapper
         .findAll('button')
@@ -266,23 +275,46 @@ describe.each(CAS)('$nom', (cas) => {
         }
     });
 
-    it("n'envoie rien sans quantité, sans motif, ni « Autre » sans commentaire", async () => {
+    it("bouton désactivé dès l'ouverture, sans quantité, sans motif, ni « Autre » sans commentaire", async () => {
         const wrapper = monter(cas);
-
-        await valider(wrapper, cas);
-        expect(wrapper.text()).toContain('saisissez la quantité');
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Pack » : saisissez la quantité (0 est accepté).',
+        });
 
         await saisirQuantite(wrapper, 0);
-        await valider(wrapper, cas);
-        expect(wrapper.text()).toContain("indiquez le motif de l'écart (-10)");
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: "« Pack » : indiquez le motif de l'écart (-10).",
+        });
 
         await choisirMotif(wrapper, 'autre', '   ');
-        await valider(wrapper, cas);
-        expect(wrapper.text()).toContain(
-            'précisez le motif « Autre » par un commentaire',
-        );
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Pack » : précisez le motif « Autre » par un commentaire.',
+        });
 
+        await valider(wrapper, cas);
         expect(router.post).not.toHaveBeenCalled();
+
+        await choisirMotif(wrapper, 'autre', 'Erreur de préparation');
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+    });
+
+    it('écart avec un motif valide : bouton actif ; redevient désactivé si la saisie ne vaut plus', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 7);
+        expect(etatBouton(wrapper, cas).actif).toBe(false);
+
+        await choisirMotif(wrapper, cas.motifManquant);
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+
+        // Quantité conforme : aucun motif n'est exigé.
+        await saisirQuantite(wrapper, 10);
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+
+        await saisirQuantite(wrapper, null);
+        expect(etatBouton(wrapper, cas).actif).toBe(false);
     });
 
     it('envoie la répartition sans type, une seule fois malgré un double clic', async () => {
@@ -318,6 +350,10 @@ describe.each(CAS)('$nom', (cas) => {
     it('accepte une quantité conforme sans motif', async () => {
         const wrapper = monter(cas);
         await saisirQuantite(wrapper, 10);
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: true,
+            raison: undefined,
+        });
         await valider(wrapper, cas);
 
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
@@ -333,7 +369,38 @@ describe.each(CAS)('$nom', (cas) => {
         await valider(wrapper, cas);
 
         expect(sens(wrapper)).toBe('—');
+        expect(etatBouton(wrapper, cas).actif).toBe(false);
         expect(router.post).not.toHaveBeenCalled();
+    });
+});
+
+describe('plusieurs lignes', () => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    it('le bouton ne s’active que lorsque toutes les lignes sont valides', async () => {
+        const cas = {
+            ...CAS[3],
+            props: {
+                transfertId: 1,
+                lignes: [
+                    { id: 'l1', produit_nom: 'Pack', quantite_demandee: 10 },
+                    { id: 'l2', produit_nom: 'Bidon', quantite_demandee: 5 },
+                ],
+            },
+        };
+        const wrapper = monter(cas);
+
+        await saisirQuantiteN(wrapper, 0, 10);
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Bidon » : saisissez la quantité (0 est accepté).',
+        });
+
+        await saisirQuantiteN(wrapper, 1, 3);
+        expect(etatBouton(wrapper, cas).actif).toBe(false);
+
+        await choisirMotifN(wrapper, 1, 'casse');
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
     });
 });
 
@@ -348,8 +415,9 @@ describe('réception d’une vente', () => {
         ).toBeUndefined();
 
         await saisirQuantite(wrapper, 12);
-        await valider(wrapper, CAS[1]);
-        expect(wrapper.text()).toContain("indiquez le motif de l'écart (+2)");
+        expect(etatBouton(wrapper, CAS[1]).raison).toBe(
+            "« Pack » : indiquez le motif de l'écart (+2).",
+        );
 
         await choisirMotif(wrapper, 'erreur_chargement');
         await valider(wrapper, CAS[1]);
@@ -460,21 +528,24 @@ describe.each(CAS)('répartition entre plusieurs motifs — $nom', (cas) => {
                 (o) => o.value,
             ),
         ).not.toContain(cas.motifManquant);
+        // La part ajoutée est vide : elle est signalée, pas « entièrement réparti ».
         expect(wrapper.find('[data-testid="reste-a-repartir"]').text()).toBe(
-            'Écart entièrement réparti (10).',
+            'Motif 2 incomplet : indiquez sa quantité et son motif, ou retirez-le.',
         );
 
         await choisirMotifN(wrapper, 1, 'autre', 'Erreur de saisie');
-        await valider(wrapper, cas);
-        expect(wrapper.text()).toContain(
-            'indiquez la quantité de chaque motif (au moins 1)',
-        );
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Pack » : indiquez la quantité de chaque motif (au moins 1).',
+        });
 
+        // Répartition qui ne couvre pas exactement l'écart : bouton désactivé.
         await saisirQuantiteN(wrapper, 2, 3);
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Pack » : les motifs couvrent 13 sur 10 à qualifier (écart -10).',
+        });
         await valider(wrapper, cas);
-        expect(wrapper.text()).toContain(
-            'les motifs couvrent 13 sur 10 à qualifier',
-        );
         expect(router.post).not.toHaveBeenCalled();
 
         await saisirQuantiteN(wrapper, 1, 7);
@@ -504,6 +575,35 @@ describe.each(CAS)('répartition entre plusieurs motifs — $nom', (cas) => {
                 },
             ],
         });
+    });
+
+    it('un seul motif suffit ; une part ajoutée puis laissée vide bloque jusqu’à son retrait', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 0);
+        await choisirMotif(wrapper, cas.motifManquant);
+
+        // Un seul motif couvre tout l'écart : aucune seconde part n'est créée d'office.
+        expect(wrapper.findAllComponents(MotifStub)).toHaveLength(1);
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+
+        await bouton(wrapper, 'Ajouter un motif')!.trigger('click');
+        expect(etatBouton(wrapper, cas).actif).toBe(false);
+
+        await wrapper
+            .find('button[aria-label="Retirer le motif 2 : Pack"]')
+            .trigger('click');
+        expect(wrapper.findAllComponents(MotifStub)).toHaveLength(1);
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+
+        // Deux motifs qui couvrent exactement l'écart (6 + 4 = 10) : bouton actif.
+        await bouton(wrapper, 'Ajouter un motif')!.trigger('click');
+        await choisirMotifN(wrapper, 1, 'autre', 'Erreur de saisie');
+        await saisirQuantiteN(wrapper, 1, 6);
+        await saisirQuantiteN(wrapper, 2, 4);
+        expect(wrapper.find('[data-testid="reste-a-repartir"]').text()).toBe(
+            'Écart entièrement réparti (10).',
+        );
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
     });
 
     it('revient à un seul motif quand le sens change ou qu’une part est retirée', async () => {
@@ -550,10 +650,10 @@ describe('excédent', () => {
         await saisirQuantite(wrapper, 10);
         await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
 
-        await valider(wrapper, cas);
-        expect(wrapper.text()).toContain(
-            "indiquez la quantité de l'excédent (au moins 1), ou retirez-le",
-        );
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: "« Pack » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.",
+        });
 
         await saisirQuantiteN(wrapper, 1, 3);
         await valider(wrapper, cas);

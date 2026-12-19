@@ -185,8 +185,9 @@ describe('RepartitionEcart', () => {
                 (o) => o.value,
             ),
         ).toEqual(['perte', 'autre']);
+        // La part ajoutée est vide : signalée, jamais « entièrement réparti » (recette du 19/12/2026).
         expect(wrapper.find('[data-testid="reste-a-repartir"]').text()).toBe(
-            'Écart entièrement réparti (10).',
+            'Motif 2 incomplet : indiquez sa quantité et son motif, ou retirez-le.',
         );
     });
 

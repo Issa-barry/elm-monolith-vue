@@ -34,6 +34,14 @@ const reste = computed(
         parts.value.reduce((s, p) => s + (p.quantite ?? 0), 0),
 );
 
+/** Première part sans motif ou sans quantité (numéro affiché) ; null si toutes sont complètes. */
+const partIncomplete = computed(() => {
+    const index = parts.value.findIndex(
+        (p) => !p.motif || !p.quantite || p.quantite <= 0,
+    );
+    return index === -1 ? null : index + 1;
+});
+
 /** Un motif déjà choisi dans une autre part n'est plus proposé (ECLOG-004). */
 function optionsDe(index: number): MotifEcartOption[] {
     const pris = new Set(
@@ -128,17 +136,20 @@ watch(
                 data-testid="reste-a-repartir"
                 class="text-xs"
                 :class="
-                    reste === 0
+                    reste === 0 && partIncomplete === null
                         ? 'text-muted-foreground'
                         : 'text-amber-600 dark:text-amber-500'
                 "
             >
+                <!-- Une part incomplète bloque la validation : la signaler avant le reste à répartir. -->
                 {{
-                    reste === 0
-                        ? `Écart entièrement réparti (${aQualifier}).`
-                        : reste > 0
-                          ? `Reste à répartir : ${reste} sur ${aQualifier}.`
-                          : `Les motifs dépassent l'écart de ${-reste}.`
+                    partIncomplete !== null
+                        ? `Motif ${partIncomplete} incomplet : indiquez sa quantité et son motif, ou retirez-le.`
+                        : reste === 0
+                          ? `Écart entièrement réparti (${aQualifier}).`
+                          : reste > 0
+                            ? `Reste à répartir : ${reste} sur ${aQualifier}.`
+                            : `Les motifs dépassent l'écart de ${-reste}.`
                 }}
             </p>
         </template>

@@ -198,6 +198,11 @@ export function erreursSaisie(lignes: LigneSaisie[]): string[] {
         if (quantite === null || quantite === undefined) {
             return [`« ${article} » : saisissez la quantité (0 est accepté).`];
         }
+        if (!Number.isFinite(quantite) || quantite < 0) {
+            return [
+                `« ${article} » : la quantité doit être un nombre positif ou nul.`,
+            ];
+        }
 
         return [...erreursMotifs(ligne), ...erreursExcedent(ligne)];
     });

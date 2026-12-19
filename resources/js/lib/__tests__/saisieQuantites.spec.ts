@@ -100,11 +100,15 @@ describe('saisieQuantites', () => {
                     motif: null,
                     nonPrepare: 40,
                 },
+                { article: 'Négatif', quantite: -1, ecart: -6, motif: 'x' },
+                { article: 'Invalide', quantite: NaN, ecart: NaN, motif: 'x' },
             ]),
         ).toEqual([
             '« Vide » : saisissez la quantité (0 est accepté).',
             "« Sans motif » : indiquez le motif de l'écart (-5).",
             '« Autre » : précisez le motif « Autre » par un commentaire.',
+            '« Négatif » : la quantité doit être un nombre positif ou nul.',
+            '« Invalide » : la quantité doit être un nombre positif ou nul.',
         ]);
     });
 
