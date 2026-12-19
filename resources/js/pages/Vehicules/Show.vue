@@ -11,6 +11,7 @@ import { formatPhoneDisplay } from '@/lib/utils';
 import EquipeStepperModal from '@/pages/Vehicules/partials/EquipeStepperModal.vue';
 import ParrainDialog from '@/pages/Vehicules/partials/ParrainDialog.vue';
 import PartParrainEdition from '@/pages/Vehicules/partials/PartParrainEdition.vue';
+import PiecesTab from '@/pages/Vehicules/partials/PiecesTab.vue';
 import SituationTab from '@/pages/Vehicules/partials/SituationTab.vue';
 import TransfertVehiculeDialog from '@/pages/Vehicules/partials/TransfertVehiculeDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -34,6 +35,7 @@ import {
     TriangleAlert,
     UserRound,
     Users,
+    Wrench,
 } from 'lucide-vue-next';
 import SelectButton from 'primevue/selectbutton';
 import { useConfirm } from 'primevue/useconfirm';
@@ -207,16 +209,27 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
-type Onglet = 'informations' | 'equipe' | 'parrain' | 'situation' | 'depenses';
+type Onglet =
+    | 'informations'
+    | 'equipe'
+    | 'parrain'
+    | 'situation'
+    | 'depenses'
+    | 'pieces';
 
 // Situation et Dépenses : uniquement avec le droit de lire les ventes, resp. les dépenses (prop
 // null sinon, décidé par le serveur).
+// Pièces (ADR 0079, STK-068) : sorties remises vers le véhicule, avec `sorties-stock.read` (le
+// serveur vérifie aussi `vehicules.read` et le périmètre de consultation des sorties).
 const ONGLETS: Onglet[] = [
     'informations',
     'equipe',
     'parrain',
     ...(props.situation_ventes ? (['situation'] as const) : []),
     ...(props.depenses ? (['depenses'] as const) : []),
+    ...(usePermissions().can('sorties-stock.read')
+        ? (['pieces'] as const)
+        : []),
 ];
 const { onglet: activeTab, choisir: choisirOnglet } = useUrlTab<Onglet>(
     ONGLETS,
@@ -314,6 +327,7 @@ const detailTabs = computed(() =>
                 icon: Receipt,
                 count: props.depenses?.length ?? 0,
             },
+            { key: 'pieces', label: 'Pièces', icon: Wrench, count: null },
         ] as const
     ).filter((tab) => ONGLETS.includes(tab.key)),
 );
@@ -1854,6 +1868,12 @@ function formatGNF(val: number): string {
                         :vehicule-recherche="vehicule.immatriculation"
                         :ventes="situation_ventes"
                         :periode="situation_periode"
+                    />
+
+                    <!-- Pièces tab (ADR 0079, STK-068) -->
+                    <PiecesTab
+                        v-else-if="activeTab === 'pieces'"
+                        :vehicule-id="vehicule.id"
                     />
 
                     <!-- Dépenses tab -->

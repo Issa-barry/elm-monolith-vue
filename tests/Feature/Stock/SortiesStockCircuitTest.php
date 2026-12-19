@@ -672,4 +672,73 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertTrue(ActivationSortiesStockService::estActive($org->id));
         $this->assertSame($admin->id, $org->fresh()->sorties_stock_activees_par);
     }
+
+    // ── Onglet « Pièces » de la fiche véhicule (STK-068) ─────────────────────
+
+    private function lecteurDeFlotte(Site $site, bool $avecSorties = true): User
+    {
+        $nomRole = $avecSorties ? 'gestionnaire_flotte' : 'lecteur_vehicules';
+        Role::firstOrCreate(['name' => $nomRole, 'guard_name' => 'web'])
+            ->syncPermissions(array_filter(['vehicules.read', $avecSorties ? 'sorties-stock.read' : null]));
+
+        return $this->utilisateur($nomRole, $site);
+    }
+
+    public function test_onglet_pieces_liste_les_sorties_remises_du_vehicule(): void
+    {
+        Permission::firstOrCreate(['name' => 'vehicules.read', 'guard_name' => 'web']);
+        $sortie = $this->sortieRemise(3);
+        $ligne = $sortie->lignes()->first();
+        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+            'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+        ])->assertSessionHasNoErrors();
+        // Une sortie seulement demandée et une sortie vers un autre véhicule ne sont pas des pièces de ce véhicule.
+        $this->demander(quantite: 1)->assertSessionHasNoErrors();
+        $autre = $this->vehicule();
+        $this->demander(surcharges: ['vehicule_id' => $autre->id], quantite: 1)->assertSessionHasNoErrors();
+        $this->valider($this->derniereSortie())->assertSessionHasNoErrors();
+        $this->remettre($this->derniereSortie())->assertSessionHasNoErrors();
+
+        $lecteur = $this->lecteurDeFlotte($this->site);
+        $this->actingAs($lecteur)->getJson(route('stock.sorties.pieces-vehicule', $this->vehicule))
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.numero', $sortie->numero)
+            ->assertJsonPath('data.0.date_intervention', '17/12/2026')
+            ->assertJsonPath('data.0.produit', 'Pneu 185')
+            ->assertJsonPath('data.0.numero_serie', 'SN-1')
+            ->assertJsonPath('data.0.repere', 'AV gauche')
+            ->assertJsonPath('data.0.quantite', 3)
+            ->assertJsonPath('data.0.qte_retournee', 1)
+            ->assertJsonPath('data.0.valeur', 3000)
+            ->assertJsonPath('data.0.proprietaire_nom', $sortie->proprietaire_nom)
+            ->assertJsonPath('periode.cle', 'tout');
+        $this->assertNotNull($sortie->proprietaire_nom);
+
+        // Période sur la date d'intervention, par le moteur des périodes ; une période invalide est refusée.
+        $this->actingAs($lecteur)->getJson(route('stock.sorties.pieces-vehicule', [$this->vehicule, 'periode' => 'mois_precedent']))
+            ->assertOk()->assertJsonPath('total', 0);
+        $this->actingAs($lecteur)->getJson(route('stock.sorties.pieces-vehicule', [$this->vehicule, 'date_debut' => '2026-12-17', 'date_fin' => '2026-12-17']))
+            ->assertOk()->assertJsonPath('total', 1);
+        $this->actingAs($lecteur)->getJson(route('stock.sorties.pieces-vehicule', [$this->vehicule, 'periode' => 'inconnue']))
+            ->assertUnprocessable();
+    }
+
+    public function test_onglet_pieces_permissions_perimetre_et_isolation(): void
+    {
+        Permission::firstOrCreate(['name' => 'vehicules.read', 'guard_name' => 'web']);
+        $this->sortieRemise(2);
+        $url = route('stock.sorties.pieces-vehicule', $this->vehicule);
+
+        // Les deux permissions sont exigées, chacune indépendamment.
+        $this->actingAs($this->lecteurDeFlotte($this->site, avecSorties: false))->getJson($url)->assertForbidden();
+        $this->actingAs($this->magasinier)->getJson($url)->assertForbidden();
+
+        // Même périmètre que la liste des sorties : une autre agence ne voit rien.
+        $this->actingAs($this->lecteurDeFlotte($this->autreSite))->getJson($url)->assertOk()->assertJsonPath('total', 0);
+
+        $autreOrg = Organization::factory()->create();
+        $intrus = $this->utilisateur('gestionnaire_flotte', Site::factory()->for($autreOrg)->create(), $autreOrg);
+        $this->actingAs($intrus)->getJson($url)->assertForbidden();
+    }
 }

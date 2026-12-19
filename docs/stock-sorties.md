@@ -39,6 +39,7 @@ Demandée ──valider──► Validée (quantités réservées) ──remettr
 | SOR-012 | **Traçabilité** : demande, modification, validation, remise, annulation et retour sont inscrits au journal d'audit avec leur auteur. Dans l'historique d'un produit, les mouvements s'affichent « Sortie de stock — BS-… » et « Retour de sortie — BS-… ». |
 | SOR-013 | **Périmètre** : consultation sur les agences visibles par l'utilisateur, plus les sorties qu'il a demandées ou validées ; demande, modification, remise, annulation et retour sur les agences auxquelles il est rattaché (administrateur et superviseur : toutes). Aucun accès à une autre organisation, super administrateur compris (404). |
 | SOR-014 | **Bon PDF** (STK-049) : modèle officiel, filigrane « NON VALIDÉ » tant que la sortie est demandée, « ANNULÉ » si elle est annulée ; valeurs estimées avant la remise, figées après. |
+| SOR-015 | **Pièces du véhicule** (STK-068, lot 4) : la fiche véhicule affiche, dans l'onglet « Pièces », les lignes des sorties **remises** vers ce véhicule : produit, quantité, quantité retournée, valeur et propriétaire figés à la remise, numéro du bon, date d'intervention, repère et n° de série. Période sur la date d'intervention (moteur des périodes), 20 lignes par page. Exige `vehicules.read` **et** `sorties-stock.read`, dans le périmètre de consultation de SOR-013 (une autre agence ne voit pas les sorties qu'elle ne peut pas consulter). Le statut de retenue s'y ajoutera avec les retenues sur les fiches. |
 
 Les **retenues sur les fiches** du propriétaire (lignes de fiche, comptabilité, espace client)
 arrivent au lot 4 : en lot 3, l'imputation est figée sur la sortie mais n'est encore reportée nulle
@@ -71,6 +72,8 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
 - **Fiche** : statut, bénéficiaire, motif, valeur (estimée puis figée), journal des étapes, lignes,
   retours ; boutons selon les permissions et l'état (Modifier, Valider, Remettre, Annuler,
   Enregistrer un retour, Bon PDF). Si l'utilisateur ne peut pas valider, la raison est affichée.
+- **Fiche véhicule › onglet « Pièces »** (`?tab=pieces`) : voir SOR-015 ; onglet visible avec
+  `sorties-stock.read`.
 
 ## Points d'entrée
 
@@ -86,6 +89,7 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
 | `PATCH /backoffice/stock/sorties/{sortie}/annuler` | Annulation (`motif`) |
 | `POST /backoffice/stock/sorties/{sortie}/retours` | Retour (`ligne_id`, `quantite`, `date`, `motif`) |
 | `GET /backoffice/stock/sorties/{sortie}/pdf` | Bon PDF |
+| `GET /backoffice/vehicules/{vehicule}/pieces` | Pièces remises vers le véhicule (JSON, `periode` ou `date_debut` + `date_fin`, `page`) |
 
 ## Données
 
