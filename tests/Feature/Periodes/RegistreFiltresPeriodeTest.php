@@ -86,6 +86,8 @@ class RegistreFiltresPeriodeTest extends TestCase
         // Espace client : dates libres seulement, date de fin seule acceptée (contrat publié).
         'client.earnings' => 'tests/Feature/ClientDashboardTest.php',
         'client.vehicules.solde' => 'tests/Feature/ClientDashboardTest.php',
+        // Espace client, nouvel endpoint : standard complet (pas de date de fin seule).
+        'client.sorties-stock.mine' => 'tests/Feature/Api/Client/SortiesStockMineTest.php',
     ];
 
     private User $admin;

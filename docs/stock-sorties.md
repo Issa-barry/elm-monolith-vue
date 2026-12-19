@@ -51,8 +51,9 @@ Demandée ──valider──► Validée (quantités réservées) ──remettr
 | SOR-023 | **Fiche créée au besoin** (P-HF) : un propriétaire sans commission sur la période reçoit une fiche pour sa retenue ; si les déductions dépassent les gains, l'excédent est reporté sur sa fiche suivante à la validation de la période (P-NEG, [commissions.md](commissions.md)). |
 | SOR-024 | **Une seule fiche par sortie** (STK-062) : une sortie portée par une fiche d'une autre période n'est jamais reprise ; la validation d'une période est refusée, sous verrou, si l'un de ses bons figure aussi sur une autre fiche. |
 | SOR-025 | **Retours avant que la retenue soit figée** : un retour enregistré tant que la fiche qui porte la retenue est recalculable réduit la retenue (valeur de la sortie moins valeur des retours). |
-| SOR-027 | **Retours après une retenue figée** (STK-065) : quand la fiche qui porte la retenue est figée (période validée ou clôturée, fiche payée ou portant un report), chaque retour qu'elle n'a pas déduit reçoit sa propre ligne « Retour de sortie de stock » (`SORTIE_STOCK_RETOUR`, montant **positif**, libellé « Retour sortie BS-… — immatriculation ») sur la **première période Propriétaire non validée dont la date de fin couvre la date du retour**. La ligne **réduit les déductions, jamais le brut** ; les déductions d'une fiche peuvent devenir négatives et son net dépasser son brut (le propriétaire est remboursé). Retours déduits par la retenue figée : les premiers retours enregistrés dont la somme égale la valeur de la sortie moins le montant retenu ; une validation faite sur un calcul périmé est donc rattrapée. Un retour n'est compensé qu'une fois : la validation est refusée, sous verrou, s'il figure aussi sur une autre fiche. |
 | SOR-026 | **Statut de retenue** affiché sur la fiche de la sortie et dans l'onglet « Pièces » du véhicule : non comptabilisée, en attente de retenue, ou retenue sur la fiche FICHE-…. |
+| SOR-027 | **Retours après une retenue figée** (STK-065) : quand la fiche qui porte la retenue est figée (période validée ou clôturée, fiche payée ou portant un report), chaque retour qu'elle n'a pas déduit reçoit sa propre ligne « Retour de sortie de stock » (`SORTIE_STOCK_RETOUR`, montant **positif**, libellé « Retour sortie BS-… — immatriculation ») sur la **première période Propriétaire non validée dont la date de fin couvre la date du retour**. La ligne **réduit les déductions, jamais le brut** ; les déductions d'une fiche peuvent devenir négatives et son net dépasser son brut (le propriétaire est remboursé). Retours déduits par la retenue figée : les premiers retours enregistrés dont la somme égale la valeur de la sortie moins le montant retenu ; une validation faite sur un calcul périmé est donc rattrapée. Un retour n'est compensé qu'une fois : la validation est refusée, sous verrou, s'il figure aussi sur une autre fiche. |
+| SOR-028 | **Espace client** (STK-067) : le propriétaire voit ses pièces remises (`GET /v1/mobile/sorties-stock/mine`, [contrat](api-espace-client-contract.md)) : sorties remises dont il est le propriétaire figé, produits, quantités, retours, montant retenu et statut de retenue (« À retenir sur une prochaine fiche » ou « Retenue sur la fiche … »). Période sur la date d'intervention. |
 
 **Écriture de la fiche** : quand les retours l'emportent sur les déductions (net supérieur au brut),
 la validation de la fiche **débite** l'avance du propriétaire (467130) de la différence au lieu de la
@@ -61,8 +62,7 @@ la fiche et son PDF montrent alors le total des déductions comme un ajout (« +
 et chaque ligne de retour avec un « + ». Sans effet tant qu'aucune sortie n'est comptabilisée
 (SOR-021).
 
-L'espace client du propriétaire (STK-067) et les écritures comptables des sorties (STK-070 à
-STK-072) restent à livrer ; ces dernières attendent P-CPT.
+Les écritures comptables des sorties (STK-070 à STK-072) restent à livrer : elles attendent P-CPT.
 
 ## Permissions
 
