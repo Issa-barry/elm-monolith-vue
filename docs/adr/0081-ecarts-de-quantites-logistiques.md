@@ -8,7 +8,9 @@
   18/12/2026. Décisions de régularisation, compensation, blocage de l'invalidation (REGUL-006,
   tranché le 18/12/2026 : aussi après un retour régularisé) et permissions codés le 18/12/2026.
   Fenêtre de saisie commune aux quatre étapes (répartition entre motifs, excédent sur le web) codée
-  le 18/12/2026. Reste : contrôle strict de l'API (cf. « Mise en œuvre » dans
+  le 18/12/2026. Applications mobiles (motifs fournis par le serveur, répartition, excédent) et
+  contrôle strict de l'API codés le 19/12/2026 : réglage désactivé par défaut, à activer après
+  vérification de l'usage réel (cf. « Activer le contrôle strict » dans
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
@@ -212,7 +214,9 @@ y compris pour un retour au site source (valeur unitaire de l'entrée du retour)
   après le déploiement ; les excédents se lisent dans le journal.
 - Les écarts antérieurs ne sont pas repris dans le journal ; ils restent lisibles sur les lignes.
 - API mobile : compatibilité ascendante ; contrôle strict activé par un réglage après la mise à
-  jour des téléphones, comme pour l'ADR 0077.
+  jour des téléphones, comme pour l'ADR 0077 (`LOGISTIQUE_ECARTS_API_STRICTS`, code de refus
+  `application_a_mettre_a_jour`). Le détail d'un transfert fournit les motifs, références et
+  plafonds : les applications ne recopient aucune règle.
 
 ## Alternatives écartées
 

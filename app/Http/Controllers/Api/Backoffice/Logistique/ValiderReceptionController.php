@@ -36,7 +36,8 @@ class ValiderReceptionController extends Controller
         $destinationAttendueId = DestinationAttendueReception::lire($request, $transfert);
 
         // Répartition des écarts et excédent envoyés avec la validation (ADR 0081, ECLOG-012) ; sans
-        // elle, l'ancien type et le motif libre de PUT /reception sont convertis.
+        // elle, l'ancien type et le motif libre de PUT /reception sont convertis et tracés, ou
+        // refusés par le contrôle strict (lot 6).
         $request->validate([
             'lignes' => ['sometimes', 'array'],
             'lignes.*.id' => ['required_with:lignes', 'string'],
@@ -47,7 +48,7 @@ class ValiderReceptionController extends Controller
         try {
             // Saisie déjà enregistrée par PUT /reception ; la destination vue et les droits du
             // réceptionnaire sont relus sous le verrou de la transition (ADR 0077).
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user, $request->input('lignes'));
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user, $request->input('lignes'), viaApi: true);
         } catch (ValidationException $e) {
             return DestinationAttendueReception::refus($e);
         }

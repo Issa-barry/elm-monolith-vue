@@ -3,7 +3,9 @@
 namespace App\Http\Resources\Api\Logistique;
 
 use App\Enums\StatutTransfert;
+use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
+use App\Support\Logistique\EcartsTransfertApi;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,6 +14,19 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class TransfertResource extends JsonResource
 {
+    private bool $avecEcarts = false;
+
+    /**
+     * Détail d'un transfert pour les applications (ADR 0081, lot 6) : motifs proposés et, par ligne,
+     * référence, plafond et écart validé. Réservé au détail : une liste n'en a pas besoin.
+     */
+    public function avecEcarts(): static
+    {
+        $this->avecEcarts = true;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         $lignesLoaded = $this->resource->relationLoaded('lignes');
@@ -60,7 +75,11 @@ class TransfertResource extends JsonResource
             'nb_packs_charges' => $lignesLoaded ? (int) $this->lignes->sum('quantite_chargee') : null,
             'nb_packs_recus' => $lignesLoaded ? (int) $this->lignes->sum('quantite_recue') : null,
 
-            'lignes' => TransfertLigneResource::collection($this->whenLoaded('lignes')),
+            'lignes' => $this->whenLoaded('lignes', fn () => $this->avecEcarts
+                ? $this->lignesAvecEcarts($request)
+                : TransfertLigneResource::collection($this->lignes)),
+
+            'motifs_ecart' => $this->when($this->avecEcarts, fn () => EcartsTransfertApi::motifs()),
 
             'validation_reception' => $this->validation_reception,
             'validation_motif' => $this->validation_motif,
@@ -77,5 +96,16 @@ class TransfertResource extends JsonResource
 
             'created_at' => $this->created_at?->toISOString(),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function lignesAvecEcarts(Request $request): array
+    {
+        $ecarts = EcartsTransfertApi::lignes($this->resource);
+
+        return $this->lignes->map(fn (TransfertLigne $ligne) => [
+            ...(new TransfertLigneResource($ligne))->toArray($request),
+            'ecarts' => $ecarts[$ligne->id] ?? null,
+        ])->values()->all();
     }
 }

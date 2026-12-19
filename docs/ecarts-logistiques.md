@@ -16,7 +16,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 |---|---|
 | Sens calculé, plafonds, répartition entre motifs, « Autre » commenté (ECLOG-001 à 007) | en place sur les quatre étapes, web et API |
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
-| Ancienne saisie (type + motif libre) | acceptée et convertie ; le type n'est jamais cru |
+| Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
 | Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place, web (lien « Déclarer un excédent » de chaque ligne de la réception, 18/12/2026) et API |
@@ -24,7 +24,8 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens, répartition entre plusieurs motifs | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, voir « Écran de saisie ») |
 | Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
 | Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | en place (18/12/2026), web seulement |
-| Contrôle strict de l'API activé par un réglage | à venir |
+| Applications mobiles : motifs du serveur, répartition, excédent à la réception (lot 6, 19/12/2026) | codé : `elm-mobile-pro` (réception), `elm-mobile-client` (chargement) ; à publier |
+| Contrôle strict de l'API activé par un réglage (lot 6, 19/12/2026) | codé, **désactivé** par défaut ; à activer selon « Activer le contrôle strict » |
 
 ## Les quatre étapes
 
@@ -296,18 +297,56 @@ les contrôles.
 
 ## API des applications mobiles
 
-Seuls les transferts passent par l'API.
+Seuls les transferts passent par l'API : chargement par l'application des livreurs
+(`elm-mobile-client`), réception par l'application pro (`elm-mobile-pro`). Le serveur reste la seule
+source des motifs, des sens, des plafonds et des règles ; les applications ne recopient aucune liste
+(lot 6, 19/12/2026, `app/Support/Logistique/EcartsTransfertApi.php` et `SaisieEcartsApi.php`).
 
-- Validation (`confirmer-depart`, `valider-reception`) : nouveaux champs par ligne `ecarts[]`
-  (`motif`, `quantite`, `commentaire`) et, à la réception, `quantite_excedent`.
-- Compatibilité tant que le contrôle strict n'est pas activé :
-  - un ancien motif en texte libre devient une seule part « Autre » couvrant l'écart ;
-  - un type `casse` ou `perte` envoyé avec un écart nul est refusé : « Saisissez la quantité reçue
-    en bon état » ;
-  - le type envoyé est ignoré ;
-  - une quantité au-delà du plafond est refusée (422).
+- **Détail d'un transfert** (`GET …/transferts/{id}` du back-office, `GET …/livraisons-transferts/{id}`
+  du livreur) :
+  - `motifs_ecart` : motifs proposés par étape (`chargement_transfert`, `reception_transfert`) et par
+    sens (`surplus`, `manquant`), avec `commentaire_obligatoire` (« Autre ») ;
+  - par ligne, `ecarts.chargement` et `ecarts.reception` : `reference` et `plafond` calculés par le
+    serveur (réception : chargé − retourné), et `ecart`, l'écart validé (sens, motifs avec leur
+    quantité et leur commentaire, `excedent`), ou `null`.
+  Les listes n'exposent ni motifs ni écarts.
+- **Enregistrements intermédiaires** (`PUT …/quantites-chargees`, `PUT …/reception`) : les quantités
+  seulement.
+- **Validation** (`POST …/confirmer-depart`, `POST …/valider-reception`) : par ligne `ecarts[]`
+  (`motif`, `quantite`, `commentaire`), `[]` pour une ligne conforme, et à la réception
+  `quantite_excedent`, `commentaire_excedent`. Le contenu est toujours contrôlé (motifs permis,
+  somme égale à l'écart, « Autre » commenté, plafond), quel que soit le réglage.
+- **Ancien format** (type d'écart choisi, motif en texte libre aux enregistrements intermédiaires,
+  écart validé sans `ecarts[]`) :
+  - contrôle strict désactivé (défaut) : accepté et tracé dans le journal de l'application
+    (« Écart de transfert envoyé par l'API à l'ancien format ») ; un ancien motif libre devient une
+    seule part « Autre » ; un type `casse` ou `perte` avec un écart nul est refusé ; le type envoyé
+    est ignoré ;
+  - contrôle strict activé : refusé en 422 avec le code `application_a_mettre_a_jour` et un message
+    qui demande de mettre à jour l'application. Une ligne conforme n'est jamais refusée faute de
+    répartition ; un type `conforme` sans motif reste accepté aux enregistrements intermédiaires.
+- Les refus de la validation gardent leur message par article (`message`) ; une destination changée
+  garde son code `transfert_destination_changee` (ADR 0077).
+- Double envoi : la validation relit le statut sous verrou ; un second envoi est refusé (422) sans
+  rien écrire.
 - La régularisation se fait sur le web uniquement.
 
+### Activer le contrôle strict
+
+Réglage `LOGISTIQUE_ECARTS_API_STRICTS` (`config/logistique.php`, `false` par défaut). Ordre à suivre,
+sans raccourci, comme pour l'ADR 0077 :
+
+1. Déployer le serveur du lot 6 (compatible avec les applications installées).
+2. Publier les versions d'`elm-mobile-pro` et d'`elm-mobile-client` du lot 6, puis faire mettre à
+   jour les téléphones des équipes.
+3. Vérifier l'usage réel, pas la seule publication : aucun avertissement « Écart de transfert envoyé
+   par l'API à l'ancien format » depuis plusieurs jours de chargements et de réceptions normaux
+   (`grep "ancien format" storage/logs/laravel*.log`) ; pour chaque utilisateur encore tracé
+   (`user_id`, `user_agent`), faire mettre à jour son téléphone.
+4. Passer `LOGISTIQUE_ECARTS_API_STRICTS=true` dans le `.env` du serveur, puis
+   `php artisan config:cache`.
+5. Contrôler les premiers chargements et réceptions par les applications. Retour arrière : repasser
+   le réglage à `false`, puis `php artisan config:cache`.
 ## Non couvert
 
 - Remise en stock de la marchandise refusée par le client (D9, chantier ultérieur ; décision du

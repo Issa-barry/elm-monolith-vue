@@ -9,6 +9,7 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\LivreurCompteResolver;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\SaisieEcarts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class ConfirmerDepartController extends Controller
 
         // Quantités déjà enregistrées par PUT /quantites-chargees ; la répartition des écarts est
         // envoyée avec la validation (ADR 0081, ECLOG-012). Sans elle, l'ancien motif libre est
-        // converti.
+        // converti et tracé, ou refusé par le contrôle strict (lot 6).
         $request->validate([
             'lignes' => ['sometimes', 'array'],
             'lignes.*.id' => ['required_with:lignes', 'string'],
@@ -41,9 +42,9 @@ class ConfirmerDepartController extends Controller
         ]);
 
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT, ecarts: $request->input('lignes'));
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT, ecarts: $request->input('lignes'), viaApi: true);
         } catch (ValidationException $e) {
-            return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
+            return SaisieEcartsApi::refus($e);
         }
 
         // Étape tracée par le service, dans sa transaction (TracabiliteEtapesTransfert).
