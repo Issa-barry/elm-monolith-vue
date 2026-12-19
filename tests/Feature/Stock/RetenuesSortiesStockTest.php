@@ -325,6 +325,27 @@ class RetenuesSortiesStockTest extends TestCase
         $this->assertSame(1000.0, (float) $fiche->montant_net);
     }
 
+    public function test_le_pdf_d_une_fiche_dont_les_retours_l_emportent_affiche_un_ajout(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        $this->fiche($p1)->update(['montant_paye' => 1]);
+        $this->retour($sortie, 1000, '2026-06-20');
+        $this->calculer($p2);
+
+        $html = view('pdf.paiement_fiche', [
+            'fiche' => $this->fiche($p2)->load('periode'),
+            'org' => $this->org,
+            'generated_at' => now(),
+            'printed_by' => 'Test',
+        ])->render();
+
+        $this->assertStringContainsString('+ 1 000', $html);
+        $this->assertStringNotContainsString('- -', $html);
+    }
+
     public function test_un_retour_deja_deduit_par_la_retenue_figee_n_est_pas_compense(): void
     {
         $sortie = $this->sortie(3000);

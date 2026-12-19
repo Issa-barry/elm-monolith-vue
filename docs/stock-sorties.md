@@ -56,8 +56,10 @@ Demandée ──valider──► Validée (quantités réservées) ──remettr
 
 **Écriture de la fiche** : quand les retours l'emportent sur les déductions (net supérieur au brut),
 la validation de la fiche **débite** l'avance du propriétaire (467130) de la différence au lieu de la
-créditer ; la régularisation de clôture d'une fiche non validée suit la même règle. Sans effet tant
-qu'aucune sortie n'est comptabilisée (SOR-021).
+créditer ; la régularisation de clôture d'une fiche non validée suit la même règle. **Affichage** :
+la fiche et son PDF montrent alors le total des déductions comme un ajout (« +1 000 GNF », en vert),
+et chaque ligne de retour avec un « + ». Sans effet tant qu'aucune sortie n'est comptabilisée
+(SOR-021).
 
 L'espace client du propriétaire (STK-067) et les écritures comptables des sorties (STK-070 à
 STK-072) restent à livrer ; ces dernières attendent P-CPT.
