@@ -116,3 +116,9 @@ Tables `sorties_stock`, `sortie_stock_lignes` et `sortie_stock_retours` ; colonn
 `regles_validation_roles.peut_valider_ses_propres_sorties` (faux par défaut, sans écran en V1).
 La migration de données crée les permissions et la règle du super administrateur pour chaque
 organisation ; elle n'active aucune organisation.
+
+**Purge des transactions** (`php artisan transactions:purge`, environnement de formation) : les
+bons de sortie sont effacés avec les ventes et les achats. Les réservations encore actives sont
+libérées, puis les bons, leurs lignes, leurs retours et leurs mouvements de stock sont supprimés.
+Les lignes de fiche qui les retenaient restent, comme celles des commissions effacées. L'activation
+du circuit et les destinations de sortie des catégories, qui sont du paramétrage, sont conservées.
