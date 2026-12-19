@@ -67,6 +67,7 @@ class RegistreFiltresPeriodeTest extends TestCase
         'absences.index' => 'Absences des salariés',
         'packings.index' => 'Packings',
         'stock.sorties.index' => 'Sorties de stock',
+        'stock.transferts.index' => 'Transferts de stock',
     ];
 
     /**

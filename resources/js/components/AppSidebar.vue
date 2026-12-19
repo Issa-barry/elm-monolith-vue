@@ -400,6 +400,13 @@ const mainNavItems = computed((): NavItem[] => {
                 href: '/backoffice/stock/sorties',
             });
         }
+        // Transferts de stock entre sites (ADR 0079, lot 5), indépendants du circuit des sorties.
+        if (can('transferts-stock.read')) {
+            produitsSousItems.push({
+                title: 'Transferts de stock',
+                href: '/backoffice/stock/transferts',
+            });
+        }
         if (can('categories.read')) {
             produitsSousItems.push({
                 title: 'Catégories',

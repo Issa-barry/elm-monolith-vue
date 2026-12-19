@@ -4,11 +4,13 @@ namespace App\Services\Stock;
 
 use App\Enums\NatureValorisation;
 use App\Enums\StatutTransfert;
+use App\Enums\StatutTransfertStock;
 use App\Models\CommandeAchat;
 use App\Models\MouvementStock;
 use App\Models\Produit;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
+use App\Models\TransfertStockLigne;
 use App\Models\User;
 use App\Models\ValorisationOuverture;
 use App\Models\VarianteStock;
@@ -153,9 +155,20 @@ class ValorisationStockService
      * Quantité en transit d'une variante (STK-020, STK-031) : pour chaque ligne d'un transfert
      * logistique parti et non réceptionné, quantité sortie du site source moins quantité revenue au
      * site source. Une ligne réceptionnée n'est plus en transit : ce qui n'a pas été reçu est une
-     * perte.
+     * perte. S'y ajoutent les transferts de stock expédiés et non reçus (lot 5) : toute leur quantité
+     * expédiée.
      */
     public static function quantiteEnTransit(string $varianteId, string $organizationId): int
+    {
+        return self::quantiteEnTransitLogistique($varianteId, $organizationId)
+            + (int) TransfertStockLigne::query()
+                ->where('produit_variante_id', $varianteId)
+                ->where('organization_id', $organizationId)
+                ->whereHas('transfert', fn ($q) => $q->where('statut', StatutTransfertStock::EXPEDIE->value))
+                ->sum('qte_expediee');
+    }
+
+    private static function quantiteEnTransitLogistique(string $varianteId, string $organizationId): int
     {
         $sortie = MouvementStock::query()
             ->selectRaw('COALESCE(SUM(mouvements_stock.quantite), 0)')
