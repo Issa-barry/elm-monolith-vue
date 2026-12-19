@@ -8173,9 +8173,156 @@
                         ]
                     },
                     "lignes": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/TransfertLigneResource"
+                        "anyOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "variante_id": {
+                                            "type": "string"
+                                        },
+                                        "produit_nom": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "variante_libelle": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "sku": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "produit_image_url": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_demandee": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_chargee": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "motif_ecart_chargement": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_recue": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        },
+                                        "quantite_retournee": {
+                                            "type": "integer"
+                                        },
+                                        "ecart_type": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "ecart_label": {
+                                            "type": "string"
+                                        },
+                                        "ecart": {
+                                            "type": "string"
+                                        },
+                                        "ecart_motif": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "reception_complete": {
+                                            "type": "boolean"
+                                        },
+                                        "ecarts": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {}
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "variante_id",
+                                        "produit_nom",
+                                        "variante_libelle",
+                                        "sku",
+                                        "produit_image_url",
+                                        "quantite_demandee",
+                                        "quantite_chargee",
+                                        "motif_ecart_chargement",
+                                        "quantite_recue",
+                                        "quantite_retournee",
+                                        "ecart_type",
+                                        "ecart_label",
+                                        "ecart",
+                                        "ecart_motif",
+                                        "reception_complete",
+                                        "ecarts"
+                                    ]
+                                }
+                            },
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/TransfertLigneResource"
+                                }
+                            }
+                        ]
+                    },
+                    "motifs_ecart": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "value": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "commentaire_obligatoire": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "value",
+                                        "label",
+                                        "commentaire_obligatoire"
+                                    ]
+                                }
+                            }
                         }
                     },
                     "validation_reception": {
