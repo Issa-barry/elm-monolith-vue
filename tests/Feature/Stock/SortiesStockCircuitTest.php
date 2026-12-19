@@ -512,6 +512,27 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
     }
 
+    public function test_la_purge_des_transactions_efface_les_bons_de_sortie_et_libere_leurs_reservations(): void
+    {
+        $remise = $this->sortieRemise();
+        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $remise), [
+            'ligne_id' => $remise->lignes->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+        ])->assertSessionHasNoErrors();
+        $this->demander(quantite: 2)->assertSessionHasNoErrors();
+        $validee = $this->derniereSortie();
+        $this->valider($validee)->assertSessionHasNoErrors();
+        $this->assertSame(2, (int) $this->stock($this->pneu)->qte_reservee);
+
+        $this->artisan('transactions:purge', ['--organization' => $this->org->id, '--force' => true])->assertSuccessful();
+
+        $this->assertSame(0, SortieStock::count());
+        $this->assertSame(0, SortieStockLigne::count());
+        $this->assertSame(0, SortieStockRetour::count());
+        $this->assertSame(0, MouvementStock::whereIn('source_type', [SortieStockLigne::class, SortieStockRetour::class])->count());
+        $this->assertSame(0, StockReservation::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+    }
+
     public function test_un_retour_reintegre_le_stock_a_la_valeur_de_la_sortie(): void
     {
         $sortie = $this->sortieRemise(3);
