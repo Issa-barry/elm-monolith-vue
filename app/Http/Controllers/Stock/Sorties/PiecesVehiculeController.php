@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
 use App\Models\Vehicule;
+use App\Services\Stock\RetenuesSortiesStockService;
 use App\Support\Periodes\Periode;
 use App\Support\Stock\Sorties\PerimetreConsultationSorties;
 use Illuminate\Http\JsonResponse;
@@ -76,6 +77,8 @@ class PiecesVehiculeController extends Controller
             // Valeur figée à la remise (STK-046) ; null pour une variante sans valorisation.
             'valeur' => $ligne->montant !== null ? (float) $ligne->montant : null,
             'proprietaire_nom' => $sortie->proprietaire_nom,
+            // Statut de retenue sur les fiches du propriétaire (STK-064).
+            'retenue' => app(RetenuesSortiesStockService::class)->libelle($sortie),
         ];
     }
 }

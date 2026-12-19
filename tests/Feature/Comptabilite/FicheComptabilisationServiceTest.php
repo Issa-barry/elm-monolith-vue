@@ -104,6 +104,58 @@ class FicheComptabilisationServiceTest extends TestCase
         $this->assertArrayNotHasKey('467110', $lignes->all());
     }
 
+    /**
+     * @test
+     *
+     * Retours de pièces supérieurs aux déductions (ADR 0079, STK-065) : le net dépasse le brut,
+     * l'avance est débitée de la différence au lieu d'être créditée.
+     */
+    public function fiche_dont_les_retours_l_emportent_debite_l_avance(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 5000, -1000);
+
+        $lignes = app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche)
+            ->lignes()->with('compte')->get()->keyBy(fn ($l) => $l->compte->numero);
+
+        $this->assertEquals(5000.0, (float) $lignes['622100']->debit);
+        $this->assertEquals(1000.0, (float) $lignes['467130']->debit);
+        $this->assertEquals(6000.0, (float) $lignes['467110']->credit);
+    }
+
+    /** @test */
+    public function fiche_sans_gain_portant_un_retour_engage_la_dette_sans_charge(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $fiche = $this->fiche($org, 'proprietaire', $proprietaire, 0, -1000, '2026-08-01', '2026-08-31');
+
+        $lignes = app(FicheComptabilisationService::class)->comptabiliserFicheValidee($fiche)
+            ->lignes()->with('compte')->get()->keyBy(fn ($l) => $l->compte->numero);
+
+        $this->assertCount(2, $lignes);
+        $this->assertEquals(1000.0, (float) $lignes['467130']->debit);
+        $this->assertEquals(1000.0, (float) $lignes['467110']->credit);
+    }
+
+    /** @test */
+    public function regularisation_de_cloture_d_une_fiche_dont_les_retours_l_emportent_est_equilibree(): void
+    {
+        $org = $this->makeOrg();
+        $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
+        $this->fiche($org, 'proprietaire', $proprietaire, 0, -1000, '2026-08-01', '2026-08-31');
+
+        $periodeComptable = app(PeriodeComptableResolver::class)->resolveOrCreate($org->id, Carbon::parse('2026-08-15'));
+        $regularisees = app(RegularisationClotureService::class)->cloturerPeriode($periodeComptable, null);
+
+        $this->assertCount(1, $regularisees);
+        $lignes = PieceComptable::findOrFail($regularisees[0])->lignes()->get();
+        $this->assertCount(2, $lignes);
+        $this->assertEqualsWithDelta((float) $lignes->sum('debit'), (float) $lignes->sum('credit'), 0.001);
+        $this->assertEqualsWithDelta(1000.0, (float) $lignes->sum('debit'), 0.001);
+    }
+
     /** @test */
     public function fiche_sans_gain_n_ecrit_aucune_piece(): void
     {
