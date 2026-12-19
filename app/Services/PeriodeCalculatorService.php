@@ -482,11 +482,17 @@ class PeriodeCalculatorService
                 ->selectRaw('COUNT(*) as n, SUM(montant) as s, MAX(updated_at) as m')->first();
         }
 
+        // Retenues des bons de sortie (ADR 0079) : prises en compte seulement quand il y en a, pour
+        // ne pas changer l'empreinte des périodes existantes (sinon toutes seraient recalculées).
+        // Empreinte de détection de changement, sans usage de sécurité.
         $sorties = $periode->type === TypePeriodePaiement::PROPRIETAIRE
             ? app(RetenuesSortiesStockService::class)->empreinte($periode)
-            : null;
+            : [];
+        if (collect($sorties)->contains(fn (?array $e) => (int) ($e['n'] ?? 0) > 0)) {
+            return hash('xxh128', json_encode([$commParts, $logParts, $depenses, $depensesVehicule, $sorties]));
+        }
 
-        return md5(json_encode([$commParts, $logParts, $depenses, $depensesVehicule, $sorties]));
+        return md5(json_encode([$commParts, $logParts, $depenses, $depensesVehicule]));
     }
 
     private function calculerLivreurs(PaiementPeriode $periode): int

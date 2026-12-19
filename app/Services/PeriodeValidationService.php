@@ -92,44 +92,7 @@ class PeriodeValidationService
         // Tout ou rien : une période ne passe jamais « Validée » sans que ses commissions soient
         // activées. Le 17/10/2026, une requête interrompue en pleine activation avait laissé
         // PAY-202610-P1-LIV validée avec 2 258 commissions encore « À valider ».
-        $validee = DB::transaction(function () use ($periode, $user, $automatique) {
-            // Verrou + relecture : deux validations simultanées (clic et validation automatique,
-            // ou deux onglets) ne valident et n'auditent la période qu'une seule fois.
-            $etatActuel = PaiementPeriode::whereKey($periode->id)->lockForUpdate()->first(['id', 'statut'])?->statut;
-            if ($etatActuel !== StatutPeriodePaiement::CALCULEE) {
-                return false;
-            }
-
-            // Un bon de sortie n'est retenu que sur une seule fiche (ADR 0079, STK-062), relu sous verrou.
-            $enDouble = app(RetenuesSortiesStockService::class)->enDoublePourPeriode($periode);
-            if ($enDouble !== []) {
-                return $enDouble;
-            }
-
-            $periode->update([
-                'statut' => StatutPeriodePaiement::VALIDEE->value,
-                'validated_by' => $user?->id,
-                'validated_at' => now(),
-            ]);
-
-            $this->reporterNetsNegatifs($periode);
-
-            // Seul moment où les commissions encore CREEE de cette période deviennent
-            // payables — cf. CommissionAdjustmentService::activerCommissionsCreees().
-            $nbCommissionsActivees = CommissionAdjustmentService::activerCommissionsCreees($periode)
-                + CommissionAdjustmentService::activerCommissionsLogistiqueCreees($periode);
-
-            app(AuditLogService::class)->record($periode, AuditEvent::VALIDATED, $user, null, null, [
-                'module' => 'periodes_paiement',
-                'site_id' => $periode->site_id,
-                'automatique' => $automatique,
-                'description' => $automatique
-                    ? "Période {$periode->reference} validée automatiquement : toutes ses commissions sont validées ({$nbCommissionsActivees} commission(s) activée(s))"
-                    : "Période {$periode->reference} validée ({$nbCommissionsActivees} commission(s) de vente activée(s))",
-            ]);
-
-            return true;
-        });
+        $validee = DB::transaction(fn () => $this->validerSousVerrou($periode, $user, $automatique));
 
         if (is_array($validee)) {
             return 'Impossible de valider : le(s) bon(s) de sortie '.implode(', ', $validee).' figure(nt) déjà sur une autre fiche. Recalculez la période.';
@@ -156,6 +119,52 @@ class PeriodeValidationService
         }
 
         return null;
+    }
+
+    /**
+     * Passage à « Validée », sous verrou, dans la transaction de valider().
+     *
+     * @return bool|list<string> faux si la période n'est plus calculée ; numéros des bons de sortie
+     *                           déjà portés par une autre fiche
+     */
+    private function validerSousVerrou(PaiementPeriode $periode, ?User $user, bool $automatique): bool|array
+    {
+        // Verrou + relecture : deux validations simultanées (clic et validation automatique,
+        // ou deux onglets) ne valident et n'auditent la période qu'une seule fois.
+        $etatActuel = PaiementPeriode::whereKey($periode->id)->lockForUpdate()->first(['id', 'statut'])?->statut;
+        if ($etatActuel !== StatutPeriodePaiement::CALCULEE) {
+            return false;
+        }
+
+        // Un bon de sortie n'est retenu que sur une seule fiche (ADR 0079, STK-062), relu sous verrou.
+        $enDouble = app(RetenuesSortiesStockService::class)->enDoublePourPeriode($periode);
+        if ($enDouble !== []) {
+            return $enDouble;
+        }
+
+        $periode->update([
+            'statut' => StatutPeriodePaiement::VALIDEE->value,
+            'validated_by' => $user?->id,
+            'validated_at' => now(),
+        ]);
+
+        $this->reporterNetsNegatifs($periode);
+
+        // Seul moment où les commissions encore CREEE de cette période deviennent
+        // payables — cf. CommissionAdjustmentService::activerCommissionsCreees().
+        $nbCommissionsActivees = CommissionAdjustmentService::activerCommissionsCreees($periode)
+            + CommissionAdjustmentService::activerCommissionsLogistiqueCreees($periode);
+
+        app(AuditLogService::class)->record($periode, AuditEvent::VALIDATED, $user, null, null, [
+            'module' => 'periodes_paiement',
+            'site_id' => $periode->site_id,
+            'automatique' => $automatique,
+            'description' => $automatique
+                ? "Période {$periode->reference} validée automatiquement : toutes ses commissions sont validées ({$nbCommissionsActivees} commission(s) activée(s))"
+                : "Période {$periode->reference} validée ({$nbCommissionsActivees} commission(s) de vente activée(s))",
+        ]);
+
+        return true;
     }
 
     /**
