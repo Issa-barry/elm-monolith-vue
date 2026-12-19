@@ -105,13 +105,13 @@ function onPeriode(valeur: string | null): void {
     periodeChoisie.value = valeur;
     // Une période personnalisée n'interroge le serveur qu'une fois les deux dates saisies.
     if (valeur !== PERSONNALISEE) {
-        charger(1);
+        void charger(1);
     }
 }
 
 function appliquerDates(): void {
     if (dateDebut.value && dateFin.value) {
-        charger(1);
+        void charger(1);
     }
 }
 
