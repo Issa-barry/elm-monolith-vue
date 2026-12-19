@@ -75,20 +75,23 @@ class FicheComptabilisationService
         // la fiche ne doit rien (net 0) et l'excédent est reporté sur la fiche suivante (ADR 0010,
         // ADR 0079 STK-066) : il reste au débit de l'avance jusqu'à la fiche qui l'impute (ligne
         // REPORT). Créditer l'avance du total des déductions déséquilibrait la pièce, refusée.
+        // Quand des retours de pièces l'emportent sur les déductions (ADR 0079, STK-065), le net
+        // dépasse le brut : l'avance est débitée de la différence au lieu d'être créditée.
         $brut = (float) $fiche->montant_brut;
         $net = (float) $fiche->montant_net;
         $deductionsAppliquees = round($brut - $net, 2);
-        if ($brut <= 0.009) {
+        if ($brut <= 0.009 && $net <= 0.009) {
             return null;
         }
 
-        $lignes = [
-            [
+        $lignes = [];
+        if ($brut > 0.009) {
+            $lignes[] = [
                 'role' => 'charge_commission',
                 'sens' => 'debit',
                 'montant' => $brut,
-            ],
-        ];
+            ];
+        }
 
         if ($net > 0.009) {
             $lignes[] = [
@@ -100,11 +103,11 @@ class FicheComptabilisationService
             ];
         }
 
-        if ($deductionsAppliquees > 0.009) {
+        if (abs($deductionsAppliquees) > 0.009) {
             $lignes[] = [
                 'role' => 'avance_tiers_'.$fiche->beneficiaire_type,
-                'sens' => 'credit',
-                'montant' => $deductionsAppliquees,
+                'sens' => $deductionsAppliquees > 0 ? 'credit' : 'debit',
+                'montant' => abs($deductionsAppliquees),
                 'tiers_type' => $fiche->beneficiaire_type,
                 'tiers_model' => $beneficiaire,
             ];

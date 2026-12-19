@@ -23,6 +23,7 @@ use App\Models\Prestataire;
 use App\Models\Proprietaire;
 use App\Models\Site;
 use App\Models\SortieStock;
+use App\Models\SortieStockRetour;
 use App\Services\Commission\AgencePayeuseCommissionService;
 use App\Services\Commission\FicheSiteResponsableService;
 use App\Services\Comptabilite\ReportRetenuesService;
@@ -634,8 +635,10 @@ class PeriodeCalculatorService
         // Retenues des bons de sortie (ADR 0079, STK-060 à STK-064) : P-HF, un propriétaire qui n'a
         // qu'une retenue en attente reçoit quand même sa fiche.
         $retenues = app(RetenuesSortiesStockService::class)->pourPeriode($periode)->groupBy('proprietaire_id');
+        // Retours d'une pièce dont la retenue est déjà figée : compensés sur cette période (STK-065).
+        $retoursSorties = app(RetenuesSortiesStockService::class)->retoursACompenser($periode)->groupBy('sortie.proprietaire_id');
 
-        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->merge($retenues->keys())->unique();
+        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->merge($retenues->keys())->merge($retoursSorties->keys())->unique();
 
         $count = 0;
 
@@ -721,6 +724,18 @@ class PeriodeCalculatorService
                     'ordre' => $ordre++,
                 ]);
                 $siteRetenue ??= $sortie->vehicule?->site_id;
+            }
+
+            foreach ($retoursSorties->get($proprietaireId, collect()) as $retour) {
+                $lignes->push([
+                    'source_type' => SortieStockRetour::class,
+                    'source_id' => $retour->id,
+                    'type_ligne' => TypeLignePaiement::SORTIE_STOCK_RETOUR->value,
+                    'libelle' => "Retour sortie {$retour->sortie->numero} — {$retour->sortie->vehicule_immatriculation}",
+                    'montant' => (float) $retour->montant,
+                    'ordre' => $ordre++,
+                ]);
+                $siteRetenue ??= $retour->sortie->vehicule?->site_id;
             }
 
             if ($lignes->isEmpty()) {
@@ -1107,8 +1122,7 @@ class PeriodeCalculatorService
         $figees = $this->figeesParBeneficiaire->get("{$type}:{$beneficiaireId}", collect());
         $estComplement = $figees->isNotEmpty();
 
-        $brut = (float) $lignes->where('montant', '>', 0)->sum('montant');
-        $deductions = abs((float) $lignes->where('montant', '<', 0)->sum('montant'));
+        ['brut' => $brut, 'deductions' => $deductions] = TypeLignePaiement::totaux($lignes);
         $net = $brut - $deductions;
         $aReporter = $net < 0 && ($estComplement || $reports->isNotEmpty()) ? round(-$net, 2) : 0.0;
 

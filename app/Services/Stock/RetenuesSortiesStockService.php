@@ -5,12 +5,14 @@ namespace App\Services\Stock;
 use App\Enums\DestinationSortie;
 use App\Enums\StatutPeriodePaiement;
 use App\Enums\StatutSortieStock;
+use App\Enums\TypeLignePaiement;
 use App\Enums\TypePeriodePaiement;
 use App\Models\PaiementFiche;
 use App\Models\PaiementFicheLigne;
 use App\Models\PaiementPeriode;
 use App\Models\SortieStock;
 use App\Models\SortieStockRetour;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -26,7 +28,9 @@ use Illuminate\Support\Collection;
  * - Elle entre sur la **première période Propriétaire non validée dont la date de fin couvre sa date
  *   d'intervention** (P-PER), sans jamais rouvrir une période validée, et crée la fiche du
  *   propriétaire s'il n'en a pas (P-HF).
- * - Un retour enregistré avant la validation de la fiche réduit la retenue (STK-065).
+ * - Un retour enregistré avant que la retenue soit figée réduit la ligne de la sortie ; un retour
+ *   enregistré après (période validée, fiche payée) est compensé sur la fiche suivante par une ligne
+ *   « Retour de sortie de stock » positive, qui réduit les déductions (STK-065).
  */
 class RetenuesSortiesStockService
 {
@@ -50,12 +54,7 @@ class RetenuesSortiesStockService
             return collect();
         }
 
-        $periodesAnterieuresOuvertes = PaiementPeriode::where('organization_id', $periode->organization_id)
-            ->where('type', TypePeriodePaiement::PROPRIETAIRE->value)
-            ->whereNotIn('statut', [StatutPeriodePaiement::VALIDEE->value, StatutPeriodePaiement::CLOTUREE->value])
-            ->where('id', '!=', $periode->id)
-            ->whereDate('date_fin', '<', $periode->date_fin->toDateString())
-            ->get(['id', 'date_fin']);
+        $periodesAnterieuresOuvertes = $this->periodesAnterieuresOuvertes($periode);
 
         return $this->eligibles($periode->organization_id)
             ->whereDate('date_intervention', '<=', $periode->date_fin->toDateString())
@@ -73,9 +72,58 @@ class RetenuesSortiesStockService
             ->orderBy('numero')
             ->get()
             // P-PER : une période ouverte antérieure qui couvre la date d'intervention passe avant.
-            ->reject(fn (SortieStock $s) => $periodesAnterieuresOuvertes->contains(
-                fn (PaiementPeriode $p) => $p->date_fin->toDateString() >= $s->date_intervention->toDateString(),
-            ))
+            ->reject(fn (SortieStock $s) => $this->couverteAvant($periodesAnterieuresOuvertes, $s->date_intervention))
+            ->values();
+    }
+
+    /**
+     * Retours à compenser sur les fiches de cette période (STK-065) : retours d'une sortie dont la
+     * retenue est **figée** (période validée ou clôturée, fiche payée ou portant un report) et que
+     * cette retenue n'a pas déduits. La ligne figée a déduit les retours enregistrés avant son
+     * dernier calcul : les premiers retours, dans l'ordre d'enregistrement, dont la somme égale la
+     * valeur de la sortie moins le montant retenu. Les suivants sont compensés, chacun une seule
+     * fois, sur la première période non validée dont la date de fin couvre la date du retour.
+     *
+     * @return Collection<int, SortieStockRetour> retours, sortie chargée
+     */
+    public function retoursACompenser(PaiementPeriode $periode): Collection
+    {
+        if ($periode->type !== TypePeriodePaiement::PROPRIETAIRE || $periode->isValidee() || $periode->isCloturee()) {
+            return collect();
+        }
+
+        $fin = $periode->date_fin->toDateString();
+        $sorties = $this->eligibles($periode->organization_id)
+            ->whereHas('retours', fn ($q) => $q->whereDate('date', '<=', $fin))
+            ->with(['retours' => fn ($q) => $q->orderBy('id'), 'vehicule:id,site_id'])
+            ->get();
+        if ($sorties->isEmpty()) {
+            return collect();
+        }
+
+        $retenuesFigees = PaiementFicheLigne::where('source_type', SortieStock::class)
+            ->where('type_ligne', TypeLignePaiement::SORTIE_STOCK->value)
+            ->whereIn('source_id', $sorties->modelKeys())
+            ->whereHas('fiche')
+            ->with('fiche.periode')
+            ->get()
+            ->filter(fn (PaiementFicheLigne $l) => $l->fiche->estFigee() || $l->fiche->periode->isValidee() || $l->fiche->periode->isCloturee())
+            ->keyBy('source_id');
+
+        $dejaCompenses = PaiementFicheLigne::where('source_type', SortieStockRetour::class)
+            ->whereIn('source_id', $sorties->flatMap->retours->pluck('id'))
+            ->whereHas('fiche', fn ($q) => $q->where('periode_id', '!=', $periode->id))
+            ->pluck('source_id')
+            ->flip();
+        $periodesAnterieuresOuvertes = $this->periodesAnterieuresOuvertes($periode);
+
+        return $sorties
+            ->filter(fn (SortieStock $s) => $retenuesFigees->has($s->id))
+            ->flatMap(fn (SortieStock $s) => $this->retoursNonDeduits($s, (float) $retenuesFigees->get($s->id)->montant)
+                ->each(fn (SortieStockRetour $r) => $r->setRelation('sortie', $s)))
+            ->reject(fn (SortieStockRetour $r) => $dejaCompenses->has($r->id)
+                || $r->date->toDateString() > $fin
+                || $this->couverteAvant($periodesAnterieuresOuvertes, $r->date))
             ->values();
     }
 
@@ -100,6 +148,14 @@ class RetenuesSortiesStockService
             (clone $sorties)->selectRaw('COUNT(*) as n, SUM(montant) as s, MAX(updated_at) as m')->first()?->toArray(),
             SortieStockRetour::whereIn('sortie_stock_id', (clone $sorties)->select('id'))
                 ->selectRaw('COUNT(*) as n, SUM(montant) as s, MAX(created_at) as m')->first()?->toArray(),
+            // Une retenue qui se fige (période validée, fiche payée) rend ses retours à compenser.
+            PaiementFicheLigne::where('source_type', SortieStock::class)
+                ->where('type_ligne', TypeLignePaiement::SORTIE_STOCK->value)
+                ->whereIn('source_id', (clone $sorties)->select('id'))
+                ->whereHas('fiche', fn ($q) => $q->where('montant_paye', '>', 0)
+                    ->orWhere('report_a_deduire', '>', 0)
+                    ->orWhereHas('periode', fn ($p) => $p->whereIn('statut', [StatutPeriodePaiement::VALIDEE->value, StatutPeriodePaiement::CLOTUREE->value])))
+                ->selectRaw('COUNT(*) as n, SUM(montant) as s')->first()?->toArray(),
         ];
     }
 
@@ -142,29 +198,73 @@ class RetenuesSortiesStockService
     }
 
     /**
-     * Sorties de la période portées aussi par une fiche d'une autre période : la validation est
-     * refusée plutôt que de retenir deux fois (contrôle sous verrou, STK-062).
+     * Sorties (ou retours de sortie) de la période portés aussi par une fiche d'une autre période :
+     * la validation est refusée plutôt que de retenir ou de compenser deux fois (contrôle sous
+     * verrou, STK-062, STK-065).
      *
      * @return list<string> numéros des bons concernés
      */
     public function enDoublePourPeriode(PaiementPeriode $periode): array
     {
         $ficheIds = $periode->fiches()->pluck('id');
-        $ids = PaiementFicheLigne::whereIn('fiche_id', $ficheIds)
-            ->where('source_type', SortieStock::class)
+        $enDouble = fn (string $sourceType) => PaiementFicheLigne::where('source_type', $sourceType)
+            ->whereIn('source_id', PaiementFicheLigne::whereIn('fiche_id', $ficheIds)->where('source_type', $sourceType)->select('source_id'))
+            ->whereNotIn('fiche_id', $ficheIds)
+            ->whereHas('fiche')
             ->pluck('source_id');
-        if ($ids->isEmpty()) {
+
+        $sortieIds = $enDouble(SortieStock::class)
+            ->merge(SortieStockRetour::whereIn('id', $enDouble(SortieStockRetour::class))->pluck('sortie_stock_id'))
+            ->unique();
+        if ($sortieIds->isEmpty()) {
             return [];
         }
 
-        $enDouble = PaiementFicheLigne::where('source_type', SortieStock::class)
-            ->whereIn('source_id', $ids)
-            ->whereNotIn('fiche_id', $ficheIds)
-            ->whereHas('fiche')
-            ->pluck('source_id')
-            ->unique();
+        return SortieStock::whereIn('id', $sortieIds)->orderBy('numero')->pluck('numero')->all();
+    }
 
-        return SortieStock::whereIn('id', $enDouble)->orderBy('numero')->pluck('numero')->all();
+    /**
+     * Retours non déduits par la retenue figée : la retenue a déduit le plus long début de la
+     * liste (ordre d'enregistrement) dont la somme ne dépasse pas la valeur de la sortie moins le
+     * montant retenu ($montantLigne, négatif).
+     *
+     * @return Collection<int, SortieStockRetour>
+     */
+    private function retoursNonDeduits(SortieStock $sortie, float $montantLigne): Collection
+    {
+        $deduit = round((float) $sortie->montant + $montantLigne, 2);
+        $cumul = 0.0;
+        $debut = true;
+
+        return $sortie->retours->filter(function (SortieStockRetour $r) use (&$cumul, &$debut, $deduit) {
+            if ($debut && $cumul + (float) $r->montant <= $deduit + 0.009) {
+                $cumul += (float) $r->montant;
+
+                return false;
+            }
+            $debut = false;
+
+            return true;
+        })->values();
+    }
+
+    /** @return Collection<int, PaiementPeriode> périodes Propriétaire non validées qui finissent avant celle-ci */
+    private function periodesAnterieuresOuvertes(PaiementPeriode $periode): Collection
+    {
+        return PaiementPeriode::where('organization_id', $periode->organization_id)
+            ->where('type', TypePeriodePaiement::PROPRIETAIRE->value)
+            ->whereNotIn('statut', [StatutPeriodePaiement::VALIDEE->value, StatutPeriodePaiement::CLOTUREE->value])
+            ->where('id', '!=', $periode->id)
+            ->whereDate('date_fin', '<', $periode->date_fin->toDateString())
+            ->get(['id', 'date_fin']);
+    }
+
+    /** P-PER : une période ouverte antérieure qui couvre la date passe avant. */
+    private function couverteAvant(Collection $periodesAnterieuresOuvertes, CarbonInterface $date): bool
+    {
+        return $periodesAnterieuresOuvertes->contains(
+            fn (PaiementPeriode $p) => $p->date_fin->toDateString() >= $date->toDateString(),
+        );
     }
 
     /** @return Builder<SortieStock> */

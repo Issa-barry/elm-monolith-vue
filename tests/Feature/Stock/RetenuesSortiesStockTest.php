@@ -32,7 +32,8 @@ use Tests\TestCase;
  * Retenues des bons de sortie sur les fiches Propriétaire (ADR 0079, lot 4, STK-060 à STK-065) :
  * seules les sorties comptabilisées entrent dans la file (STK-071, comptabilisation en attente de
  * P-CPT), sur la première période ouverte qui couvre la date d'intervention (P-PER), en créant la
- * fiche si besoin (P-HF), une seule fois, diminuées des retours.
+ * fiche si besoin (P-HF), une seule fois, diminuées des retours ; un retour postérieur à une
+ * retenue figée est compensé sur la fiche suivante (STK-065).
  */
 class RetenuesSortiesStockTest extends TestCase
 {
@@ -271,6 +272,153 @@ class RetenuesSortiesStockTest extends TestCase
 
         $this->assertStringContainsString('BS-100626-001', (string) $message);
         $this->assertSame(StatutPeriodePaiement::CALCULEE, $p1->fresh()->statut);
+    }
+
+    // ── Retour après une retenue figée (STK-065) ──────────────────────────────
+
+    public function test_un_retour_apres_validation_est_compense_sur_la_fiche_suivante(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p1->refresh(), null));
+
+        $retour = $this->retour($sortie, 1000, '2026-06-20');
+        $this->assertTrue(app(PeriodeCalculatorService::class)->needsRecalcul($p2->refresh()));
+        $this->calculer($p2);
+        $this->calculer($p2);
+
+        $fiche = $this->fiche($p2);
+        $compensation = $fiche->lignes->where('type_ligne', TypeLignePaiement::SORTIE_STOCK_RETOUR)->sole();
+        $this->assertSame(SortieStockRetour::class, $compensation->source_type);
+        $this->assertSame($retour->id, $compensation->source_id);
+        $this->assertSame(1000.0, (float) $compensation->montant);
+        $this->assertSame('Retour sortie BS-100626-001 — RC-1234-A', $compensation->libelle);
+        // Le retour réduit les déductions (report de 3 000 de P1), jamais le brut.
+        $this->assertSame(0.0, (float) $fiche->montant_brut);
+        $this->assertSame(2000.0, (float) $fiche->total_deductions);
+        // La retenue d'origine reste sur la fiche de P1.
+        $this->assertSame('Retenue sur la fiche '.$this->fiche($p1)->reference, $this->libelle($sortie));
+
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p2->refresh(), null));
+        $p3 = $this->periode('2026-07-01', '2026-07-15');
+        $this->calculer($p3);
+        $this->assertSame(1, PaiementFicheLigne::where('source_id', $retour->id)->count(), 'compensé une seule fois');
+    }
+
+    public function test_les_retours_compenses_font_payer_le_proprietaire_quand_ils_l_emportent(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        // Fiche de P1 figée par un paiement : la retenue n'est pas reportée.
+        $this->fiche($p1)->update(['montant_paye' => 1]);
+        $this->retour($sortie, 1000, '2026-06-20');
+
+        $this->calculer($p2);
+
+        $fiche = $this->fiche($p2);
+        $this->assertSame(0.0, (float) $fiche->montant_brut);
+        $this->assertSame(-1000.0, (float) $fiche->total_deductions);
+        $this->assertSame(1000.0, (float) $fiche->montant_net);
+    }
+
+    public function test_un_retour_deja_deduit_par_la_retenue_figee_n_est_pas_compense(): void
+    {
+        $sortie = $this->sortie(3000);
+        $this->retour($sortie, 1000, '2026-06-12');
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        $this->assertSame(-2000.0, (float) $this->fiche($p1)->lignes->sole()->montant);
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p1->refresh(), null));
+
+        $tardif = $this->retour($sortie, 500, '2026-06-22');
+        $this->calculer($p2);
+
+        $compensation = $this->fiche($p2)->lignes->where('type_ligne', TypeLignePaiement::SORTIE_STOCK_RETOUR)->sole();
+        $this->assertSame($tardif->id, $compensation->source_id);
+        $this->assertSame(500.0, (float) $compensation->montant);
+    }
+
+    public function test_un_retour_que_la_retenue_validee_n_a_pas_deduit_est_compense(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        // Retour enregistré puis période validée sans recalcul : la retenue figée vaut 3 000.
+        $retour = $this->retour($sortie, 1000, '2026-06-14');
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p1->refresh(), null));
+        $this->assertSame(-3000.0, (float) $this->fiche($p1)->lignes->sole()->montant);
+
+        $this->calculer($p2);
+
+        $compensation = $this->fiche($p2)->lignes->where('type_ligne', TypeLignePaiement::SORTIE_STOCK_RETOUR)->sole();
+        $this->assertSame($retour->id, $compensation->source_id);
+    }
+
+    public function test_le_retour_attend_la_premiere_periode_ouverte_qui_couvre_sa_date(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $p3 = $this->periode('2026-07-01', '2026-07-15');
+        $this->calculer($p1);
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p1->refresh(), null));
+        $this->retour($sortie, 1000, '2026-06-20');
+
+        // P2, ouverte et antérieure, couvre la date du retour : P3 ne le prend pas.
+        $this->calculer($p3);
+        $this->assertSame(0, PaiementFicheLigne::where('type_ligne', TypeLignePaiement::SORTIE_STOCK_RETOUR->value)->count());
+        $this->calculer($p2);
+        $this->assertSame(1, $this->fiche($p2)->lignes->where('type_ligne', TypeLignePaiement::SORTIE_STOCK_RETOUR)->count());
+    }
+
+    public function test_la_validation_est_refusee_si_un_retour_est_deja_compense_sur_une_autre_fiche(): void
+    {
+        $sortie = $this->sortie(3000);
+        $p1 = $this->periode('2026-06-01', '2026-06-15');
+        $p2 = $this->periode('2026-06-16', '2026-06-30');
+        $this->calculer($p1);
+        $this->assertNull(app(PeriodeValidationService::class)->valider($p1->refresh(), null));
+        $retour = $this->retour($sortie, 1000, '2026-06-20');
+        $this->calculer($p2);
+
+        $p3 = $this->periode('2026-07-01', '2026-07-15', StatutPeriodePaiement::CALCULEE->value);
+        $autre = PaiementFiche::create([
+            'organization_id' => $this->org->id, 'periode_id' => $p3->id, 'reference' => 'FICHE-Y',
+            'beneficiaire_type' => 'proprietaire', 'beneficiaire_id' => $this->proprietaire->id,
+            'beneficiaire_nom' => 'Y', 'montant_brut' => 0, 'total_deductions' => -1000, 'montant_net' => 1000,
+            'montant_paye' => 0, 'statut' => 'a_payer',
+        ]);
+        $autre->lignes()->create([
+            'source_type' => SortieStockRetour::class, 'source_id' => $retour->id,
+            'type_ligne' => TypeLignePaiement::SORTIE_STOCK_RETOUR->value, 'libelle' => 'Doublon', 'montant' => 1000, 'ordre' => 1,
+        ]);
+
+        $message = app(PeriodeValidationService::class)->valider($p2->refresh(), null);
+
+        $this->assertStringContainsString('BS-100626-001', (string) $message);
+    }
+
+    private function retour(SortieStock $sortie, float $montant, string $date): SortieStockRetour
+    {
+        $this->travel(1)->seconds();
+        $ligne = $sortie->lignes()->first() ?? $this->ligne($sortie);
+
+        return SortieStockRetour::create([
+            'organization_id' => $this->org->id,
+            'sortie_stock_id' => $sortie->id,
+            'sortie_stock_ligne_id' => $ligne->id,
+            'quantite' => 1,
+            'date' => $date,
+            'motif' => 'Pièce démontée',
+            'valeur_unitaire' => $montant,
+            'montant' => $montant,
+        ]);
     }
 
     private function ligne(SortieStock $sortie): SortieStockLigne
