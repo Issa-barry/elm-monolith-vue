@@ -36,7 +36,7 @@ class SortieStock extends Model
         'validee_par', 'validee_at', 'montant_estime_validation', 'regle_validation_snapshot',
         'remise_par', 'remise_at', 'annulee_par', 'annulee_at', 'motif_annulation',
         'site_nom', 'vehicule_immatriculation', 'vehicule_categorie', 'proprietaire_id', 'proprietaire_nom',
-        'site_beneficiaire_nom', 'imputation', 'montant',
+        'site_beneficiaire_nom', 'imputation', 'montant', 'comptabilisee_at', 'comptabilisation_erreur',
     ];
 
     protected $appends = ['statut_label'];
@@ -53,6 +53,7 @@ class SortieStock extends Model
             'validee_at' => 'datetime',
             'remise_at' => 'datetime',
             'annulee_at' => 'datetime',
+            'comptabilisee_at' => 'datetime',
             'montant_estime_validation' => 'decimal:2',
             'montant' => 'decimal:2',
             'regle_validation_snapshot' => 'array',

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use App\Services\Stock\DestinationsSortieService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use App\Services\Stock\SortieStockService;
 use App\Support\Stock\EtatStock;
 
@@ -88,6 +89,8 @@ final class PresentationSortieStock
                 SortieStock::IMPUTATION_CHARGE_INTERNE => 'Charge interne',
                 default => null,
             },
+            // Statut de retenue sur les fiches du propriétaire (ADR 0079, STK-064).
+            'retenue_label' => app(RetenuesSortiesStockService::class)->libelle($sortie),
             'montant_estime' => $montantEstime,
             'montant_estime_partiel' => $inconnu,
             'regle_validation' => $sortie->regle_validation_snapshot,

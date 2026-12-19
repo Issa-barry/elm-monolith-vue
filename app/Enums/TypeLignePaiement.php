@@ -14,6 +14,8 @@ enum TypeLignePaiement: string
     case AJUSTEMENT = 'ajustement';
     // Déduction reportée d'une fiche figée (payée) dont le solde était négatif (ADR 0010).
     case REPORT = 'report';
+    // Retenue d'un bon de sortie de stock remis vers un véhicule du bénéficiaire (ADR 0079, STK-062).
+    case SORTIE_STOCK = 'sortie_stock';
 
     public function label(): string
     {
@@ -27,12 +29,13 @@ enum TypeLignePaiement: string
             self::DEPENSE => 'Dépense déduite',
             self::RETENUE => 'Retenue',
             self::AJUSTEMENT => 'Ajustement',
+            self::SORTIE_STOCK => 'Retenue sortie de stock',
         };
     }
 
     public function isDeduction(): bool
     {
-        return in_array($this, [self::AVANCE, self::DEPENSE, self::RETENUE, self::REPORT], true);
+        return in_array($this, [self::AVANCE, self::DEPENSE, self::RETENUE, self::REPORT, self::SORTIE_STOCK], true);
     }
 
     public function isGain(): bool

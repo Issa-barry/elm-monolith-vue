@@ -21,6 +21,7 @@ use App\Models\PieceComptable;
 use App\Models\User;
 use App\Services\Comptabilite\EcritureComptableService;
 use App\Services\Comptabilite\FicheComptabilisationService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -99,6 +100,12 @@ class PeriodeValidationService
                 return false;
             }
 
+            // Un bon de sortie n'est retenu que sur une seule fiche (ADR 0079, STK-062), relu sous verrou.
+            $enDouble = app(RetenuesSortiesStockService::class)->enDoublePourPeriode($periode);
+            if ($enDouble !== []) {
+                return $enDouble;
+            }
+
             $periode->update([
                 'statut' => StatutPeriodePaiement::VALIDEE->value,
                 'validated_by' => $user?->id,
@@ -123,6 +130,10 @@ class PeriodeValidationService
 
             return true;
         });
+
+        if (is_array($validee)) {
+            return 'Impossible de valider : le(s) bon(s) de sortie '.implode(', ', $validee).' figure(nt) déjà sur une autre fiche. Recalculez la période.';
+        }
 
         if (! $validee) {
             return 'Seule une période calculée peut être validée.';

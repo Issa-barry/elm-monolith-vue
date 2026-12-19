@@ -22,9 +22,11 @@ use App\Models\Parrain;
 use App\Models\Prestataire;
 use App\Models\Proprietaire;
 use App\Models\Site;
+use App\Models\SortieStock;
 use App\Services\Commission\AgencePayeuseCommissionService;
 use App\Services\Commission\FicheSiteResponsableService;
 use App\Services\Comptabilite\ReportRetenuesService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use App\Support\Fiches\BeneficiaireFiche;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -479,7 +481,11 @@ class PeriodeCalculatorService
                 ->selectRaw('COUNT(*) as n, SUM(montant) as s, MAX(updated_at) as m')->first();
         }
 
-        return md5(json_encode([$commParts, $logParts, $depenses, $depensesVehicule]));
+        $sorties = $periode->type === TypePeriodePaiement::PROPRIETAIRE
+            ? app(RetenuesSortiesStockService::class)->empreinte($periode)
+            : null;
+
+        return md5(json_encode([$commParts, $logParts, $depenses, $depensesVehicule, $sorties]));
     }
 
     private function calculerLivreurs(PaiementPeriode $periode): int
@@ -625,7 +631,11 @@ class PeriodeCalculatorService
             ->get()
             ->groupBy(fn ($d) => $d->vehiculeBeneficiaire?->proprietaire_id);
 
-        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->unique();
+        // Retenues des bons de sortie (ADR 0079, STK-060 à STK-064) : P-HF, un propriétaire qui n'a
+        // qu'une retenue en attente reçoit quand même sa fiche.
+        $retenues = app(RetenuesSortiesStockService::class)->pourPeriode($periode)->groupBy('proprietaire_id');
+
+        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->merge($retenues->keys())->unique();
 
         $count = 0;
 
@@ -696,11 +706,28 @@ class PeriodeCalculatorService
                 ]);
             }
 
+            $siteRetenue = null;
+            foreach ($retenues->get($proprietaireId, collect()) as $sortie) {
+                $montant = app(RetenuesSortiesStockService::class)->montantRetenu($sortie);
+                if ($montant <= 0) {
+                    continue;
+                }
+                $lignes->push([
+                    'source_type' => SortieStock::class,
+                    'source_id' => $sortie->id,
+                    'type_ligne' => TypeLignePaiement::SORTIE_STOCK->value,
+                    'libelle' => "Sortie {$sortie->numero} — {$sortie->vehicule_immatriculation}",
+                    'montant' => -$montant,
+                    'ordre' => $ordre++,
+                ]);
+                $siteRetenue ??= $sortie->vehicule?->site_id;
+            }
+
             if ($lignes->isEmpty()) {
                 continue;
             }
 
-            if ($this->prevoirFiche($periode, 'proprietaire', $proprietaireId, $proprietaire->nom_complet, $this->resolveSitePrincipal($montantParSite), $lignes)) {
+            if ($this->prevoirFiche($periode, 'proprietaire', $proprietaireId, $proprietaire->nom_complet, $this->resolveSitePrincipal($montantParSite) ?? $siteRetenue, $lignes)) {
                 $count++;
             }
         }

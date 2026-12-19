@@ -38,6 +38,7 @@ const ligne = {
     qte_retournee: 1,
     valeur: 3000,
     proprietaire_nom: 'Mamadou Bah',
+    retenue: 'En attente de retenue',
 };
 
 function reponse(data: unknown[], total = data.length, page = 1) {
@@ -85,6 +86,7 @@ describe('PiecesTab', () => {
         expect(texte).toContain('Retournée : 1');
         expect(texte).toContain('3 000 GNF');
         expect(texte).toContain('Mamadou Bah');
+        expect(texte).toContain('En attente de retenue');
         expect(wrapper.find('a').attributes('href')).toBe(
             '/backoffice/stock/sorties/s1',
         );
