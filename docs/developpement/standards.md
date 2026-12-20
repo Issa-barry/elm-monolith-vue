@@ -360,8 +360,34 @@ composant partagé, et le champ porte lui-même l'information pour les lecteurs 
   colonne), et aucun astérisque ne reste sans champ obligatoire. Exemple :
   `components/stock/__tests__/ChampsObligatoires.spec.ts`.
 - **Périmètre en place** : fenêtres de chargement et de réception (ventes et transferts,
-  `SaisieQuantitesDialog`). Tout **nouveau** formulaire applique A13 ; un formulaire existant passe
+  `SaisieQuantitesDialog`) ; transferts de stock entre sites (`Stock/Transferts`, formulaire et
+  fenêtres d'expédition, de réception, de clôture et d'annulation). Tout **nouveau** formulaire applique A13 ; un formulaire existant passe
   au standard lorsqu'il est modifié ou lors des lots de migration.
+
+### A14. Formulaires : bouton de soumission
+
+Décision du 19/12/2026. S'applique à tout formulaire **nouveau ou modifié** de création, de
+modification ou de validation (boutons Enregistrer, Créer, Valider, Confirmer et équivalents),
+sur ordinateur comme sur téléphone.
+
+- Le bouton de soumission reste **désactivé** tant que les champs obligatoires ne sont pas
+  correctement renseignés, et s'active dès que la saisie devient valide. Jamais désactivé quand
+  les données sont valides.
+- Les champs obligatoires sont marqués par l'astérisque rouge partagé
+  ([A13](#a13-champs-obligatoires--astérisque-rouge)). Quand le bouton est désactivé, ce qui reste à
+  compléter est affiché à côté de lui, en clair (exemple :
+  `resources/js/pages/Stock/Sorties/Form.vue`).
+- Chaque erreur s'affiche sous son champ. Une erreur renvoyée par le serveur disparaît dès que le
+  champ est modifié : `resources/js/composables/useEffacerErreursALaSaisie.ts`.
+- Le navigateur ne contrôle que ce qu'il connaît (champs requis, formats, bornes, disponible
+  affiché). Il ne remplace jamais la validation Laravel ([B1](#b1-le-serveur-fait-foi)) : une
+  requête invalide envoyée directement est refusée.
+- Tests : Vitest du formulaire (vide, champ requis manquant, valeur invalide : bouton désactivé ;
+  formulaire valide ou corrigé : bouton activé) et PHPUnit du refus serveur ; Playwright quand le
+  parcours le justifie.
+- **Aucune mise en conformité en masse** : un formulaire existant passe au standard quand il est
+  modifié.
+- Contrôle : revue de code, case du modèle de pull request.
 
 ---
 
@@ -426,6 +452,7 @@ commandes exécutées et leurs résultats.
 | PHP | `vendor/bin/pint --test` (ou `vendor/bin/pint` pour corriger), tests PHPUnit du domaine |
 | Règle métier, bug | un test qui empêche la régression ; ne jamais supprimer ni assouplir un test pour faire passer un changement |
 | Contrat d'API | `composer openapi:export` puis commiter `docs/openapi/*.json` (contrôlé en CI) |
+| Formulaire nouveau ou modifié | tests Vitest du bouton de soumission et test PHPUnit du refus serveur ([A14](#a14-formulaires--bouton-de-soumission)) |
 | Parcours utilisateur | le scénario Playwright concerné |
 
 ### B7. Organisation du code

@@ -5,13 +5,32 @@ import DataFilters, {
 import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useClickableTableRow } from '@/composables/useClickableTableRow';
 import { useFlashToast } from '@/composables/useFlashToast';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatGNF } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router } from '@inertiajs/vue3';
-import { PackageMinus, Plus } from 'lucide-vue-next';
+import {
+    Ban,
+    CheckCircle2,
+    Eye,
+    FileText,
+    MoreVertical,
+    PackageCheck,
+    PackageMinus,
+    Pencil,
+    Plus,
+    Undo2,
+} from 'lucide-vue-next';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
@@ -29,11 +48,20 @@ interface Sortie {
     destination: string;
     destination_label: string;
     beneficiaire: string;
-    proprietaire_nom: string | null;
     motif_label: string;
-    nb_articles: number;
     montant: number | null;
     demandeur: string | null;
+    demandee_le: string | null;
+    validateur: string | null;
+    validee_le: string | null;
+    produits: { libelle: string; quantite: number }[];
+    actions: {
+        modifier: boolean;
+        valider: boolean;
+        remettre: boolean;
+        annuler: boolean;
+        retour: boolean;
+    };
 }
 interface Option {
     value: string;
@@ -58,6 +86,13 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 // Ordre A2 : Agence (sélecteur de DataFilters) → Statut → Recherche → Période → Destination.
+const fiche = (s: Sortie) => `/backoffice/stock/sorties/${s.id}`;
+// Ligne cliquable vers la fiche, comme les autres listes ; le menu ⋮ porte les actions permises.
+const { onRowClick, bodyRowPt } = useClickableTableRow<Sortie>(fiche);
+// Les actions qui demandent une saisie ou une confirmation s'ouvrent sur la fiche.
+const ficheAction = (s: Sortie, action: string) =>
+    `${fiche(s)}?action=${action}`;
+
 const filterFields: FilterField[] = [
     {
         key: 'statut',
@@ -176,20 +211,66 @@ function activer() {
                     data-key="id"
                     striped-rows
                     class="text-sm"
-                    table-class="w-full min-w-[960px]"
+                    table-class="w-full min-w-[1320px]"
+                    :pt="{ bodyRow: bodyRowPt }"
+                    @row-click="onRowClick"
                 >
-                    <Column header="Bon" style="min-width: 150px">
+                    <Column header="Bon" style="min-width: 140px">
                         <template #body="{ data }">
                             <Link
                                 :href="`/backoffice/stock/sorties/${data.id}`"
                                 class="font-mono font-medium hover:underline"
                                 >{{ data.numero }}</Link
                             >
-                            <div class="text-xs text-muted-foreground">
-                                {{ data.date_intervention }}
+                        </template>
+                    </Column>
+                    <Column header="Date" style="min-width: 150px">
+                        <template #body="{ data }">
+                            <span class="tabular-nums">{{
+                                data.demandee_le
+                            }}</span>
+                        </template>
+                    </Column>
+                    <Column header="Produit" style="min-width: 220px">
+                        <template #body="{ data }">
+                            <div
+                                v-for="(produit, i) in data.produits.slice(
+                                    0,
+                                    2,
+                                )"
+                                :key="i"
+                                data-testid="sortie-produit"
+                            >
+                                {{ produit.libelle }}
+                                <span class="text-muted-foreground"
+                                    >× {{ produit.quantite }}</span
+                                >
+                            </div>
+                            <div
+                                v-if="data.produits.length > 2"
+                                class="text-xs text-muted-foreground"
+                            >
+                                + {{ data.produits.length - 2 }}
+                                {{
+                                    data.produits.length - 2 > 1
+                                        ? 'autres produits'
+                                        : 'autre produit'
+                                }}
                             </div>
                         </template>
                     </Column>
+                    <Column field="site_nom" header="Site" />
+                    <Column header="Bénéficiaire" style="min-width: 180px">
+                        <template #body="{ data }">
+                            <div class="font-medium">
+                                {{ data.beneficiaire }}
+                            </div>
+                            <div class="text-xs text-muted-foreground">
+                                {{ data.destination_label }}
+                            </div>
+                        </template>
+                    </Column>
+                    <Column field="motif_label" header="Motif" />
                     <Column header="Statut" style="width: 130px">
                         <template #body="{ data }">
                             <StatusDot
@@ -198,29 +279,7 @@ function activer() {
                             />
                         </template>
                     </Column>
-                    <Column field="site_nom" header="Site" />
-                    <Column header="Bénéficiaire" style="min-width: 200px">
-                        <template #body="{ data }">
-                            <div class="font-medium">
-                                {{ data.beneficiaire }}
-                            </div>
-                            <div class="text-xs text-muted-foreground">
-                                {{
-                                    data.proprietaire_nom ??
-                                    data.destination_label
-                                }}
-                            </div>
-                        </template>
-                    </Column>
-                    <Column field="motif_label" header="Motif" />
-                    <Column header="Pièces" style="width: 90px">
-                        <template #body="{ data }">
-                            <span class="tabular-nums">{{
-                                data.nb_articles
-                            }}</span>
-                        </template>
-                    </Column>
-                    <Column header="Valeur" style="width: 140px">
+                    <Column header="Valeur" style="width: 130px">
                         <template #body="{ data }">
                             <span class="tabular-nums">{{
                                 data.montant === null
@@ -230,6 +289,120 @@ function activer() {
                         </template>
                     </Column>
                     <Column field="demandeur" header="Demandé par" />
+                    <Column header="Validé par" style="min-width: 150px">
+                        <template #body="{ data }">
+                            <div>{{ data.validateur ?? '—' }}</div>
+                            <div
+                                v-if="data.validee_le"
+                                class="text-xs text-muted-foreground tabular-nums"
+                            >
+                                {{ data.validee_le }}
+                            </div>
+                        </template>
+                    </Column>
+
+                    <Column header="Actions" style="width: 70px">
+                        <template #body="{ data }">
+                            <DropdownMenu>
+                                <DropdownMenuTrigger as-child>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-8 w-8"
+                                        :aria-label="`Actions du bon ${data.numero}`"
+                                        data-testid="actions-sortie"
+                                    >
+                                        <MoreVertical class="h-4 w-4" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" class="w-52">
+                                    <DropdownMenuItem as-child>
+                                        <Link
+                                            :href="fiche(data)"
+                                            class="flex w-full cursor-pointer items-center gap-2"
+                                        >
+                                            <Eye class="h-4 w-4" />Voir les
+                                            détails
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        v-if="data.actions.modifier"
+                                        as-child
+                                    >
+                                        <Link
+                                            :href="`${fiche(data)}/edit`"
+                                            class="flex w-full cursor-pointer items-center gap-2"
+                                        >
+                                            <Pencil class="h-4 w-4" />Modifier
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        v-if="data.actions.valider"
+                                        as-child
+                                    >
+                                        <Link
+                                            :href="ficheAction(data, 'valider')"
+                                            class="flex w-full cursor-pointer items-center gap-2 text-emerald-600"
+                                        >
+                                            <CheckCircle2
+                                                class="h-4 w-4"
+                                            />Valider
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        v-if="data.actions.remettre"
+                                        as-child
+                                    >
+                                        <Link
+                                            :href="
+                                                ficheAction(data, 'remettre')
+                                            "
+                                            class="flex w-full cursor-pointer items-center gap-2"
+                                        >
+                                            <PackageCheck
+                                                class="h-4 w-4"
+                                            />Remettre les pièces
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        v-if="data.actions.retour"
+                                        as-child
+                                    >
+                                        <Link
+                                            :href="ficheAction(data, 'retour')"
+                                            class="flex w-full cursor-pointer items-center gap-2"
+                                        >
+                                            <Undo2 class="h-4 w-4" />Enregistrer
+                                            un retour
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem as-child>
+                                        <a
+                                            :href="`${fiche(data)}/pdf?preview=1`"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="flex w-full cursor-pointer items-center gap-2"
+                                        >
+                                            <FileText class="h-4 w-4" />Bon PDF
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <template v-if="data.actions.annuler">
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem as-child>
+                                            <Link
+                                                :href="
+                                                    ficheAction(data, 'annuler')
+                                                "
+                                                class="flex w-full cursor-pointer items-center gap-2 text-destructive"
+                                            >
+                                                <Ban class="h-4 w-4" />Annuler
+                                            </Link>
+                                        </DropdownMenuItem>
+                                    </template>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </template>
+                    </Column>
 
                     <template #empty>
                         <div
