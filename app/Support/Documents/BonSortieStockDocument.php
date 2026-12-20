@@ -7,6 +7,7 @@ use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
 use App\Models\User;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\PresentationSortieStock;
 
 /**
  * Bon de sortie de stock (ADR 0079, STK-049), au modèle officiel. Filigrane « NON VALIDÉ » tant que
@@ -16,7 +17,7 @@ use App\Services\Stock\SortieStockService;
  */
 final class BonSortieStockDocument
 {
-    private const DATE_HEURE = 'd/m/Y à H:i';
+    private const DATE_HEURE = PresentationSortieStock::DATE_HEURE;
 
     public static function depuis(SortieStock $sortie, Organization $organisation): DocumentPdf
     {
@@ -123,12 +124,16 @@ final class BonSortieStockDocument
             return [
                 'ton' => 'attention',
                 'titre' => 'En attente de validation',
-                'lignes' => ['Ce bon n’autorise aucune sortie tant qu’il n’a pas été validé.'],
+                'lignes' => [
+                    self::demandee($sortie),
+                    'Ce bon n’autorise aucune sortie tant qu’il n’a pas été validé.',
+                ],
             ];
         }
 
         $regle = $sortie->regle_validation_snapshot ?? [];
         $lignes = [
+            self::demandee($sortie),
             'Validée le '.$sortie->validee_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->validateur)
                 .($regle ? ' — rôle '.($regle['role_label'] ?? $regle['role'] ?? '').', '
                     .(($regle['plafond_illimite'] ?? false) ? 'sans limite' : 'plafond '.DocumentPdf::montant($regle['plafond'] ?? 0)) : ''),
@@ -142,6 +147,11 @@ final class BonSortieStockDocument
             'titre' => $sortie->estRemise() ? 'Sortie remise' : 'Sortie validée, à remettre',
             'lignes' => $lignes,
         ];
+    }
+
+    private static function demandee(SortieStock $sortie): string
+    {
+        return 'Demandée le '.$sortie->created_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->demandeur);
     }
 
     private static function nom(?User $user): string

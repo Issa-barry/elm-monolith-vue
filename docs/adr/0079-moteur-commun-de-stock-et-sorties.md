@@ -201,13 +201,14 @@ Remise ──retour (motif, quantité ≤ remise)──► entrée au site, rete
 | STK-041 | Destination `vehicule` : un véhicule de l'organisation, non supprimé. Destination `interne` : le site bénéficiaire (agence, usine, dépôt) de l'organisation. **Jamais de sortie sans bénéficiaire.** |
 | STK-042 | Chaque ligne doit être autorisée pour la destination (STK-001 à STK-005) : vérifié à la demande, à la validation et à la remise (STK-013). Aucune dérogation en V1. |
 | STK-043 | L'utilisateur ne choisit **ni le propriétaire ni l'imputation** : le serveur les déduit de la destination et du véhicule. |
-| STK-044 | **Validation** : permission + règle de rôle couvrant le site (`ValidationParPlafondService`, domaine `sorties_stock`) + montant estimé (Σ quantité × CUMP, relu sous verrou) ≤ plafond. Le demandeur et le dernier modificateur ne valident pas, sauf réglage « Peut valider ses propres sorties » de leur rôle. Aucun passe-droit, super administrateur compris (comme ACH-004). La règle appliquée (rôle, plafond, sites) est figée sur la sortie. |
-| STK-045 | La validation **réserve** les quantités au site ; la disponibilité est relue sous verrou. |
+| STK-044 | **Validation** : permission + règle de rôle couvrant le site (`ValidationParPlafondService`, domaine `sorties_stock`) + montant estimé (Σ quantité × CUMP, relu sous verrou) ≤ plafond. Le demandeur et le dernier modificateur ne valident pas, sauf réglage « Peut valider ses propres sorties » de leur rôle. Aucun passe-droit, super administrateur compris (comme ACH-004). **Remplacé le 20/12/2026 (recette)** : le demandeur et le dernier modificateur valident s'ils ont la permission et une règle qui couvre le site et le montant ; le réglage n'est plus lu, seule la trace `sa_propre_demande` est figée ([stock-sorties.md](../stock-sorties.md), SOR-006). La règle appliquée (rôle, plafond, sites) est figée sur la sortie. |
+| STK-045 | La validation **réserve** les quantités au site ; la disponibilité est relue sous verrou. **19/12/2026 (recette)** : la demande et sa modification refusent aussi une quantité supérieure au disponible du site de sortie, sans rien réserver ; la validation reste le seul point qui réserve et départage deux demandes sur le même stock ([stock-sorties.md](../stock-sorties.md), SOR-001). |
 | STK-046 | **Remise** (sortie physique), dans une seule transaction : relecture sous verrou du statut, de la chaîne de catégories (STK-013) et de la valorisation (STK-026) ; montant recalculé au CUMP du moment. **Si ce montant dépasse le plafond de la règle figée à la validation, la remise est refusée et la sortie revient à « Demandée »** (réservation libérée), avec un message qui donne les deux montants. Sinon : SORTIE de stock (consommation de la réservation), valeur figée (STK-025), et figés sur le document : catégorie du véhicule, propriétaire (identifiant et nom), imputation, catégorie et destination résolue de chaque ligne. Une seule fois : statut relu sous verrou, index unique du mouvement. |
 | STK-047 | Une sortie validée ou remise **n'est jamais modifiée** : on l'annule (avant remise) ou on enregistre un retour (après remise), avec motif et auteur. |
 | STK-048 | **Retour** après remise (pneu démonté encore utilisable, erreur) : ENTRÉE au site de la sortie, **à la valeur unitaire figée de la ligne** (nature (b) de STK-022, sans contradiction avec la valorisation), quantité ≤ quantité remise non encore retournée ; compense la retenue (STK-065). |
 | STK-049 | Bon de sortie PDF au **modèle officiel** (`<x-pdf.document>`, A6 des standards), filigrane « NON VALIDÉ » / « ANNULÉ » ; ajouté à `ModeleDocumentPdfTest`. |
 | STK-050 | Numéro de série et repère (position sur le véhicule) : texte facultatif par ligne, jamais contrôlé en V1. |
+| STK-051 | **Historique de la sortie** (20/12/2026, recette) : la fiche affiche la chronologie de la sortie, du plus récent au plus ancien, lue dans `audit_logs` (`AuditLogService`, déjà alimenté à chaque étape) et limitée aux entrées de cette sortie : date et heure, auteur (nom figé), action, statut avant et après, détail. Une modification enregistre les anciennes et les nouvelles valeurs des seuls champs changés (`old_values.contenu` / `new_values.contenu`) ; un retour à « Demandée » à la remise (STK-046) garde la valeur du jour, le plafond et `valeur_inconnue`. Les entrées antérieures restent affichées sans détail ni statut avant qui ne se déduit pas de l'étape : rien n'est reconstitué. Aucune nouvelle table ni migration ; aucune route ni aucun écran ne modifie ces entrées. La liste propose un menu d'actions limité à ce que l'état et les droits permettent, calculé par le serveur ([stock-sorties.md](../stock-sorties.md), Écrans). |
 
 **Précisions du lot 3 (18/12/2026)** :
 
@@ -314,8 +315,14 @@ sans limite » pour le super administrateur, **sans** auto-validation ; aucune r
 rôles (P-DEF). **V1 (P-DEF validé le 18/12/2026)** : la règle du super administrateur est la seule
 règle du domaine `sorties_stock` ; aucun écran de paramétrage n'est livré, aucun autre rôle ne peut
 donc recevoir de règle, et la revérification du plafond à la remise (STK-046) est sans effet tant
-que la règle est sans limite. Le paramétrage par rôle (Paramètres → Stock) viendra avec une
-décision de validation par paliers. Toute décision est
+que la règle est sans limite. **20/12/2026 (recette)** : l'écran **Paramètres → Sorties de
+stock** (permission `parametres.update`, sur le modèle des Paramètres Achats) donne à chaque rôle
+visible une règle du domaine `sorties_stock` : agences couvertes (`toutes_agences`, `son_agence`,
+`agences_selectionnees`) et plafond par sortie ou sans limite ; décocher un rôle retire sa règle.
+La règle seule ne donne aucun droit sans la permission `sorties-stock.valider`, et la permission
+seule ne suffit pas sans règle ; le moteur (`ValidationParPlafondService`), le plafond relu à la
+remise (STK-046) et les contrôles de stock restent inchangés. La règle du super administrateur
+reste celle de départ tant qu'elle n'est pas modifiée. Pas de paliers de montant. Toute décision est
 enregistrée sur le document (auteur, date, règle appliquée figée, comme
 `validation_regle_snapshot` des achats).
 
@@ -451,7 +458,7 @@ de ces lots.
 | P-NEG | Report du net négatif étendu à toutes les fiches (aussi pour les dépenses) | **Validé le 18/12/2026** : oui, **codé** (report posé à la validation de la période, écriture de la fiche corrigée, [commissions.md](../commissions.md)) ; change une règle existante des fiches |
 | P-REP | Valeur de la reprise d'inventaire | CUMP reconstitué si des réceptions existent, sinon valeur déclarée avec justificatif. **Pneus** (diagnostic de production du 15/12/2026) : aucun produit pneu au catalogue, aucun achat, aucun stock dans l'application ; une dépense PNEUS correspond en général à un pneu, dimension en texte libre, prix stables → valeur déclarée, justifiée par les dernières factures du fournisseur |
 | P-MOT | Liste des motifs de sortie | **Validé le 18/12/2026** : remplacement (usure), crevaison ou dommage, équipement initial, autre (précision obligatoire). Le motif est enregistré sur la sortie et figé à la remise |
-| P-DEF | Règles de rôle de départ pour les sorties et les transferts | **Validé le 18/12/2026 pour la V1** : seul le super administrateur valide, sur tous les sites, sans plafond de montant, sans valider sa propre demande ; aucune autre règle. La validation est centralisée, pas par paliers de montant |
+| P-DEF | Règles de rôle de départ pour les sorties et les transferts | **Validé le 18/12/2026 pour la V1** : seul le super administrateur valide, sur tous les sites, sans plafond de montant, sans valider sa propre demande ; aucune autre règle. **20/12/2026** : la validation de sa propre demande est autorisée (STK-044) et les règles des autres rôles se règlent dans Paramètres → Sorties de stock (section 8). La validation est centralisée, pas par paliers de montant |
 
 ## Revue du 15/12/2026
 

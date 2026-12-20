@@ -23,6 +23,7 @@ use App\Services\SiteScopeService;
 use App\Services\StockReservationService;
 use App\Services\Validation\ValidationParPlafondService;
 use App\Support\Stock\Catalogue\ResolutionDestinationSortie;
+use App\Support\Stock\Sorties\ContenuSortieStock;
 use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -104,6 +105,7 @@ final class SortieStockService
         return DB::transaction(function () use ($user, $data) {
             $entete = $this->entete($user, $data);
             $variantes = $this->controlerLignesSaisies($user->organization_id, $entete['destination'], $data['lignes']);
+            $this->controlerDisponible($user->organization_id, $entete['site_id'], $data['lignes']);
 
             [$numero] = $this->references->generer($user->organization_id, SortieStock::PREFIXE_NUMERO);
 
@@ -115,7 +117,7 @@ final class SortieStockService
             ]);
             $this->creerLignes($sortie, $data['lignes'], $variantes);
 
-            $this->journaliser($sortie, AuditEvent::CREATED, $user, 'demande');
+            $this->journaliser($sortie, AuditEvent::CREATED, $user, 'demande', ['contenu' => ContenuSortieStock::resume($sortie)]);
 
             return $sortie;
         });
@@ -132,12 +134,15 @@ final class SortieStockService
 
             $entete = $this->entete($user, $data);
             $variantes = $this->controlerLignesSaisies($user->organization_id, $entete['destination'], $data['lignes']);
+            $this->controlerDisponible($user->organization_id, $entete['site_id'], $data['lignes']);
+            $contenuAvant = ContenuSortieStock::resume($sortie);
 
             $sortie->update($entete + ['contenu_modifie_par' => $user->id, 'contenu_modifie_at' => now()]);
             $sortie->lignes()->delete();
             $this->creerLignes($sortie, $data['lignes'], $variantes);
 
-            $this->journaliser($sortie, AuditEvent::UPDATED, $user, 'modification');
+            [$avant, $apres] = ContenuSortieStock::differences($contenuAvant, ContenuSortieStock::resume($sortie));
+            $this->journaliser($sortie, AuditEvent::UPDATED, $user, 'modification', ['contenu' => $apres], StatutSortieStock::DEMANDEE, ['contenu' => $avant]);
 
             return $sortie;
         });
@@ -170,16 +175,10 @@ final class SortieStockService
             return $refus;
         }
 
-        $auteur = $this->auteur($sortie, $user);
-        if ($auteur !== null
-            && $this->plafonds->motifRefus($user, RegleValidationRole::DOMAINE_SORTIES_STOCK, $sortie->site_id, $montant, sonPropreBon: true) !== null) {
-            return $auteur === 'demandeur'
-                ? 'Vous avez demandé cette sortie : elle doit être validée par une autre personne.'
-                : 'Vous avez modifié cette demande en dernier : elle doit être validée par une autre personne.';
-        }
-
+        // Le demandeur ou le dernier modificateur valide comme tout autre détenteur de la permission
+        // (décision du 20/12/2026) : seule la trace « sa propre demande » est conservée.
         // Une valeur inconnue (variante non valorisée, usage interne) ne se compare pas à un plafond.
-        $regle = $this->plafonds->regleAppliquee($user, RegleValidationRole::DOMAINE_SORTIES_STOCK, $sortie->site_id, $montant, $auteur !== null);
+        $regle = $this->plafonds->regleAppliquee($user, RegleValidationRole::DOMAINE_SORTIES_STOCK, $sortie->site_id, $montant);
         if ($inconnu && $regle !== null && ! $regle->plafond_illimite) {
             return 'Une partie des produits n’a pas de valeur connue : seul un rôle sans limite de plafond peut valider cette sortie.';
         }
@@ -213,7 +212,7 @@ final class SortieStockService
 
             [$montant] = $this->montantEstime($sortie->lignes, verrouiller: true);
             $auteur = $this->auteur($sortie, $user) !== null;
-            $regle = $this->plafonds->regleAppliquee($user, RegleValidationRole::DOMAINE_SORTIES_STOCK, $sortie->site_id, $montant, $auteur);
+            $regle = $this->plafonds->regleAppliquee($user, RegleValidationRole::DOMAINE_SORTIES_STOCK, $sortie->site_id, $montant);
 
             $sortie->update([
                 'statut' => StatutSortieStock::VALIDEE,
@@ -231,7 +230,7 @@ final class SortieStockService
                 ],
             ]);
 
-            $this->journaliser($sortie, AuditEvent::VALIDATED, $user, 'validation', ['montant_estime' => $montant]);
+            $this->journaliser($sortie, AuditEvent::VALIDATED, $user, 'validation', ['montant_estime' => $montant], StatutSortieStock::DEMANDEE);
 
             return $sortie;
         });
@@ -267,7 +266,7 @@ final class SortieStockService
             $regle = $sortie->regle_validation_snapshot ?? [];
             $plafond = ($regle['plafond_illimite'] ?? false) ? null : ($regle['plafond'] ?? null);
             if ($plafond !== null && ($inconnu || $montant > (float) $plafond)) {
-                $this->revenirADemandee($sortie, $user, $montant, (float) $plafond);
+                $this->revenirADemandee($sortie, $user, $montant, (float) $plafond, $inconnu);
 
                 return ['refus' => $inconnu
                     ? 'Une partie des produits n’a plus de valeur connue : la sortie revient à « Demandée » pour une nouvelle validation.'
@@ -315,7 +314,7 @@ final class SortieStockService
                 'montant' => $valeurConnue ? round($total, 2) : null,
             ]);
 
-            $this->journaliser($sortie, AuditEvent::STATUS_CHANGED, $user, 'remise', ['montant' => $sortie->montant, 'date_remise' => $dateRemise]);
+            $this->journaliser($sortie, AuditEvent::STATUS_CHANGED, $user, 'remise', ['montant' => $sortie->montant, 'date_remise' => $dateRemise], StatutSortieStock::VALIDEE);
 
             return ['sortie' => $sortie];
         });
@@ -339,6 +338,7 @@ final class SortieStockService
             }
             $this->exigerPerimetreEcriture($user, $sortie->site_id);
 
+            $statutAvant = $sortie->statut;
             $this->libererReservations($sortie);
             $sortie->update([
                 'statut' => StatutSortieStock::ANNULEE,
@@ -347,7 +347,7 @@ final class SortieStockService
                 'motif_annulation' => $motif,
             ]);
 
-            $this->journaliser($sortie, AuditEvent::CANCELLED, $user, 'annulation', ['motif' => $motif]);
+            $this->journaliser($sortie, AuditEvent::CANCELLED, $user, 'annulation', ['motif' => $motif], $statutAvant);
 
             return $sortie;
         });
@@ -404,7 +404,7 @@ final class SortieStockService
 
             $this->journaliser($sortie, AuditEvent::UPDATED, $user, 'retour', [
                 'ligne' => $ligne->libelle_snapshot, 'quantite' => $quantite, 'motif' => $motif,
-            ]);
+            ], StatutSortieStock::REMISE);
 
             return $retour;
         });
@@ -510,7 +510,7 @@ final class SortieStockService
             $vehiculeId = $vehicule->id;
         } else {
             if (! Site::where('organization_id', $orgId)->whereKey($data['site_beneficiaire_id'] ?? '')->exists()) {
-                throw ValidationException::withMessages(['site_beneficiaire_id' => 'Le site bénéficiaire est invalide.']);
+                throw ValidationException::withMessages(['site_beneficiaire_id' => 'Le site utilisateur est invalide.']);
             }
             $siteBeneficiaireId = $data['site_beneficiaire_id'];
         }
@@ -559,6 +559,33 @@ final class SortieStockService
         }
 
         return $variantes;
+    }
+
+    /**
+     * Disponible au site de sortie (stock − réservé), contrôlé à la demande et à chaque
+     * modification. Une demande ne réserve rien : la validation relit le disponible sous verrou
+     * et réserve (STK-045), ce qui départage deux demandes acceptées sur le même stock.
+     */
+    private function controlerDisponible(string $orgId, string $siteId, array $lignes): void
+    {
+        $disponibles = VarianteStock::where('organization_id', $orgId)
+            ->where('site_id', $siteId)
+            ->whereIn('produit_variante_id', array_column($lignes, 'variante_id'))
+            ->get(['produit_variante_id', 'qte_stock', 'qte_reservee'])
+            ->mapWithKeys(fn (VarianteStock $stock) => [
+                $stock->produit_variante_id => max(0, (int) $stock->qte_stock - (int) $stock->qte_reservee),
+            ]);
+
+        foreach (array_values($lignes) as $i => $ligne) {
+            $disponible = (int) $disponibles->get($ligne['variante_id'], 0);
+            $demande = (int) $ligne['quantite'];
+            if ($demande > $disponible) {
+                $site = Site::whereKey($siteId)->value('nom');
+                throw ValidationException::withMessages([
+                    "lignes.{$i}.quantite" => "Stock insuffisant à {$site} : {$disponible} disponible".($disponible > 1 ? 's' : '').", {$demande} demandé".($demande > 1 ? 's' : '').'.',
+                ]);
+            }
+        }
     }
 
     /**
@@ -629,7 +656,7 @@ final class SortieStockService
 
         $site = Site::where('organization_id', $sortie->organization_id)->whereKey($sortie->site_beneficiaire_id)->first();
         if ($site === null) {
-            throw ValidationException::withMessages(['site_beneficiaire_id' => 'Le site bénéficiaire de cette sortie n’existe plus. La demande peut être annulée.']);
+            throw ValidationException::withMessages(['site_beneficiaire_id' => 'Le site utilisateur de cette sortie n’existe plus. La demande peut être annulée.']);
         }
 
         return ['site_beneficiaire_nom' => $site->nom];
@@ -684,7 +711,7 @@ final class SortieStockService
         }
     }
 
-    private function revenirADemandee(SortieStock $sortie, User $user, float $montant, float $plafond): void
+    private function revenirADemandee(SortieStock $sortie, User $user, float $montant, float $plafond, bool $valeurInconnue): void
     {
         $this->libererReservations($sortie);
         $sortie->update([
@@ -694,7 +721,7 @@ final class SortieStockService
             'montant_estime_validation' => null,
             'regle_validation_snapshot' => null,
         ]);
-        $this->journaliser($sortie, AuditEvent::STATUS_CHANGED, $user, 'retour_a_demandee', ['montant' => $montant, 'plafond' => $plafond]);
+        $this->journaliser($sortie, AuditEvent::STATUS_CHANGED, $user, 'retour_a_demandee', ['montant' => $montant, 'plafond' => $plafond, 'valeur_inconnue' => $valeurInconnue], StatutSortieStock::VALIDEE);
     }
 
     /** 'demandeur', 'modificateur' ou null si l'utilisateur n'est pas l'auteur de la demande. */
@@ -710,8 +737,16 @@ final class SortieStockService
         return null;
     }
 
-    private function journaliser(SortieStock $sortie, AuditEvent $evenement, User $user, string $action, array $details = []): void
+    /**
+     * Étape du journal d'audit de la sortie (historique de la fiche) : statut avant et après,
+     * détails de l'étape, et pour une modification le contenu avant et après (champs changés).
+     *
+     * @param  array<string, mixed>  $details
+     * @param  array<string, mixed>  $ancien
+     */
+    private function journaliser(SortieStock $sortie, AuditEvent $evenement, User $user, string $action, array $details = [], ?StatutSortieStock $avant = null, array $ancien = []): void
     {
-        $this->audit->record($sortie, $evenement, $user, null, ['statut' => $sortie->statut?->value] + $details, ['action' => $action]);
+        $anciennes = ($avant !== null ? ['statut' => $avant->value] : []) + $ancien;
+        $this->audit->record($sortie, $evenement, $user, $anciennes ?: null, ['statut' => $sortie->statut?->value] + $details, ['action' => $action]);
     }
 }

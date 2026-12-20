@@ -44,8 +44,10 @@ class IndexSortieStockController extends Controller
             ->when($siteIds !== [], fn (Builder $q) => $q->whereIn('site_id', $siteIds))
             ->when($filters['statut'] ?? null, fn (Builder $q, string $statut) => $q->where('statut', $statut))
             ->when($filters['destination'] ?? null, fn (Builder $q, string $destination) => $q->where('destination', $destination))
-            ->with(['site:id,nom', 'vehicule.proprietaire', 'siteBeneficiaire:id,nom', 'demandeur.personne'])
-            ->withSum('lignes', 'quantite');
+            ->with([
+                'site:id,nom', 'vehicule.proprietaire', 'siteBeneficiaire:id,nom', 'demandeur.personne', 'validateur.personne',
+                'lignes.variante.produit', 'lignes.variante.valeurs.option',
+            ]);
 
         $recherche = trim((string) ($filters['recherche'] ?? ''));
         if ($recherche !== '') {
@@ -56,8 +58,9 @@ class IndexSortieStockController extends Controller
                 ->orWhere('vehicule_immatriculation', 'like', $like)
                 ->orWhere('proprietaire_nom', 'like', $like)
                 ->orWhere('site_beneficiaire_nom', 'like', $like)
-                ->orWhereHas('vehicule', fn (Builder $q) => $q->where('immatriculation', 'like', $like))
-                ->orWhereHas('lignes', fn (Builder $q) => $q->where('libelle_snapshot', 'like', $like)->orWhere('numero_serie', 'like', $like)));
+                ->orWhereHas('vehicule', fn (Builder $q) => $q->where('immatriculation', 'like', $like)->orWhere('nom_vehicule', 'like', $like))
+                ->orWhereHas('lignes', fn (Builder $q) => $q->where('libelle_snapshot', 'like', $like)->orWhere('numero_serie', 'like', $like)
+                    ->orWhereHas('variante.produit', fn (Builder $q) => $q->where('nom', 'like', $like))));
         }
 
         $periode->appliquer($query, 'date_intervention', colonneDate: true);
@@ -71,7 +74,7 @@ class IndexSortieStockController extends Controller
 
         return Inertia::render('Stock/Sorties/Index', [
             'sorties' => [
-                'data' => collect($paginator->items())->map(fn (SortieStock $s) => $presentation->ligneListe($s))->values(),
+                'data' => collect($paginator->items())->map(fn (SortieStock $s) => $presentation->ligneListeAvecActions($s, $user))->values(),
                 'total' => $paginator->total(),
                 'par_page' => $paginator->perPage(),
                 'page' => $paginator->currentPage(),
