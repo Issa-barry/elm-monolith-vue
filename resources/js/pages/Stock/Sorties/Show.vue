@@ -22,7 +22,7 @@ import Dialog from 'primevue/dialog';
 import ListeDeroulante from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
 interface Ligne {
     id: string;
@@ -76,6 +76,15 @@ interface Sortie {
         par: string | null;
         le: string;
         motif?: string;
+    }[];
+    historique: {
+        id: string;
+        le: string;
+        par: string | null;
+        action: string;
+        statut_avant: string | null;
+        statut_apres: string | null;
+        detail: string;
     }[];
     lignes: Ligne[];
     retours: Retour[];
@@ -211,6 +220,23 @@ function enregistrerRetour() {
         },
     });
 }
+
+// « Demandée → Validée », ou le seul statut quand l'étape ne le change pas.
+function statutEvenement(e: Sortie['historique'][number]): string {
+    return e.statut_avant && e.statut_avant !== e.statut_apres
+        ? `${e.statut_avant} → ${e.statut_apres}`
+        : (e.statut_apres ?? '');
+}
+
+// Action choisie dans le menu de la liste (« ?action=valider »…) : ouverte si elle est permise.
+onMounted(() => {
+    const action = new URLSearchParams(window.location.search).get('action');
+    const actions = props.sortie.actions;
+    if (action === 'valider' && actions.valider) validerOuvert.value = true;
+    if (action === 'remettre' && actions.remettre) remettreOuvert.value = true;
+    if (action === 'annuler' && actions.annuler) annulerOuvert.value = true;
+    if (action === 'retour' && actions.retour) ouvrirRetour();
+});
 
 function montant(valeur: number | null): string {
     return valeur === null ? '—' : formatGNF(valeur);
@@ -536,6 +562,55 @@ function montant(valeur: number | null): string {
                     </tbody>
                 </table>
             </div>
+
+            <section
+                class="overflow-x-auto rounded-xl border bg-card shadow-sm"
+                data-testid="historique-sortie"
+            >
+                <h2 class="border-b px-4 py-3 text-sm font-semibold">
+                    Historique
+                </h2>
+                <table class="w-full min-w-[720px] text-sm">
+                    <thead
+                        class="border-b bg-muted/40 text-left text-xs text-muted-foreground"
+                    >
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Date et heure</th>
+                            <th class="px-4 py-2 font-medium">Utilisateur</th>
+                            <th class="px-4 py-2 font-medium">Action</th>
+                            <th class="px-4 py-2 font-medium">Statut</th>
+                            <th class="px-4 py-2 font-medium">Détail</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr
+                            v-for="evenement in sortie.historique"
+                            :key="evenement.id"
+                            class="align-top"
+                        >
+                            <td
+                                class="px-4 py-2 whitespace-nowrap tabular-nums"
+                            >
+                                {{ evenement.le }}
+                            </td>
+                            <td class="px-4 py-2">
+                                {{ evenement.par ?? '—' }}
+                            </td>
+                            <td class="px-4 py-2 font-medium">
+                                {{ evenement.action }}
+                            </td>
+                            <td
+                                class="px-4 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                            >
+                                {{ statutEvenement(evenement) }}
+                            </td>
+                            <td class="px-4 py-2 text-muted-foreground">
+                                {{ evenement.detail }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
         </div>
 
         <Dialog

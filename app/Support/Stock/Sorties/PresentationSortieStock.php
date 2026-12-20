@@ -26,6 +26,9 @@ use App\Support\Stock\EtatStock;
  */
 final class PresentationSortieStock
 {
+    /** Date et heure d'une étape, identiques dans la liste, la fiche et le bon PDF (24 heures). */
+    public const DATE_HEURE = 'd/m/Y à H:i';
+
     public function __construct(private readonly SortieStockService $service) {}
 
     /** @return array<string, mixed> */
@@ -38,6 +41,8 @@ final class PresentationSortieStock
             'statut_label' => $sortie->statut_label,
             'date_intervention' => $sortie->date_intervention?->format('d/m/Y'),
             'date_remise' => $sortie->date_remise?->format('d/m/Y'),
+            'demandee_le' => $sortie->created_at?->format(self::DATE_HEURE),
+            'validee_le' => $sortie->validee_at?->format(self::DATE_HEURE),
             'site_nom' => $sortie->site_nom ?? $sortie->site?->nom,
             'destination' => $sortie->destination->value,
             'destination_label' => $sortie->destination->label(),
@@ -46,12 +51,16 @@ final class PresentationSortieStock
                 ? ($sortie->proprietaire_nom ?? $sortie->vehicule?->proprietaire?->nom_affichage)
                 : null,
             'motif_label' => $sortie->libelleMotif(),
-            'nb_articles' => (int) ($sortie->lignes_sum_quantite ?? 0),
             // Montant figé à la remise, sinon celui figé à la validation ; null avant.
             'montant' => $sortie->estRemise()
                 ? ($sortie->montant !== null ? (float) $sortie->montant : null)
                 : ($sortie->montant_estime_validation !== null ? (float) $sortie->montant_estime_validation : null),
             'demandeur' => $this->nom($sortie->demandeur),
+            'validateur' => $this->nom($sortie->validateur),
+            'produits' => $sortie->lignes->map(fn (SortieStockLigne $ligne) => [
+                'libelle' => $ligne->libelle_snapshot ?? SortieStockService::libelleVariante($ligne->variante),
+                'quantite' => $ligne->quantite,
+            ])->values()->all(),
         ];
     }
 
@@ -63,16 +72,13 @@ final class PresentationSortieStock
     public function fiche(SortieStock $sortie, User $user): array
     {
         $sortie->loadMissing([
-            'lignes.variante.produit', 'retours.ligne', 'retours.auteur.personne', 'site', 'vehicule.proprietaire',
+            'lignes.variante.produit', 'lignes.variante.valeurs.option', 'retours.ligne', 'retours.auteur.personne', 'site', 'vehicule.proprietaire',
             'siteBeneficiaire', 'demandeur.personne', 'modificateur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne',
         ]);
 
         $enCours = $sortie->estDemandee() || $sortie->estValidee();
         $disponibles = $enCours ? $this->disponibles($sortie) : [];
         [$montantEstime, $inconnu] = $enCours ? $this->service->montantEstime($sortie->lignes) : [null, false];
-        $motifNonValidable = $sortie->estDemandee() && $user->can('valider', $sortie)
-            ? $this->service->motifNonValidable($sortie, $user)
-            : null;
 
         return [
             ...$this->ligneListe($sortie),
@@ -95,11 +101,11 @@ final class PresentationSortieStock
             'montant_estime_partiel' => $inconnu,
             'regle_validation' => $sortie->regle_validation_snapshot,
             'journal' => array_values(array_filter([
-                ['etape' => 'Demandée', 'par' => $this->nom($sortie->demandeur), 'le' => $sortie->created_at?->format('d/m/Y H:i')],
-                $sortie->contenu_modifie_at ? ['etape' => 'Modifiée', 'par' => $this->nom($sortie->modificateur), 'le' => $sortie->contenu_modifie_at->format('d/m/Y H:i')] : null,
-                $sortie->validee_at ? ['etape' => 'Validée', 'par' => $this->nom($sortie->validateur), 'le' => $sortie->validee_at->format('d/m/Y H:i')] : null,
-                $sortie->remise_at ? ['etape' => 'Remise', 'par' => $this->nom($sortie->remetteur), 'le' => $sortie->remise_at->format('d/m/Y H:i')] : null,
-                $sortie->annulee_at ? ['etape' => 'Annulée', 'par' => $this->nom($sortie->annulateur), 'le' => $sortie->annulee_at->format('d/m/Y H:i'), 'motif' => $sortie->motif_annulation] : null,
+                ['etape' => 'Demandée', 'par' => $this->nom($sortie->demandeur), 'le' => $sortie->created_at?->format(self::DATE_HEURE)],
+                $sortie->contenu_modifie_at ? ['etape' => 'Modifiée', 'par' => $this->nom($sortie->modificateur), 'le' => $sortie->contenu_modifie_at->format(self::DATE_HEURE)] : null,
+                $sortie->validee_at ? ['etape' => 'Validée', 'par' => $this->nom($sortie->validateur), 'le' => $sortie->validee_at->format(self::DATE_HEURE)] : null,
+                $sortie->remise_at ? ['etape' => 'Remise', 'par' => $this->nom($sortie->remetteur), 'le' => $sortie->remise_at->format(self::DATE_HEURE)] : null,
+                $sortie->annulee_at ? ['etape' => 'Annulée', 'par' => $this->nom($sortie->annulateur), 'le' => $sortie->annulee_at->format(self::DATE_HEURE), 'motif' => $sortie->motif_annulation] : null,
             ])),
             'lignes' => $sortie->lignes->map(fn (SortieStockLigne $ligne) => [
                 'id' => $ligne->id,
@@ -125,15 +131,36 @@ final class PresentationSortieStock
                 'montant' => $retour->montant !== null ? (float) $retour->montant : null,
                 'par' => $this->nom($retour->auteur),
             ])->values()->all(),
-            'actions' => [
-                'modifier' => $sortie->estDemandee() && $user->can('update', $sortie),
-                'valider' => $sortie->estDemandee() && $user->can('valider', $sortie) && $motifNonValidable === null,
-                'motif_non_validable' => $motifNonValidable,
-                'remettre' => $sortie->estValidee() && $user->can('remettre', $sortie),
-                'annuler' => $enCours && $user->can('annuler', $sortie),
-                'retour' => $sortie->estRemise() && $user->can('retour', $sortie)
-                    && $sortie->lignes->contains(fn (SortieStockLigne $l) => $l->quantiteRetournable() > 0),
-            ],
+            'historique' => HistoriqueSortieStock::pour($sortie),
+            'actions' => $this->actions($sortie, $user),
+        ];
+    }
+
+    /** Ligne de liste avec les actions de son menu, celles de la fiche. @return array<string, mixed> */
+    public function ligneListeAvecActions(SortieStock $sortie, User $user): array
+    {
+        return $this->ligneListe($sortie) + ['actions' => $this->actions($sortie, $user)];
+    }
+
+    /**
+     * Actions que le serveur accepterait pour cet utilisateur, selon le statut et les droits ; la
+     * même liste sert aux boutons de la fiche et au menu de la ligne. Le serveur revérifie tout.
+     *
+     * @return array<string, bool|string|null>
+     */
+    public function actions(SortieStock $sortie, User $user): array
+    {
+        $peutValider = $sortie->estDemandee() && $user->can('valider', $sortie);
+        $motifNonValidable = $peutValider ? $this->service->motifNonValidable($sortie, $user) : null;
+
+        return [
+            'modifier' => $sortie->estDemandee() && $user->can('update', $sortie),
+            'valider' => $peutValider && $motifNonValidable === null,
+            'motif_non_validable' => $motifNonValidable,
+            'remettre' => $sortie->estValidee() && $user->can('remettre', $sortie),
+            'annuler' => ($sortie->estDemandee() || $sortie->estValidee()) && $user->can('annuler', $sortie),
+            'retour' => $sortie->estRemise() && $user->can('retour', $sortie)
+                && $sortie->lignes->contains(fn (SortieStockLigne $l) => $l->quantiteRetournable() > 0),
         ];
     }
 
@@ -193,14 +220,16 @@ final class PresentationSortieStock
             'sites' => $sites->map(fn (Site $s) => ['value' => $s->id, 'label' => $s->nom])->values(),
             'sites_beneficiaires' => Site::where('organization_id', $orgId)->orderBy('nom')->get(['id', 'nom'])
                 ->map(fn (Site $s) => ['value' => $s->id, 'label' => $s->nom])->values(),
-            'vehicules' => Vehicule::with('proprietaire')
+            'vehicules' => Vehicule::query()
                 ->where('organization_id', $orgId)
                 ->whereNotNull('proprietaire_id')
-                ->orderBy('immatriculation')
+                ->orderBy('nom_vehicule')->orderBy('immatriculation')
                 ->get()
                 ->map(fn (Vehicule $v) => [
                     'value' => $v->id,
-                    'label' => $v->immatriculation.($v->proprietaire ? ' — '.$v->proprietaire->nom_affichage : ''),
+                    'label' => collect([$v->nom_vehicule, $v->immatriculation])
+                        ->filter(fn (?string $partie) => filled($partie))
+                        ->implode(' — '),
                 ])->values(),
             'variantes' => $variantes,
             'disponibles' => (object) $disponibles,
@@ -237,11 +266,20 @@ final class PresentationSortieStock
         ];
     }
 
+    /**
+     * Le véhicule (nom puis immatriculation, figée à la remise) ou le site utilisateur ; jamais le
+     * propriétaire, affiché à part sur la fiche.
+     */
     private function beneficiaire(SortieStock $sortie): string
     {
-        return $sortie->versVehicule()
-            ? (string) ($sortie->vehicule_immatriculation ?? $sortie->vehicule?->immatriculation ?? '—')
-            : (string) ($sortie->site_beneficiaire_nom ?? $sortie->siteBeneficiaire?->nom ?? '—');
+        if (! $sortie->versVehicule()) {
+            return (string) ($sortie->site_beneficiaire_nom ?? $sortie->siteBeneficiaire?->nom ?? '—');
+        }
+        $libelle = collect([$sortie->vehicule?->nom_vehicule, $sortie->vehicule_immatriculation ?? $sortie->vehicule?->immatriculation])
+            ->filter(fn (?string $partie) => filled($partie))
+            ->implode(' — ');
+
+        return $libelle !== '' ? $libelle : '—';
     }
 
     /** Disponible (stock − réservé) au site de la sortie, par variante. @return array<string, int> */

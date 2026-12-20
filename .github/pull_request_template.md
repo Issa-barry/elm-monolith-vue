@@ -6,6 +6,10 @@
 
 <!-- Commandes lancées et résultat (tests, lint:standards, typecheck…). -->
 
+## Formulaires
+
+- [ ] Tout formulaire nouveau ou modifié garde son bouton de soumission désactivé tant que la saisie est incomplète, affiche ce qui manque, et a ses tests Vitest et PHPUnit (standards A14), ou aucun formulaire n'est concerné.
+
 ## Documentation
 
 - [ ] La documentation concernée est à jour dans cette pull request (règle métier, procédure d'installation, de configuration ou de déploiement, architecture), ou aucune documentation n'est concernée.
