@@ -127,8 +127,11 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
   20/12/2026) : sur le modèle des Paramètres Achats, une ligne par rôle visible : case « valide
   les sorties », agences couvertes (toutes, son agence, agences choisies), plafond par sortie ou
   « Sans limite ». Un rôle coché part sur « Ses agences (rattachement) » ; « Toutes les agences »
-  ne vient que d'un choix explicite et couvre chaque agence, même sans y être rattaché (la ligne le
-  dit en clair) ; seule la règle de départ du super administrateur l'a. La ligne indique en orange
+  ne vient que d'un choix explicite et couvre chaque agence, même sans y être rattaché ; seule la
+  règle de départ du super administrateur l'a. Hors de ses agences de rattachement, l'utilisateur
+  ne voit (et donc n'ouvre pour la valider) une sortie qu'avec le droit « consulter les données de
+  toutes les agences » (`sites.lecture_toutes_agences`, ADR 0025) ; la ligne du rôle le rappelle
+  pour « Toutes les agences » et « Agences choisies ». La ligne indique en orange
   si le rôle n'a pas la permission
   `sorties-stock.valider` (la règle reste sans effet tant que la permission n'est pas accordée
   dans Rôles et permissions). « Enregistrer » reste désactivé tant qu'une ligne est incomplète

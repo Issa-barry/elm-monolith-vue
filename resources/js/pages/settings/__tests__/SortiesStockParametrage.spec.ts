@@ -131,7 +131,7 @@ describe('Paramètres → Sorties de stock', () => {
         await ligne(wrapper).find('select').setValue('toutes_agences');
 
         expect(effet(wrapper)).toBe(
-            'Valide sans limite de montant, dans toutes les agences, même sans y être rattaché, y compris ses propres demandes.',
+            'Valide sans limite de montant, dans toutes les agences, y compris ses propres demandes. Hors de ses agences de rattachement, il ne voit les sorties qu’avec le droit « consulter les données de toutes les agences ».',
         );
     });
 

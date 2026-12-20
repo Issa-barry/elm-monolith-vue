@@ -65,13 +65,15 @@ function effet(r: RegleSortie): string {
     const montant = r.sans_limite
         ? 'sans limite de montant'
         : `jusqu’à ${formatGNF(r.plafond ?? 0)}`;
-    return `Valide ${montant}, ${portee(r)}, y compris ses propres demandes.`;
+    const effet = `Valide ${montant}, ${portee(r)}, y compris ses propres demandes.`;
+    // Hors de ses agences de rattachement, la sortie n'est visible qu'avec la vision 360° (ADR 0025).
+    return r.perimetre === 'son_agence'
+        ? effet
+        : `${effet} Hors de ses agences de rattachement, il ne voit les sorties qu’avec le droit « consulter les données de toutes les agences ».`;
 }
 
-// « Toutes les agences » couvre chaque agence, même sans rattachement : l'effet le dit en clair.
 function portee(r: RegleSortie): string {
-    if (r.perimetre === 'toutes_agences')
-        return 'dans toutes les agences, même sans y être rattaché';
+    if (r.perimetre === 'toutes_agences') return 'dans toutes les agences';
     if (r.perimetre === 'son_agence')
         return 'dans les agences de rattachement de chaque utilisateur';
     const n = r.sites.length;
