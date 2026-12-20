@@ -73,41 +73,41 @@ class PertesChargementVenteTest extends TestCase
         $this->poster($commande, [[
             'id' => $this->ligne($commande)->id,
             'quantite_chargee' => 500,
-            'ecarts' => [
-                ['motif' => 'casse', 'quantite' => 30],
-                ['motif' => 'capacite_vehicule', 'quantite' => 10],
-            ],
+            'ecarts' => [['motif' => 'casse', 'quantite' => 40]],
         ]])->assertSessionHasNoErrors();
 
-        // 500 chargés + 30 cassés ; la part « Capacité du véhicule » reste au dépôt (documentée).
-        $this->assertSame(470, $this->qteStock());
+        // 500 chargés + 40 cassés sortent du stock du site.
+        $this->assertSame(460, $this->qteStock());
         $this->assertEquals(500 * 2000, $commande->fresh()->total_commande);
 
         $perte = MouvementStock::where('source_type', EcartRepartition::class)->sole();
         $part = EcartRepartition::findOrFail($perte->source_id);
         $this->assertSame('casse', $part->motif->value);
-        $this->assertSame(['sortie', 30, 'Casse', $this->site->id, $this->user->id], [$perte->type, $perte->quantite, $perte->notes, $perte->site_id, $perte->created_by]);
+        $this->assertSame(['sortie', 40, 'Casse', $this->site->id, $this->user->id], [$perte->type, $perte->quantite, $perte->notes, $perte->site_id, $perte->created_by]);
         $this->assertSame(500, (int) MouvementStock::where('source_type', CommandeVenteLigne::class)->sole()->quantite);
     }
 
     public function test_chaque_perte_a_son_mouvement_et_son_motif_de_stock(): void
     {
+        // Un seul motif par ligne (D8 révisée) : une perte et une détérioration, sur deux ventes.
+        $perdue = $this->enChargement(100);
+        CommandeVenteService::validerChargement($perdue, [[
+            'id' => $this->ligne($perdue)->id,
+            'quantite_chargee' => 96,
+            'ecarts' => [['motif' => 'perte', 'quantite' => 4]],
+        ]]);
         $commande = $this->enChargement(100);
-
         CommandeVenteService::validerChargement($commande, [[
             'id' => $this->ligne($commande)->id,
-            'quantite_chargee' => 90,
-            'ecarts' => [
-                ['motif' => 'perte', 'quantite' => 4],
-                ['motif' => 'deterioration', 'quantite' => 6],
-            ],
+            'quantite_chargee' => 94,
+            'ecarts' => [['motif' => 'deterioration', 'quantite' => 6]],
         ]]);
 
         $this->assertSame(
             ['Perte' => 4, 'Casse' => 6],
             MouvementStock::where('source_type', EcartRepartition::class)->pluck('quantite', 'notes')->map(fn ($q) => (int) $q)->all(),
         );
-        $this->assertSame(1000 - 100, $this->qteStock());
+        $this->assertSame(1000 - 100 - 100, $this->qteStock());
 
         // Historique du stock : motif Casse / Perte, filtrable, avec la référence de la vente.
         $annotes = MouvementStockMotifService::annoter(MouvementStock::where('source_type', EcartRepartition::class)->orderBy('notes')->get());

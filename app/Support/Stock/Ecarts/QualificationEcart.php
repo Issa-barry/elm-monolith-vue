@@ -7,9 +7,13 @@ use LogicException;
 
 /**
  * Qualification d'un écart de quantité, commune au chargement et à la réception des ventes et des
- * transferts (ADR 0081) : sens calculé, plafond, répartition entre motifs, traitement. Ne lit ni
- * n'écrit rien en base et ne décide d'aucun mouvement de stock, d'aucune facture ni commission :
- * chaque service d'étape applique ses propres conséquences.
+ * transferts (ADR 0081) : sens calculé, plafond, motif, traitement. Ne lit ni n'écrit rien en base
+ * et ne décide d'aucun mouvement de stock, d'aucune facture ni commission : chaque service d'étape
+ * applique ses propres conséquences.
+ *
+ * Un seul motif choisi par ligne (D8 révisée le 20/12/2026). Les parts posées par le serveur
+ * s'ajoutent à ce motif sans en être : « Non préparé (précommande) » d'une précommande et
+ * « Excédent constaté » d'une réception de transfert.
  */
 final class QualificationEcart
 {
@@ -17,7 +21,7 @@ final class QualificationEcart
     private const TYPES_HERITES_CAUSE = ['casse' => MotifEcart::CASSE, 'perte' => MotifEcart::PERTE];
 
     /**
-     * @param  list<array<string, mixed>>  $parts  parts saisies : motif, quantite, commentaire
+     * @param  list<array<string, mixed>>  $parts  motif choisi (une part au plus) : motif, quantite, commentaire
      * @param  ?int  $plafond  quantité saisissable maximale ; null sans plafond
      * @param  int  $excedent  excédent physique déclaré à part (réception d'un transfert, ECLOG-010)
      * @param  int  $nonPrepare  part demandée − préparée d'une précommande, créée par le serveur (ECLOG-006)
@@ -83,6 +87,12 @@ final class QualificationEcart
         int $nonPrepare = 0,
     ): array {
         return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare);
+    }
+
+    /** Refus d'une ligne qui envoie plusieurs motifs choisis (D8 révisée le 20/12/2026). */
+    public static function messageUnSeulMotif(string $article): string
+    {
+        return "« {$article} » : un seul motif par ligne ; choisissez le motif de l'écart dans la liste.";
     }
 
     /**
@@ -175,6 +185,9 @@ final class QualificationEcart
 
         if ($sens === SensEcart::CONFORME && $parts !== []) {
             $erreurs[] = "« {$article} » : aucun motif n'est attendu sans écart.";
+        } elseif (count($parts) > 1) {
+            // D8 révisée : jamais de répartition manuelle, même envoyée par un client ancien ou modifié.
+            $erreurs[] = self::messageUnSeulMotif($article);
         } else {
             [$erreursParts, $partsSaisies] = self::analyserParts($etape, $sens, $article, $parts);
             $erreurs = [...$erreurs, ...$erreursParts];
@@ -214,7 +227,6 @@ final class QualificationEcart
     {
         $erreurs = [];
         $qualifiees = [];
-        $vus = [];
 
         foreach ($parts as $part) {
             $motif = MotifEcart::tryFrom((string) ($part['motif'] ?? ''));
@@ -235,13 +247,6 @@ final class QualificationEcart
 
                 continue;
             }
-            if (isset($vus[$motif->value])) {
-                $erreurs[] = "« {$article} » : le motif « {$motif->label()} » est indiqué deux fois.";
-
-                continue;
-            }
-            $vus[$motif->value] = true;
-
             $quantite = $part['quantite'] ?? null;
             if (! is_int($quantite) && ! (is_string($quantite) && ctype_digit($quantite))) {
                 $quantite = null;
@@ -252,12 +257,9 @@ final class QualificationEcart
                 continue;
             }
 
+            // ECLOG-005 révisée le 20/12/2026 : le motif suffit, « Autre » compris. Un commentaire
+            // encore envoyé par une ancienne application est gardé tel quel.
             $commentaire = PartEcart::commentaire(isset($part['commentaire']) ? (string) $part['commentaire'] : null);
-            if ($motif->commentaireObligatoire() && $commentaire === null) {
-                $erreurs[] = "« {$article} » : précisez le motif « {$motif->label()} » par un commentaire.";
-
-                continue;
-            }
 
             $qualifiees[] = new PartEcart($motif, (int) $quantite, $commentaire, $traitement, $motif->inventaireAFaire($etape, $sens));
         }

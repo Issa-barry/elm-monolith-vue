@@ -61,6 +61,10 @@ const lignes = computed<LigneAQualifier[]>(() =>
             valeurs: { chargee, retournee },
             reference: attendue,
             plafond: attendue,
+            detailPlafond:
+                retournee > 0
+                    ? `chargé ${chargee}, retourné ${retournee}`
+                    : `chargé ${chargee}`,
         };
     }),
 );
@@ -92,8 +96,8 @@ const lignes = computed<LigneAQualifier[]>(() =>
         <template #consigne>
             Renseignez les quantités reçues à destination (0 si rien n'a été
             reçu, la marchandise cassée n'est pas comptée). Le type d'écart est
-            calculé ; choisissez le motif de tout écart, ou répartissez-le entre
-            plusieurs motifs. Une marchandise en trop dans le véhicule se
+            calculé ; choisissez le motif de tout écart dans la liste (un seul
+            motif par ligne). Une marchandise en trop dans le véhicule se
             déclare à part, comme excédent.
             <template v-if="avecRetours">
                 La marchandise déjà revenue au site source est déduite : elle ne

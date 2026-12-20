@@ -32,17 +32,18 @@ class ConfirmerDepartController extends Controller
             return response()->json(['message' => 'Le transfert n\'est pas en chargement.'], 422);
         }
 
-        // Quantités déjà enregistrées par PUT /quantites-chargees ; la répartition des écarts est
-        // envoyée avec la validation (ADR 0081, ECLOG-012). Sans elle, l'ancien motif libre est
+        // Quantités déjà enregistrées par PUT /quantites-chargees ; le motif des écarts (un seul par
+        // ligne, D8 révisée) est envoyé avec la validation (ADR 0081, ECLOG-012). Sans elle, l'ancien motif libre est
         // converti et tracé, ou refusé par le contrôle strict (lot 6).
         $request->validate([
             'lignes' => ['sometimes', 'array'],
             'lignes.*.id' => ['required_with:lignes', 'string'],
             ...SaisieEcarts::regles(),
-        ]);
+            ...SaisieEcarts::reglesCommentaireGeneral(),
+        ], SaisieEcarts::messages());
 
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT, ecarts: $request->input('lignes'), viaApi: true);
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT, ecarts: $request->input('lignes'), viaApi: true, commentaire: SaisieEcarts::commentaireGeneral($request->input('commentaire')));
         } catch (ValidationException $e) {
             return SaisieEcartsApi::refus($e);
         }

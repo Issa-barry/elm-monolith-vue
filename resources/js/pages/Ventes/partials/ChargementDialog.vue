@@ -45,6 +45,7 @@ const lignes = computed<LigneAQualifier[]>(() =>
             valeurs: { demandee: l.quantite_demandee },
             reference: l.quantite_demandee,
             plafond: preparee,
+            detailPlafond: preparee === null ? null : `préparé ${preparee}`,
             nonPrepare,
             precision:
                 nonPrepare > 0
@@ -78,7 +79,7 @@ const lignes = computed<LigneAQualifier[]>(() =>
         <template #consigne>
             Renseignez les quantités effectivement chargées (0 si rien n'a été
             chargé). Le type d'écart est calculé ; choisissez le motif de tout
-            écart, ou répartissez-le entre plusieurs motifs.
+            écart dans la liste (un seul motif par ligne).
         </template>
     </SaisieQuantitesDialog>
 </template>

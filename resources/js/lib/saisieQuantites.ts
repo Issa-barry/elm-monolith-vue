@@ -1,7 +1,9 @@
 /**
  * Saisie des quantités au chargement et à la réception, ventes et transferts (ADR 0074, ADR 0081) :
  * chaque quantité est saisie (0 compris), le sens de l'écart est calculé (jamais choisi) et tout
- * écart a un motif choisi dans la liste de l'étape. Le serveur applique les mêmes règles et reste
+ * écart a un seul motif choisi dans la liste de l'étape (D8 révisée le 20/12/2026 : aucune
+ * répartition entre plusieurs motifs). Le motif suffit, « Autre » compris (ECLOG-005 révisée le
+ * 20/12/2026) : aucun commentaire par ligne, un commentaire général facultatif par opération. Le serveur applique les mêmes règles et reste
  * seul juge (App\Support\Stock\Ecarts\QualificationEcart) ; ces contrôles évitent seulement un
  * aller-retour.
  */
@@ -25,24 +27,13 @@ export type CatalogueMotifsEcart = Record<
     Record<'surplus' | 'manquant', MotifEcartOption[]>
 >;
 
-/** Seul motif dont le commentaire est obligatoire (ECLOG-005). */
-export const MOTIF_AUTRE = 'autre';
-
-/** Part envoyée au serveur : `lignes[].ecarts[]` (type et non interface : données de formulaire Inertia). */
+/**
+ * Motif envoyé au serveur : `lignes[].ecarts[]`, liste d'un élément au plus (type et non interface :
+ * données de formulaire Inertia).
+ */
 export type PartEcart = {
     motif: string;
     quantite: number;
-    commentaire: string | null;
-};
-
-/**
- * Motif d'une ligne à l'écran. Seul, il couvre tout l'écart à qualifier (sa quantité est ignorée) ;
- * à partir de deux, chacun porte sa quantité et la somme doit couvrir l'écart (ECLOG-004).
- */
-export type PartSaisie = {
-    motif: string | null;
-    quantite: number | null;
-    commentaire: string;
 };
 
 /** Excédent physique déclaré à part de la quantité reçue (réception d'un transfert, ECLOG-010). */
@@ -58,17 +49,16 @@ export interface LigneSaisie {
     ecart: number | null;
     /** Motif choisi dans la liste ; null tant qu'aucun n'est choisi. */
     motif: string | null;
-    commentaire?: string;
     /** Part non préparée d'une précommande, posée par le serveur (ECLOG-006). */
     nonPrepare?: number;
-    /** Répartition entre plusieurs motifs ; à partir de deux parts, remplace motif et commentaire. */
-    parts?: PartSaisie[];
     /** Excédent ouvert à l'écran ; null ou absent s'il n'est pas déclaré. */
     excedent?: ExcedentSaisi | null;
-}
-
-export function partVide(): PartSaisie {
-    return { motif: null, quantite: null, commentaire: '' };
+    /** Quantité maximale de l'étape (ECLOG-003) ; null ou absent sans plafond. */
+    plafond?: number | null;
+    /** Origine du plafond, citée dans le message (« chargé 5, retourné 2 »). */
+    detailPlafond?: string | null;
+    /** La marchandise en trop se déclare à part (réception d'un transfert, ECLOG-010). */
+    excedentPossible?: boolean;
 }
 
 /** Écart d'une quantité saisie ; null tant qu'elle est vide (0 est une vraie valeur). */
@@ -120,53 +110,21 @@ export function motifsProposes(
     return catalogue?.[etape]?.[sens] ?? [];
 }
 
-/** Répartition envoyée : tout l'écart à qualifier attribué au motif choisi. */
+/** Motif envoyé : il couvre tout l'écart à qualifier, hors part non préparée posée par le serveur. */
 export function ecartsSaisis(
     ecart: number | null,
     motif: string | null,
-    commentaire: string,
     nonPrepare = 0,
 ): PartEcart[] {
     const quantite = quantiteAQualifier(ecart, nonPrepare);
     if (quantite === 0 || !motif) return [];
-    return [{ motif, quantite, commentaire: commentaire.trim() || null }];
+    return [{ motif, quantite }];
 }
 
-/** Répartition envoyée : un seul motif couvre tout l'écart ; plusieurs portent chacun leur quantité. */
-export function ecartsRepartis(
-    ecart: number | null,
-    parts: PartSaisie[],
-    nonPrepare = 0,
-): PartEcart[] {
-    if (parts.length < 2) {
-        return ecartsSaisis(
-            ecart,
-            parts[0]?.motif ?? null,
-            parts[0]?.commentaire ?? '',
-            nonPrepare,
-        );
-    }
-    if (quantiteAQualifier(ecart, nonPrepare) === 0) return [];
-
-    return parts
-        .filter((p) => p.motif)
-        .map((p) => ({
-            motif: p.motif as string,
-            quantite: p.quantite ?? 0,
-            commentaire: p.commentaire.trim() || null,
-        }));
-}
-
-/** Quantité de l'écart encore à attribuer quand il est réparti entre plusieurs motifs. */
-export function resteARepartir(
-    ecart: number | null,
-    parts: PartSaisie[],
-    nonPrepare = 0,
-): number {
-    if (parts.length < 2) return 0;
-    const couvert = parts.reduce((s, p) => s + (p.quantite ?? 0), 0);
-
-    return quantiteAQualifier(ecart, nonPrepare) - couvert;
+/** Commentaire général envoyé ; absent quand il est vide (facultatif, ECLOG-005 révisée). */
+export function commentaireEnvoye(commentaire: string): Record<string, string> {
+    const texte = commentaire.trim();
+    return texte === '' ? {} : { commentaire: texte };
 }
 
 /** Champs de l'excédent envoyés ; aucun tant qu'il n'est pas déclaré (contrat inchangé sinon). */
@@ -198,59 +156,59 @@ export function erreursSaisie(lignes: LigneSaisie[]): string[] {
         if (quantite === null || quantite === undefined) {
             return [`« ${article} » : saisissez la quantité (0 est accepté).`];
         }
+        if (!Number.isFinite(quantite) || quantite < 0) {
+            return [
+                `« ${article} » : la quantité doit être un nombre positif ou nul.`,
+            ];
+        }
+
+        const plafond = erreurPlafond(ligne);
+        if (plafond !== null) return [plafond];
 
         return [...erreursMotifs(ligne), ...erreursExcedent(ligne)];
     });
+}
+
+/**
+ * Quantité au-delà du plafond de l'étape (ECLOG-003) : refusée avec un message qui nomme l'article,
+ * la quantité saisie et le plafond, jamais ramenée en silence au plafond. À la réception d'un
+ * transfert, la marchandise en trop se déclare comme excédent (ECLOG-010).
+ */
+export function erreurPlafond({
+    article,
+    quantite,
+    plafond,
+    detailPlafond,
+    excedentPossible,
+}: LigneSaisie): string | null {
+    if (
+        plafond === null ||
+        plafond === undefined ||
+        quantite === null ||
+        quantite === undefined ||
+        quantite <= plafond
+    ) {
+        return null;
+    }
+    const detail = detailPlafond ? ` (${detailPlafond})` : '';
+    const suite = excedentPossible
+        ? ' Déclarez la marchandise en trop avec « Déclarer un excédent ».'
+        : '';
+
+    return `« ${article} » : ${quantite} saisis, au plus ${plafond} autorisés${detail}.${suite}`;
 }
 
 function erreursMotifs({
     article,
     ecart,
     motif,
-    commentaire,
     nonPrepare,
-    parts,
 }: LigneSaisie): string[] {
     if (!motifObligatoire(ecart, nonPrepare)) return [];
-
-    if (parts && parts.length >= 2) {
-        if (parts.some((p) => !p.motif)) {
-            return [
-                `« ${article} » : indiquez le motif de chaque part de l'écart (${formaterEcart(ecart)}).`,
-            ];
-        }
-        if (parts.some((p) => !p.quantite || p.quantite <= 0)) {
-            return [
-                `« ${article} » : indiquez la quantité de chaque motif (au moins 1).`,
-            ];
-        }
-        if (
-            parts.some(
-                (p) => p.motif === MOTIF_AUTRE && p.commentaire.trim() === '',
-            )
-        ) {
-            return [
-                `« ${article} » : précisez le motif « Autre » par un commentaire.`,
-            ];
-        }
-        const couvert = parts.reduce((s, p) => s + (p.quantite ?? 0), 0);
-        const attendu = quantiteAQualifier(ecart, nonPrepare);
-        if (couvert !== attendu) {
-            return [
-                `« ${article} » : les motifs couvrent ${couvert} sur ${attendu} à qualifier (écart ${formaterEcart(ecart)}).`,
-            ];
-        }
-        return [];
-    }
 
     if (!motif || motif.trim() === '') {
         return [
             `« ${article} » : indiquez le motif de l'écart (${formaterEcart(ecart)}).`,
-        ];
-    }
-    if (motif === MOTIF_AUTRE && (commentaire ?? '').trim() === '') {
-        return [
-            `« ${article} » : précisez le motif « Autre » par un commentaire.`,
         ];
     }
     return [];

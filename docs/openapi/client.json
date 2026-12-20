@@ -4979,10 +4979,17 @@
                                                             }
                                                         }
                                                     },
-                                                    "maxItems": 20
+                                                    "maxItems": 1
                                                 }
                                             }
                                         }
+                                    },
+                                    "commentaire": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 500
                                     }
                                 }
                             }

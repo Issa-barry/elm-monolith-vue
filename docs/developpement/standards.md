@@ -1,6 +1,6 @@
 # Standards de développement
 
-> **Statut** : en place · **Dernière vérification** : 28/11/2026, d'après
+> **Statut** : en place · **Dernière vérification** : 19/12/2026, d'après
 > `scripts/check-ui-standards.mjs`, `.github/workflows/lint.yml` et les tests PHPUnit cités
 >
 > **Document de référence unique.** Il consolide les règles qui figuraient dans `CLAUDE.md`,
@@ -28,6 +28,7 @@ violation fait échouer la pull request.
 | `toast` | [A5](#a5-toasts) — `<Toast>` sans `position="top-right"` | **non** |
 | `periode` | [A7](#a7-filtres-de-période) — `type: 'date-range'` ou liste de périodes codée en dur | **non** (dérogation propre, voir A7) |
 | `format-gnf` | [A9](#a9-cartes-blocs-et-tableaux) — copie locale de `formatGNF` au lieu de celle de `lib/utils.ts` (copies existantes listées dans `FORMAT_GNF_LOCAUX_EXISTANTS`) | **non** |
+| `required-indicator` | [A13](#a13-champs-obligatoires--astérisque-rouge) — astérisque de champ obligatoire écrit à la main au lieu de `<Label required>` ou `IndicateurObligatoire.vue` (astérisques existants comptés par fichier dans `ASTERISQUES_MANUELS_EXISTANTS`) | **non** |
 
 Contrôlés par PHPUnit (job `PHPUnit` de `tests.yml`) :
 
@@ -40,7 +41,7 @@ Contrôlés par PHPUnit (job `PHPUnit` de `tests.yml`) :
 
 Les autres règles se vérifient **en revue de code**.
 
-Les contrôles `format-gnf` et `OrganisationArchitectureTest` figent l'existant dans des listes
+Les contrôles `format-gnf`, `required-indicator` et `OrganisationArchitectureTest` figent l'existant dans des listes
 d'exceptions qui ne font que rétrécir : un fichier mis au standard doit en être retiré (le contrôle
 échoue sinon) et aucun fichier n'y est ajouté sans décision documentée.
 
@@ -51,7 +52,7 @@ d'exceptions qui ne font que rétrécir : un fichier mis au standard doit en êt
 | `ui-standard-ignore-file` (n'importe où dans le `.vue`) | Désactive `badge`, `filter`, `duplicate-search`, `list-page-actions` et `copy-icon` pour ce fichier | Cas réellement hors périmètre (ex. un badge de catégorie qui ressemble à un statut). Ajouter à côté une courte explication. À utiliser avec parcimonie. |
 | `periode-standard-ignore: <raison>` | Désactive le contrôle `periode` pour ce fichier | Raison obligatoire, exception justifiée dans `PeriodesArchitectureTest` côté serveur et ligne dans [periodes.md](../periodes.md) (« Dérogations »). |
 
-Aucun commentaire ne désactive les contrôles `toast` et `format-gnf`.
+Aucun commentaire ne désactive les contrôles `toast`, `format-gnf` et `required-indicator`.
 
 ---
 
@@ -290,6 +291,15 @@ dérogation valide + commande autorisée → **avertissement**, pas danger.
 - `DataFilters.vue` est obligatoire pour les filtres des pages **Index**. Un filtre simple dans une
   modale d'historique peut suivre le composant déjà utilisé dans cette modale.
 - Le filtre ne propose que des motifs réellement pris en charge par les données et le serveur.
+- **Écarts de quantités logistiques** (ADR 0081, D8 et ECLOG-005 révisées le 20/12/2026) : à
+  chaque chargement ou réception, web comme applications mobiles, une ligne en écart prend **un
+  seul motif** choisi dans la liste du serveur, qui couvre tout l'écart. Jamais de bouton « Ajouter
+  un motif », de répartition manuelle ni de commentaire par ligne ; « Autre » n'exige aucun
+  commentaire. Un seul **commentaire général** facultatif par opération, en bas de la fenêtre après
+  les lignes, enregistré dans la trace d'activité de l'étape. Les parts posées par le serveur (Non
+  préparé d'une précommande, Excédent constaté) restent distinctes du motif choisi ; le commentaire
+  d'un excédent reste propre à l'excédent. Le serveur refuse plusieurs motifs sur une ligne
+  (`SaisieEcarts`, `QualificationEcart`) : ce contrôle ne s'assouplit pas.
 
 ### A12. Conventions en usage, non contrôlées
 
@@ -309,6 +319,51 @@ d'instructions.
   (`resources/js/layouts/settings/Layout.vue`). Choix d'ergonomie uniquement : permissions, routes
   et contrôles serveur inchangés (B1).
 
+### A13. Champs obligatoires : astérisque rouge
+
+Décision du 19/12/2026, déploiement progressif. Tout champ obligatoire (formulaire, modale, liste
+déroulante, champ conditionnel, saisie logistique) affiche un **astérisque rouge** produit par le
+composant partagé, et le champ porte lui-même l'information pour les lecteurs d'écran.
+
+```vue
+<Label for="nom" required>Nom</Label>
+<InputText id="nom" v-model="form.nom" required />
+
+<!-- Sans <Label> (en-tête de colonne, libellé natif, ligne de tableau) -->
+<label for="excedent">Excédent<IndicateurObligatoire class="ml-0.5" /></label>
+```
+
+- **Composant unique** : `<Label required>` (`components/ui/label/Label.vue`) ou
+  `resources/js/components/IndicateurObligatoire.vue`. Rouge (`text-destructive`), masqué aux
+  lecteurs d'écran (`aria-hidden`).
+- **Accessibilité** : le champ porte `required` (InputText, InputNumber, champ natif) ou
+  `aria-required="true"` (Select PrimeVue : sur l'élément focusable, via
+  `:pt="{ label: { 'aria-required': … } }"`). L'astérisque seul ne suffit pas.
+- **Interdit** (contrôle `required-indicator`) : un astérisque écrit à la main
+  (`<span class="text-destructive">*</span>`, `Nom *</label>`…). Les 290 astérisques de 90 fichiers
+  existants au 19/12/2026 sont comptés par fichier dans `ASTERISQUES_MANUELS_EXISTANTS` : un
+  fichier n'en gagne aucun, un fichier mis au standard voit son nombre baisser puis quitte la
+  liste.
+- **Champ conditionnel** : l'astérisque et `required` n'apparaissent que lorsque la condition est
+  active, et disparaissent avec elle (motif d'un écart, commentaire avec « Autre », excédent
+  ouvert).
+- **Tableaux** : l'astérisque est dans l'**en-tête de la colonne** quand le champ est obligatoire
+  sur toutes les lignes ; il est **sur la ligne**, à côté du champ (conteneur `data-champ`), quand
+  l'obligation dépend de la ligne. Sur téléphone, si l'en-tête est masqué, le libellé de la carte
+  reprend l'astérisque.
+- **Ne change aucune règle de validation** : l'astérisque reflète la règle existante (front et
+  serveur), il ne rend jamais un champ obligatoire ou facultatif. Un champ sans astérisque n'est pas
+  pour autant facultatif : comparer avec la validation serveur avant de conclure.
+- **Tests** : le rendu réel est vérifié avec `resources/js/test-utils/champsObligatoires.ts`
+  (`champsObligatoiresSansIndicateur`, `indicateursSansChampObligatoire`) : tout champ `required` /
+  `aria-required` a son astérisque (libellé, `label for`, conteneur `data-champ` ou en-tête de
+  colonne), et aucun astérisque ne reste sans champ obligatoire. Exemple :
+  `components/stock/__tests__/ChampsObligatoires.spec.ts`.
+- **Périmètre en place** : fenêtres de chargement et de réception (ventes et transferts,
+  `SaisieQuantitesDialog`) ; transferts de stock entre sites (`Stock/Transferts`, formulaire et
+  fenêtres d'expédition, de réception, de clôture et d'annulation). Tout **nouveau** formulaire applique A13 ; un formulaire existant passe
+  au standard lorsqu'il est modifié ou lors des lots de migration.
+
 ### A14. Formulaires : bouton de soumission
 
 Décision du 19/12/2026. S'applique à tout formulaire **nouveau ou modifié** de création, de
@@ -318,7 +373,8 @@ sur ordinateur comme sur téléphone.
 - Le bouton de soumission reste **désactivé** tant que les champs obligatoires ne sont pas
   correctement renseignés, et s'active dès que la saisie devient valide. Jamais désactivé quand
   les données sont valides.
-- Les champs obligatoires sont marqués (`*`). Quand le bouton est désactivé, ce qui reste à
+- Les champs obligatoires sont marqués par l'astérisque rouge partagé
+  ([A13](#a13-champs-obligatoires--astérisque-rouge)). Quand le bouton est désactivé, ce qui reste à
   compléter est affiché à côté de lui, en clair (exemple :
   `resources/js/pages/Stock/Sorties/Form.vue`).
 - Chaque erreur s'affiche sous son champ. Une erreur renvoyée par le serveur disparaît dès que le

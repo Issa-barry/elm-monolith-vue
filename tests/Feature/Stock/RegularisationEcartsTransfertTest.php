@@ -603,32 +603,30 @@ class RegularisationEcartsTransfertTest extends TestCase
 
     public function test_la_fiche_liste_les_ecarts_les_decisions_et_les_actions_permises(): void
     {
-        $transfert = $this->recu(25, [['motif' => 'ramene_site_source', 'quantite' => 3], ['motif' => 'erreur_chargement', 'quantite' => 2]], approuver: true);
+        // Un seul motif par ligne (D8 révisée) : 5 laissés au site source, dont 3 ramenés par un retour.
+        $transfert = $this->recu(25, [['motif' => 'erreur_chargement', 'quantite' => 5]], approuver: true);
         $this->retourner($transfert, 3);
 
         $this->get("/backoffice/logistique/{$transfert->id}")
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Logistique/Show')
-                ->has('regularisations.parts', 2)
+                ->has('regularisations.parts', 1)
                 ->where('regularisations.raison_decision_impossible', null)
                 ->where('regularisations.raison_invalidation_impossible', fn ($raison) => str_contains((string) $raison, '1 régularisation(s)'))
-                ->where('regularisations.parts.0.motif', 'ramene_site_source')
-                ->where('regularisations.parts.0.statut', 'regularisee')
-                ->where('regularisations.parts.0.decisions_possibles', [])
+                ->where('regularisations.parts.0.motif', 'erreur_chargement')
                 ->where('regularisations.parts.0.decisions.0.decision_label', 'Retour au site source')
                 ->where('regularisations.parts.0.decisions.0.peut_compenser', true)
-                ->where('regularisations.parts.1.motif', 'erreur_chargement')
-                ->where('regularisations.parts.1.quantite_en_attente', 2)
-                ->has('regularisations.parts.1.equipe_livraison_id')
-                ->where('regularisations.parts.1.decisions_possibles', fn ($options) => collect($options)->pluck('value')->all() === ['retrouve_site_source', 'classee_sans_suite'])
+                ->where('regularisations.parts.0.quantite_en_attente', 2)
+                ->has('regularisations.parts.0.equipe_livraison_id')
+                ->where('regularisations.parts.0.decisions_possibles', fn ($options) => collect($options)->pluck('value')->all() === ['retrouve_site_source', 'classee_sans_suite'])
             );
 
         // Lecture seule : ni décision ni compensation proposées.
         $this->actingAs($this->utilisateur(['logistique.read'], toutesAgences: true));
         $this->get("/backoffice/logistique/{$transfert->id}")
             ->assertInertia(fn (Assert $page) => $page
-                ->where('regularisations.parts.1.decisions_possibles', [])
+                ->where('regularisations.parts.0.decisions_possibles', [])
                 ->where('regularisations.parts.0.decisions.0.peut_compenser', false)
             );
     }

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 /**
- * Motif d'un écart de quantité (ADR 0081) : choisi dans la liste des motifs permis pour l'étape et
- * le sens calculé, jamais saisi librement. « Autre » exige un commentaire (ECLOG-005) ; les autres
- * motifs acceptent un commentaire facultatif. Sans écart, aucun motif n'est attendu.
+ * Motif d'un écart de quantité (ADR 0081) : un seul par ligne (D8 révisée le 20/12/2026), choisi
+ * dans la liste des motifs permis pour l'étape et le sens calculé, jamais saisi librement. Le motif
+ * suffit, « Autre » compris : aucun commentaire par ligne (ECLOG-005 révisée le 20/12/2026), la
+ * fenêtre propose un commentaire général facultatif. Sans écart, aucun motif n'est attendu.
+ * Champ obligatoire (standard A13) : l'astérisque est posé sur la ligne, tant qu'un écart reste à
+ * qualifier, jamais dans l'en-tête de la colonne.
  */
-import { MOTIF_AUTRE, type MotifEcartOption } from '@/lib/saisieQuantites';
-import InputText from 'primevue/inputtext';
+import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue';
+import { type MotifEcartOption } from '@/lib/saisieQuantites';
 import Select from 'primevue/select';
 import { watch } from 'vue';
 
@@ -18,7 +21,6 @@ const props = defineProps<{
 }>();
 
 const motif = defineModel<string | null>('motif', { required: true });
-const commentaire = defineModel<string>('commentaire', { required: true });
 
 // La quantité a changé de sens (ou est redevenue conforme) : un motif qui n'est plus permis est
 // retiré au lieu d'être envoyé.
@@ -36,36 +38,27 @@ watch(
 </script>
 
 <template>
-    <!-- Motif et commentaire côte à côte : la ligne garde sa hauteur ; sous l'un l'autre si la place manque. -->
-    <div class="flex flex-wrap items-center gap-2">
+    <div data-champ class="flex min-w-0 items-center gap-1">
         <Select
             v-model="motif"
             :options="options"
             option-label="label"
             option-value="value"
-            :placeholder="obligatoire ? 'Sélectionner un motif' : 'Aucun écart'"
+            :placeholder="obligatoire ? 'Choisir le motif' : 'Aucun écart'"
             :disabled="!obligatoire"
             :aria-label="`Motif : ${article}`"
             append-to="body"
             :overlay-style="{ maxWidth: 'calc(100vw - 2rem)' }"
             :pt="{
+                label: {
+                    'aria-required': obligatoire ? 'true' : undefined,
+                },
                 optionLabel: {
                     class: 'whitespace-normal [overflow-wrap:anywhere]',
                 },
             }"
-            class="min-w-40 flex-1"
+            class="min-w-0 flex-1"
         />
-        <InputText
-            v-if="obligatoire && motif"
-            v-model="commentaire"
-            :aria-label="`Commentaire : ${article}`"
-            :placeholder="
-                motif === MOTIF_AUTRE
-                    ? 'Précisez le motif (obligatoire)…'
-                    : 'Commentaire (facultatif)…'
-            "
-            :maxlength="500"
-            class="min-w-40 flex-1"
-        />
+        <IndicateurObligatoire v-if="obligatoire" titre="Motif obligatoire" />
     </div>
 </template>

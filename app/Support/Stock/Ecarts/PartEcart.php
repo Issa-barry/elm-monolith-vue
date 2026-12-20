@@ -13,7 +13,7 @@ final readonly class PartEcart
         public bool $inventaireAFaire = false,
     ) {}
 
-    /** Un commentaire vide ou fait d'espaces n'est pas un commentaire (ECLOG-005). */
+    /** Un commentaire vide ou fait d'espaces n'est pas un commentaire. */
     public static function commentaire(?string $commentaire): ?string
     {
         $commentaire = trim((string) $commentaire);

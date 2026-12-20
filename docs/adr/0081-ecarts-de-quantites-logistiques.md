@@ -1,4 +1,4 @@
-# ADR 0081 — Écarts de quantités logistiques : qualification, répartition, journal et régularisation
+# ADR 0081 — Écarts de quantités logistiques : qualification, motifs, journal et régularisation
 
 - **Date** : 2026-12-15
 - **Statut** : **accepté, en partie codé** — décisions D1 à D18 validées par le propriétaire du
@@ -14,7 +14,10 @@
   [ecarts-logistiques.md](../ecarts-logistiques.md)). Les ADR et documents existants ne sont
   modifiés qu'avec le lot de code qui change le comportement qu'ils décrivent. **D2 révisée le
   17/12/2026** par le propriétaire du produit : la réception d'une vente n'est plus plafonnée au
-  chargé (section 3).
+  chargé (section 3). **D8 et ECLOG-005 révisées le 20/12/2026** par le propriétaire du produit :
+  un seul motif par ligne, sans commentaire par ligne ni commentaire obligatoire pour « Autre », et
+  un commentaire général facultatif par opération (section 4) ; codé sur le web, les deux
+  applications et le serveur.
 - **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
   transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
 - **Remplacera en partie, une fois codé** :
@@ -77,8 +80,8 @@ chargé. Cas réel : 500 chargés, 600 présents chez le client, qui les veut to
 empêchait de constater la vente réelle. Désormais :
 
 - la quantité acceptée peut dépasser le chargé net des retours ; le sens reste calculé (Surplus) ;
-- le surplus est entièrement réparti entre motifs, comme tout écart : Erreur de chargement
-  (chargé plus que déclaré), Erreur de comptage ou Autre (commentaire obligatoire) ;
+- le surplus est qualifié par un motif, comme tout écart : Erreur de chargement (chargé plus que
+  déclaré), Erreur de comptage ou Autre ;
 - la facture et la commission portent sur la quantité acceptée (règle existante des ventes à
   réception explicite) ;
 - le surplus **sort du stock du site de la commande à la validation de la réception**, dans sa
@@ -91,15 +94,29 @@ empêchait de constater la vente réelle. Désormais :
 
 La réception d'un transfert reste plafonnée (D3, inchangée).
 
-### 4. Motifs et répartition (D4, D8, D15)
+### 4. Motifs et commentaire général (D4, D8 révisée, D15, ECLOG-005 révisée)
 
-- Les motifs sont une liste définie dans le code, filtrée selon l'étape et le sens ; « Autre » exige
-  un commentaire.
-- Un écart se répartit entre un ou plusieurs motifs, chacun avec sa quantité ; la somme est égale à
-  la valeur absolue de l'écart. Un même motif n'apparaît qu'une fois par ligne.
-- Précommande : la part « demandée − préparée » est créée par le serveur avec le motif
-  **Non préparé (précommande)**, non modifiable ; l'utilisateur qualifie le reste (préparé −
-  chargé). Aucune des deux parts n'est une perte physique.
+- Les motifs sont une liste définie dans le code, filtrée selon l'étape et le sens.
+- **Un seul motif choisi par ligne (D8 révisée le 20/12/2026)** : il couvre toute la valeur absolue
+  de l'écart à qualifier. Ni « Ajouter un motif », ni répartition manuelle. Le serveur refuse
+  systématiquement plusieurs motifs choisis sur une ligne (`ecarts` accepte au plus un élément ;
+  message « Un seul motif par ligne »), y compris venant d'une ancienne application ou d'un client
+  modifié. Le contrat garde la liste `ecarts[]` pour rester compatible.
+- **Parts posées par le serveur** : elles ne comptent pas comme motif choisi et s'ajoutent au motif
+  de la ligne. Précommande : la part « demandée − préparée » est créée avec le motif **Non préparé
+  (précommande)**, non modifiable ; l'utilisateur qualifie le reste (préparé − chargé) d'un seul
+  motif. Réception d'un transfert : l'excédent déclaré à part crée la part **Excédent constaté**
+  (section 6). Aucune des parts « Non préparé » n'est une perte physique.
+- **Aucun commentaire par ligne (ECLOG-005 révisée le 20/12/2026)** : le motif suffit, « Autre »
+  compris. Un commentaire encore envoyé par une ancienne application sur un motif est accepté et
+  conservé sur sa part.
+- **Commentaire général** : un seul champ facultatif par opération (chargement ou réception), en bas
+  de la fenêtre, après les lignes ; 500 caractères au plus. Il est enregistré dans la trace
+  d'activité de l'étape (`details.commentaire` du journal de la vente ou du transfert), absent s'il
+  est vide, et ne remplace jamais la qualification : motif, quantité, produit et étape restent sur
+  chaque part. Le commentaire d'un excédent reste distinct, sur la part de l'excédent.
+- **Historique** : les répartitions et commentaires enregistrés avant le 20/12/2026 ne sont ni
+  modifiés ni supprimés, et restent affichés tels quels.
 
 ### 5. Traitement déduit du motif et de l'étape
 
@@ -222,7 +239,13 @@ y compris pour un retour au site source (valeur unitaire de l'entrée du retour)
 
 - **Type d'écart choisi par l'utilisateur, contrôlé par le serveur** : saisie inutile, le sens se
   déduit des quantités.
-- **Un seul motif par ligne** : perd l'information quand un manque a plusieurs causes (D8).
+- **Répartition d'un écart entre plusieurs motifs** (D8 du 15/12/2026, codée puis retirée le
+  20/12/2026) : saisie trop longue et source d'erreurs en livraison ; l'écart prend un seul motif et
+  la précision passe par le commentaire général.
+- **Commentaire obligatoire avec « Autre »** (ECLOG-005 du 15/12/2026, retiré le 20/12/2026) :
+  bloquait la validation sans apporter de qualification exploitable ; remplacé par le commentaire
+  général facultatif.
+- **Commentaire libre sur chaque ligne** : dispersait l'information et alourdissait la fenêtre.
 - **Quatre colonnes de motif sur les lignes** : ne gardent ni l'historique des réceptions
   invalidées, ni la répartition, ni les régularisations.
 - **Sortie « perte » à la réception** : la marchandise est déjà sortie au départ ; elle serait

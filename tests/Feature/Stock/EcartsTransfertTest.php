@@ -88,28 +88,25 @@ class EcartsTransfertTest extends TestCase
 
     // ── Chargement ────────────────────────────────────────────────────────────
 
-    public function test_le_chargement_web_repartit_l_ecart_et_l_ecrit_au_journal_du_site_source(): void
+    public function test_le_chargement_web_qualifie_l_ecart_et_l_ecrit_au_journal_du_site_source(): void
     {
         $transfert = $this->enChargement(540);
 
         $this->poster($transfert, [[
             'id' => $this->ligne($transfert)->id,
             'quantite_chargee' => 535,
-            'ecarts' => [
-                ['motif' => 'non_prepare', 'quantite' => 3],
-                ['motif' => 'deterioration', 'quantite' => 2],
-            ],
+            'ecarts' => [['motif' => 'deterioration', 'quantite' => 5]],
         ]])->assertSessionHasNoErrors();
 
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
-        $this->assertSame('Non préparé 3 ; Détérioration 2', $this->ligne($transfert)->motif_ecart_chargement);
+        $this->assertSame('Détérioration 5', $this->ligne($transfert)->motif_ecart_chargement);
 
         $saisie = EcartSaisie::sole();
         $this->assertSame(EtapeEcart::CHARGEMENT_TRANSFERT, $saisie->etape);
         $this->assertSame([540, 535, -5], [$saisie->quantite_reference, $saisie->quantite_saisie, $saisie->ecart]);
         $this->assertSame($this->source->id, $saisie->site_id);
         $this->assertNull($saisie->site_origine_id);
-        $this->assertSame([TraitementEcart::DOCUMENTE, TraitementEcart::PERTE], $saisie->repartitions->pluck('traitement')->all());
+        $this->assertSame([TraitementEcart::PERTE], $saisie->repartitions->pluck('traitement')->all());
     }
 
     public function test_l_api_envoie_la_repartition_avec_la_confirmation_du_depart(): void
@@ -155,7 +152,7 @@ class EcartsTransfertTest extends TestCase
 
     // ── Réception ─────────────────────────────────────────────────────────────
 
-    public function test_l_api_valide_la_reception_avec_sa_repartition_et_l_excedent(): void
+    public function test_l_api_valide_la_reception_avec_son_motif_et_l_excedent(): void
     {
         $transfert = $this->enTransit(100);
 
@@ -167,10 +164,7 @@ class EcartsTransfertTest extends TestCase
 
         $this->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['lignes' => [[
             'id' => $this->ligne($transfert)->id,
-            'ecarts' => [
-                ['motif' => 'casse', 'quantite' => 3],
-                ['motif' => 'erreur_chargement', 'quantite' => 2],
-            ],
+            'ecarts' => [['motif' => 'casse', 'quantite' => 5]],
             'quantite_excedent' => 1,
             'commentaire_excedent' => 'Un bidon d\'un autre lot',
         ]]])->assertOk();
@@ -186,16 +180,60 @@ class EcartsTransfertTest extends TestCase
         $this->assertSame($this->destination->id, $saisie->site_id);
         $this->assertSame($this->source->id, $saisie->site_origine_id);
         $this->assertSame(
-            [MotifEcart::CASSE, MotifEcart::ERREUR_CHARGEMENT, MotifEcart::EXCEDENT_CONSTATE],
+            [MotifEcart::CASSE, MotifEcart::EXCEDENT_CONSTATE],
             $saisie->repartitions->pluck('motif')->all(),
         );
     }
 
+    /** D8 révisée le 20/12/2026 : l'API refuse plusieurs motifs sur une ligne, même s'ils couvrent l'écart. */
+    public function test_l_api_refuse_plusieurs_motifs_a_la_validation_de_la_reception(): void
+    {
+        $transfert = $this->enTransit(100);
+
+        $this->putJson(route('api.backoffice.logistique.transferts.reception', $transfert), ['lignes' => [[
+            'id' => $this->ligne($transfert)->id,
+            'quantite_recue' => 95,
+        ]]])->assertOk();
+
+        $this->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert), ['lignes' => [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [
+                ['motif' => 'casse', 'quantite' => 3],
+                ['motif' => 'erreur_chargement', 'quantite' => 2],
+            ],
+        ]]])->assertStatus(422)->assertJsonValidationErrors(['lignes.0.ecarts' => 'Un seul motif par ligne']);
+
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertSame(0, EcartSaisie::where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->count());
+    }
+
+    public function test_l_api_refuse_plusieurs_motifs_a_la_confirmation_du_depart(): void
+    {
+        $transfert = $this->enChargement(100);
+        $this->connecterLivreur($transfert);
+
+        $this->putJson(route('client.logistique.quantites-chargees', $transfert), ['lignes' => [[
+            'id' => $this->ligne($transfert)->id,
+            'quantite_chargee' => 95,
+        ]]])->assertOk();
+
+        $this->postJson(route('client.logistique.confirmer-depart', $transfert), ['lignes' => [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [
+                ['motif' => 'non_prepare', 'quantite' => 3],
+                ['motif' => 'deterioration', 'quantite' => 2],
+            ],
+        ]]])->assertStatus(422)->assertJsonValidationErrors(['lignes.0.ecarts' => 'Un seul motif par ligne']);
+
+        $this->assertSame(StatutTransfert::CHARGEMENT, $transfert->fresh()->statut);
+        $this->assertSame(0, EcartSaisie::count());
+    }
+
     /**
-     * Contrat de l'écran web commun (lot 5) : répartition entre plusieurs motifs et excédent déclaré
-     * à part, envoyés avec la réception ; l'excédent reste hors stock (ECLOG-010).
+     * Contrat de l'écran web commun (lot 5, D8 révisée le 20/12/2026) : un seul motif et l'excédent
+     * déclaré à part, envoyés avec la réception ; l'excédent reste hors stock (ECLOG-010).
      */
-    public function test_la_reception_web_envoie_sa_repartition_et_l_excedent(): void
+    public function test_la_reception_web_envoie_son_motif_et_l_excedent(): void
     {
         $transfert = $this->enTransit(100);
 
@@ -203,27 +241,26 @@ class EcartsTransfertTest extends TestCase
             'id' => $this->ligne($transfert)->id,
             'quantite_recue' => 95,
             'ecarts' => [
-                ['motif' => 'casse', 'quantite' => 3, 'commentaire' => null],
-                ['motif' => 'erreur_chargement', 'quantite' => 2, 'commentaire' => 'Laissés au dépôt'],
+                ['motif' => 'erreur_chargement', 'quantite' => 5, 'commentaire' => 'Laissés au dépôt'],
             ],
             'quantite_excedent' => 4,
             'commentaire_excedent' => null,
         ]])->assertSessionHasNoErrors();
 
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
-        $this->assertSame('Casse 3 ; Erreur de chargement 2 (Laissés au dépôt) ; Excédent constaté 4', $this->ligne($transfert)->ecart_motif);
+        $this->assertSame('Erreur de chargement 5 (Laissés au dépôt) ; Excédent constaté 4', $this->ligne($transfert)->ecart_motif);
         $this->assertSame(95, (int) VarianteStock::where('site_id', $this->destination->id)->value('qte_stock'));
 
         $saisie = EcartSaisie::where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->sole();
         $this->assertSame([100, 95, -5, 4], [$saisie->quantite_reference, $saisie->quantite_saisie, $saisie->ecart, $saisie->quantite_excedent]);
         $this->assertSame(
-            [[MotifEcart::CASSE, 3, null], [MotifEcart::ERREUR_CHARGEMENT, 2, 'Laissés au dépôt'], [MotifEcart::EXCEDENT_CONSTATE, 4, null]],
+            [[MotifEcart::ERREUR_CHARGEMENT, 5, 'Laissés au dépôt'], [MotifEcart::EXCEDENT_CONSTATE, 4, null]],
             $saisie->repartitions->map(fn ($p) => [$p->motif, $p->quantite, $p->commentaire])->all(),
         );
         $this->assertSame(TraitementEcart::A_REGULARISER, $saisie->repartitions->last()->traitement);
     }
 
-    public function test_la_reception_web_refuse_une_repartition_qui_ne_couvre_pas_l_ecart(): void
+    public function test_la_reception_web_refuse_plusieurs_motifs_sur_une_ligne(): void
     {
         $transfert = $this->enTransit(100);
 
@@ -232,9 +269,9 @@ class EcartsTransfertTest extends TestCase
             'quantite_recue' => 95,
             'ecarts' => [
                 ['motif' => 'casse', 'quantite' => 3],
-                ['motif' => 'erreur_chargement', 'quantite' => 1],
+                ['motif' => 'erreur_chargement', 'quantite' => 2],
             ],
-        ]])->assertSessionHasErrors();
+        ]])->assertSessionHasErrors(['lignes.0.ecarts' => 'Un seul motif par ligne : choisissez le motif de l\'écart dans la liste.']);
 
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
         $this->assertSame(0, EcartSaisie::where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->count());

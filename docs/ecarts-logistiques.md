@@ -14,17 +14,17 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 
 | Partie | État au 15/12/2026 |
 |---|---|
-| Sens calculé, plafonds, répartition entre motifs, « Autre » commenté (ECLOG-001 à 007) | en place sur les quatre étapes, web et API |
+| Sens calculé, plafonds, un seul motif par ligne, commentaire général facultatif (ECLOG-001 à 007, D8 et ECLOG-005 révisées le 20/12/2026) | en place sur les quatre étapes, web et API |
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
 | Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
 | Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place, web (lien « Déclarer un excédent » de chaque ligne de la réception, 18/12/2026) et API |
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
-| Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens, répartition entre plusieurs motifs | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, voir « Écran de saisie ») |
+| Écrans : type affiché en lecture seule, un seul motif choisi dans la liste de l'étape et du sens, commentaire général en bas | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, revue le 20/12/2026, voir « Écran de saisie ») |
 | Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
 | Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | en place (18/12/2026), web seulement |
-| Applications mobiles : motifs du serveur, répartition, excédent à la réception (lot 6, 19/12/2026) | codé : `elm-mobile-pro` (réception), `elm-mobile-client` (chargement) ; à publier |
+| Applications mobiles : motifs du serveur, un seul motif par ligne, commentaire général, excédent à la réception (lot 6 du 19/12/2026, alignées le 20/12/2026) | codé : `elm-mobile-pro` (réception), `elm-mobile-client` (chargement) ; à publier |
 | Contrôle strict de l'API activé par un réglage (lot 6, 19/12/2026) | codé, **désactivé** par défaut ; à activer selon « Activer le contrôle strict » |
 
 ## Les quatre étapes
@@ -45,11 +45,18 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   constatée à la réception est un manquant de motif Casse.
 - **ECLOG-003** — Une quantité au-delà du plafond de l'étape est refusée avec un message qui nomme
   l'article, la quantité saisie et le plafond.
-- **ECLOG-004** — Tout écart est entièrement réparti entre un ou plusieurs motifs permis pour
-  l'étape et le sens ; la somme des quantités est égale à la valeur absolue de l'écart. Un même
-  motif n'apparaît qu'une fois par ligne. Une ligne conforme n'a aucun motif.
-- **ECLOG-005** — « Autre » exige un commentaire ; les autres motifs acceptent un commentaire
-  facultatif. Un commentaire fait d'espaces n'est pas un commentaire.
+- **ECLOG-004** (D8 révisée le 20/12/2026) — Tout écart prend **un seul motif choisi**, permis
+  pour l'étape et le sens, qui couvre toute la valeur absolue de l'écart à qualifier. Ni ajout d'un
+  deuxième motif, ni répartition manuelle : le serveur refuse plusieurs motifs choisis sur une
+  ligne (« Un seul motif par ligne »), y compris venant d'une ancienne application ou d'un client
+  modifié. Les parts posées par le serveur (Non préparé de la précommande, Excédent constaté) ne
+  comptent pas comme motif choisi. Une ligne conforme n'a aucun motif.
+- **ECLOG-005** (révisée le 20/12/2026) — Aucun commentaire par ligne : le motif suffit, « Autre »
+  compris. Un **commentaire général** facultatif par opération (chargement ou réception, 500
+  caractères au plus) est enregistré dans la trace d'activité de l'étape, absent s'il est vide ; il
+  ne remplace jamais la qualification. Le commentaire d'un excédent reste distinct. Un commentaire
+  encore envoyé sur un motif par une ancienne application est accepté et conservé sur sa part.
+  Les répartitions et commentaires enregistrés avant le 20/12/2026 restent tels quels.
 - **ECLOG-006** — Précommande : la part demandée − préparée est créée par le serveur avec le motif
   « Non préparé (précommande) », non modifiable ; l'utilisateur qualifie le reste. Exemple :
   540 demandés, 500 préparés, 490 chargés → 40 Non préparé (précommande) + 10 à qualifier.
@@ -94,15 +101,32 @@ les contrôles.
 
 - Chaque quantité est saisie (0 compris), jamais reprise d'une saisie antérieure ; l'écart et le
   type sont calculés pendant la saisie.
-- **Motifs** : par défaut, un seul motif couvre tout l'écart à qualifier. « Ajouter un motif »
-  répartit l'écart : chaque motif porte sa quantité, un motif déjà choisi n'est plus proposé et
-  le reste à répartir s'affiche ; l'envoi attend que la somme couvre l'écart (ECLOG-004). Un
-  changement de sens ramène à un seul motif.
+- **Colonnes** (20/12/2026) : produit, quantités de référence, quantité saisie, écart, type
+  (calculé, lecture seule) et une seule liste de motifs par ligne, sans commentaire par ligne ni
+  bouton « Ajouter un motif » (ECLOG-004). Le motif choisi couvre tout l'écart ; un changement de
+  sens retire le motif devenu impossible. « Autre » ne demande aucun commentaire (ECLOG-005).
+- **Commentaire général** : un seul champ facultatif, en bas de la fenêtre après les lignes,
+  « Commentaire général (facultatif) », 500 caractères au plus ; envoyé avec la validation
+  (`commentaire`) seulement s'il est renseigné, enregistré dans la trace d'activité de l'étape et
+  affiché sous l'entrée du journal (« Commentaire : … »).
+- **Longues listes** : sur tablette et ordinateur, l'en-tête du tableau reste visible et seule la
+  liste des produits défile ; les boutons Annuler et Valider restent accessibles sans défiler.
 - **Excédent** (réception d'un transfert seulement, ECLOG-010) : lien « Déclarer un excédent » sur
   chaque ligne, quantité d'au moins 1 et commentaire facultatif. La quantité reçue reste plafonnée
   au chargé net des retours.
-- Une ligne conforme n'a qu'un champ de quantité : la répartition et l'excédent ne s'ouvrent qu'à
-  la demande.
+- **Plafond** (ECLOG-003, 19/12/2026) : une quantité au-delà du plafond de l'étape n'est jamais
+  ramenée en silence au plafond. Elle reste affichée, un message sur la ligne nomme le produit, la
+  quantité saisie et le plafond avec son origine, et le bouton de validation reste désactivé.
+  Exemple à la réception d'un transfert : « Pack Bouteille de 500ml » : 10 saisis, au plus 5
+  autorisés (chargé 5). Déclarez la marchandise en trop avec « Déclarer un excédent ». Pour 10
+  physiquement reçus sur 5 chargés : 5 reçus (entrés en stock) et 5 en excédent (hors stock, à
+  régulariser). Au chargement d'une précommande, le plafond est le préparé, sans excédent.
+- Une ligne conforme n'a qu'un champ de quantité : la liste des motifs reste fermée (« Aucun
+  écart ») et l'excédent ne s'ouvre qu'à la demande.
+- **Bouton de validation** (19/12/2026) : désactivé dès l'ouverture et tant qu'une ligne est
+  incomplète ou incohérente (quantité vide, négative ou invalide ; écart sans motif ; quantité
+  au-delà du plafond ; excédent ouvert sans quantité). Son infobulle donne la première raison. Une ligne conforme n'exige aucun motif. Ce
+  contrôle reprend les règles du contrôle à l'envoi (`erreursSaisie`) ; le serveur reste seul juge.
 - Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas
   de l'écran, pour les ventes comme pour les transferts.
 
@@ -124,7 +148,7 @@ les contrôles.
 | Ajout demandé | Surplus | Documenté | — | — |
 | Erreur de comptage | Les deux | Documenté | Documenté | Documenté |
 | Excédent constaté | Au-delà du plafond | — | À régulariser | — |
-| Autre (commentaire obligatoire) | Les deux | Documenté | Documenté | Documenté |
+| Autre | Les deux | Documenté | Documenté | Documenté |
 
 - « Inventaire à faire » : la part est marquée dans le journal ; le stock du site est probablement
   faux (marchandise annoncée absente, ou marchandise sortie du système mais restée au dépôt).
@@ -243,7 +267,8 @@ les contrôles.
   - **Journal d'activité** (`commande_vente_activites`, actions `chargement_valide` et
     `reception_validee`) : auteur, date et heure, quantité totale, et par produit la quantité
     saisie, la référence (demandée au chargement, chargée nette des retours à la réception),
-    l'écart, le sens et chaque motif (quantité, commentaire) ; montant avant et après recalcul.
+    l'écart, le sens et chaque motif (quantité, commentaire) ; montant avant et après recalcul ;
+    le commentaire général de l'opération (`commentaire`, ECLOG-005), affiché sous l'entrée.
     Le détail s'ouvre sous l'entrée (« Détail par produit »).
   - **Historique des modifications** (`audit_logs`, événements `chargement_valide` et
     `reception_validee`) : statut et total avant / après, quantités déclarées par produit
@@ -305,7 +330,8 @@ source des motifs, des sens, des plafonds et des règles ; les applications ne r
 - **Détail d'un transfert** (`GET …/transferts/{id}` du back-office, `GET …/livraisons-transferts/{id}`
   du livreur) :
   - `motifs_ecart` : motifs proposés par étape (`chargement_transfert`, `reception_transfert`) et par
-    sens (`surplus`, `manquant`), avec `commentaire_obligatoire` (« Autre ») ;
+    sens (`surplus`, `manquant`), avec `commentaire_obligatoire`, toujours `false` depuis le
+    20/12/2026 (gardé pour les applications publiées avant ECLOG-005 révisée) ;
   - par ligne, `ecarts.chargement` et `ecarts.reception` : `reference` et `plafond` calculés par le
     serveur (réception : chargé − retourné), et `ecart`, l'écart validé (sens, motifs avec leur
     quantité et leur commentaire, `excedent`), ou `null`.
@@ -313,9 +339,18 @@ source des motifs, des sens, des plafonds et des règles ; les applications ne r
 - **Enregistrements intermédiaires** (`PUT …/quantites-chargees`, `PUT …/reception`) : les quantités
   seulement.
 - **Validation** (`POST …/confirmer-depart`, `POST …/valider-reception`) : par ligne `ecarts[]`
-  (`motif`, `quantite`, `commentaire`), `[]` pour une ligne conforme, et à la réception
-  `quantite_excedent`, `commentaire_excedent`. Le contenu est toujours contrôlé (motifs permis,
-  somme égale à l'écart, « Autre » commenté, plafond), quel que soit le réglage.
+  avec **au plus un élément** (`motif`, `quantite` ; `commentaire` encore accepté des anciennes
+  applications), `[]` pour une ligne conforme, et à la réception `quantite_excedent`,
+  `commentaire_excedent` ; au niveau de la requête, `commentaire` (commentaire général facultatif,
+  500 caractères au plus). Le contenu est toujours contrôlé (un seul motif, motif permis, quantité
+  égale à l'écart, plafond), quel que soit le réglage. Plusieurs motifs sur une ligne : refus 422
+  sur `lignes.N.ecarts` (« Un seul motif par ligne »), sans code de mise à jour.
+- **Compatibilité des applications** : les versions publiées sont antérieures au lot 6 et envoient
+  l'ancien format, converti en une seule part (ci-dessous) ; elles ne sont donc pas touchées par
+  D8. Les versions de test du lot 6 (19/12/2026, jamais publiées) n'envoient qu'un motif tant que
+  l'utilisateur ne répartit pas ; une répartition y est refusée avec un message clair, et « Autre »
+  y reste exigé avec un commentaire côté application (plus contraignant, sans refus serveur). Les
+  versions alignées du 20/12/2026 sont à publier.
 - **Ancien format** (type d'écart choisi, motif en texte libre aux enregistrements intermédiaires,
   écart validé sans `ecarts[]`) :
   - contrôle strict désactivé (défaut) : accepté et tracé dans le journal de l'application
