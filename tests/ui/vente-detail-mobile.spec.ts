@@ -541,3 +541,251 @@ test('journal et historique : quantités, écarts et motifs du chargement et de 
     );
     expect(historique).toContain('10 260 000 GNF');
 });
+
+// ── Fenêtres de chargement et de réception d'une vente (ADR 0081, D8 et ECLOG-005 révisées) ──
+
+const MOTIFS_ECART = {
+    chargement_vente: {
+        manquant: [
+            { value: 'casse', label: 'Casse' },
+            { value: 'autre', label: 'Autre' },
+        ],
+        surplus: [{ value: 'ajout_demande', label: 'Ajout demandé' }],
+    },
+    reception_vente: {
+        manquant: [
+            { value: 'refus_client', label: 'Refus du client' },
+            { value: 'autre', label: 'Autre' },
+        ],
+        surplus: [{ value: 'erreur_comptage', label: 'Erreur de comptage' }],
+    },
+    chargement_transfert: { manquant: [], surplus: [] },
+    reception_transfert: { manquant: [], surplus: [] },
+};
+
+function ligneASaisir(n: number, demandee: number, chargee: number | null) {
+    return {
+        ...commande.lignes[0],
+        id: `ligne-${n}`,
+        produit_nom: `Produit ${n}`,
+        quantite_demandee: demandee,
+        quantite_chargee: chargee,
+        quantite_livree: null,
+        quantite_retournee: 0,
+        type_ecart: null,
+        commentaire_ecart: null,
+        ecart_chargement: null,
+    };
+}
+
+/** Fiche ouverte sur l'étape demandée, avec l'envoi de la fenêtre intercepté (rien n'est écrit). */
+async function ouvrirEtape(
+    page: Page,
+    etape: 'chargement' | 'reception',
+    lignes: Record<string, unknown>[],
+) {
+    const chargement = etape === 'chargement';
+    await ouvrir(page, {
+        props: {
+            motifs_ecart: MOTIFS_ECART,
+            commande: {
+                ...commande,
+                statut: chargement
+                    ? 'chargement_en_cours'
+                    : 'livraison_en_cours',
+                is_chargement_en_cours: chargement,
+                is_livraison_en_cours: !chargement,
+                can_valider_chargement: chargement,
+                can_valider_reception: !chargement,
+                can_enregistrer_retour: false,
+                lignes,
+            },
+        },
+    });
+    const envois: Record<string, unknown>[] = [];
+    await page.route('**/statut/avancer', async (route) => {
+        envois.push(route.request().postDataJSON());
+        await route.abort();
+    });
+    return envois;
+}
+
+async function dialogueStable(page: Page) {
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate(async (el) => {
+        await Promise.allSettled(
+            el.getAnimations().map((animation) => animation.finished),
+        );
+    });
+    return dialog;
+}
+
+for (const etape of ['chargement', 'reception'] as const) {
+    const libelle =
+        etape === 'chargement'
+            ? 'Valider le chargement'
+            : 'Valider la réception';
+    const champ =
+        etape === 'chargement' ? 'Quantité chargée' : 'Quantité reçue';
+    const motif = etape === 'chargement' ? 'Casse' : 'Refus du client';
+    const code = etape === 'chargement' ? 'casse' : 'refus_client';
+
+    test(`${etape} d'une vente : un motif par ligne, commentaire général en bas, enregistré à l'envoi`, async ({
+        page,
+    }, info) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const envois = await ouvrirEtape(page, etape, [
+            ligneASaisir(1, 100, etape === 'chargement' ? null : 100),
+            ligneASaisir(2, 50, etape === 'chargement' ? null : 50),
+        ]);
+        await page.getByRole('button', { name: libelle }).first().click();
+        const dialog = await dialogueStable(page);
+
+        await dialog.getByLabel(`${champ} : Produit 1`).fill('90');
+        await dialog.getByLabel(`${champ} : Produit 1`).blur();
+        await dialog.getByLabel(`${champ} : Produit 2`).fill('50');
+        await dialog.getByLabel(`${champ} : Produit 2`).blur();
+
+        // Un seul motif par ligne, aucun commentaire par ligne, aucun « Ajouter un motif ».
+        await expect(
+            dialog.getByRole('combobox', { name: /^Motif : / }),
+        ).toHaveCount(2);
+        await expect(
+            dialog.getByRole('button', { name: /Ajouter un motif/ }),
+        ).toHaveCount(0);
+        await expect(
+            dialog.getByRole('textbox', { name: /^Commentaire : / }),
+        ).toHaveCount(0);
+        await dialog
+            .getByRole('combobox', { name: 'Motif : Produit 1' })
+            .click();
+        await page.getByRole('option', { name: motif }).click();
+
+        // Un seul commentaire général, facultatif, placé après les produits.
+        const commentaire = dialog.getByLabel(
+            'Commentaire général (facultatif)',
+        );
+        await expect(commentaire).toHaveCount(1);
+        await expect(commentaire).not.toHaveAttribute('required', /.*/);
+        const tableau = (await dialog.locator('table').boundingBox())!;
+        const champCommentaire = (await commentaire.boundingBox())!;
+        expect(champCommentaire.y).toBeGreaterThanOrEqual(
+            tableau.y + tableau.height,
+        );
+        await commentaire.fill('  Contrôlé avec le client  ');
+        const valider = dialog.getByRole('button', {
+            name: libelle,
+            exact: true,
+        });
+        await expect(valider).toBeInViewport();
+        await page.screenshot({ path: info.outputPath(`${etape}-vente.png`) });
+
+        await valider.click();
+        await expect.poll(() => envois.length).toBe(1);
+        expect(envois[0].commentaire).toBe('Contrôlé avec le client');
+        expect(
+            (envois[0].lignes as { ecarts: unknown[] }[]).map((l) => l.ecarts),
+        ).toEqual([[{ motif: code, quantite: 10 }], []]);
+    });
+}
+
+for (const [largeur, hauteur] of [
+    [1024, 700],
+    [768, 1024],
+    [1440, 900],
+] as const) {
+    test(`longue liste ${largeur}×${hauteur} : en-tête fixe, seule la liste défile, commentaire et boutons visibles`, async ({
+        page,
+    }, info) => {
+        await page.setViewportSize({ width: largeur, height: hauteur });
+        await ouvrirEtape(
+            page,
+            'chargement',
+            Array.from({ length: 14 }, (_, i) => ligneASaisir(i + 1, 10, null)),
+        );
+        await page
+            .getByRole('button', { name: 'Valider le chargement' })
+            .first()
+            .click();
+        const dialog = await dialogueStable(page);
+        const liste = dialog.getByTestId('lignes-saisie');
+        const enTete = liste.locator('thead');
+
+        await liste.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+        });
+        expect(
+            await liste.evaluate((el) => el.scrollHeight > el.clientHeight),
+        ).toBe(true);
+        const boiteListe = (await liste.boundingBox())!;
+        const boiteEnTete = (await enTete.boundingBox())!;
+        expect(Math.abs(boiteEnTete.y - boiteListe.y)).toBeLessThanOrEqual(2);
+        await expect(
+            dialog.getByLabel('Quantité chargée : Produit 14'),
+        ).toBeInViewport();
+        // Un seul défilement : la fenêtre elle-même ne défile pas, le commentaire reste visible.
+        const contenu = dialog.locator('.p-dialog-content');
+        expect(
+            await contenu.evaluate(
+                (el) => el.scrollHeight <= el.clientHeight + 1,
+            ),
+        ).toBe(true);
+        await expect(
+            dialog.getByLabel('Commentaire général (facultatif)'),
+        ).toBeInViewport({ ratio: 1 });
+        await expect(
+            dialog.getByRole('button', {
+                name: 'Valider le chargement',
+                exact: true,
+            }),
+        ).toBeInViewport();
+        await expect(
+            dialog.getByRole('button', { name: 'Annuler' }),
+        ).toBeInViewport();
+        await page.screenshot({
+            path: info.outputPath(`longue-liste-${largeur}.png`),
+        });
+    });
+}
+
+test('journal : le commentaire général de chaque étape s’affiche sous son entrée', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await ouvrir(page, {
+        props: {
+            activites: [
+                {
+                    id: 'act-2',
+                    action: 'reception_validee',
+                    action_label: 'a validé la réception',
+                    user_name: 'Moussa SIDIBÉ',
+                    created_at: '20/12/2026 15:17',
+                    details: {
+                        quantite: 300,
+                        lignes: [],
+                        commentaire: 'Livré en présence du gérant',
+                    },
+                },
+                {
+                    id: 'act-1',
+                    action: 'chargement_valide',
+                    action_label: 'a validé le chargement',
+                    user_name: 'Moussa SIDIBÉ',
+                    created_at: '20/12/2026 15:10',
+                    details: { quantite: 500, lignes: [] },
+                },
+            ],
+        },
+    });
+    await page
+        .getByRole('tab', { name: "Journal d'activité", exact: true })
+        .click();
+    const commentaires = page.getByTestId('activite-commentaire-etape');
+    // Une étape sans commentaire n'affiche rien.
+    await expect(commentaires).toHaveCount(1);
+    await expect(commentaires).toHaveText(
+        'Commentaire : Livré en présence du gérant',
+    );
+});

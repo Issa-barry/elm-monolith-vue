@@ -33,9 +33,10 @@ les commandes à réception explicite (distribution, Grossiste livré).
   vide est refusé. Sur le web, une quantité déjà en base ne remplace jamais une saisie absente.
 - **SAISIE-003** — *(remplacé par l'ADR 0081, 15/12/2026)* Le type d'écart n'est plus un champ :
   Conforme, Surplus ou Manquant est calculé à partir des quantités, affiché en lecture seule pendant
-  la saisie et recalculé par le serveur, qui ignore tout type envoyé. Tout écart a un motif choisi
-  dans la liste des motifs permis pour l'étape et le sens ; « Autre » exige un commentaire. Sans
-  écart, aucun motif n'est attendu.
+  la saisie et recalculé par le serveur, qui ignore tout type envoyé. Tout écart a **un seul**
+  motif choisi dans la liste des motifs permis pour l'étape et le sens, sans commentaire par ligne,
+  « Autre » compris (D8 et ECLOG-005 révisées le 20/12/2026). Sans écart, aucun motif n'est
+  attendu. Un commentaire général facultatif accompagne l'opération.
 - **SAISIE-004** — Le statut est relu sous verrou au moment de l'enregistrement. S'il a changé
   (double clic, autre utilisateur, annulation), tout est refusé : « Cette étape a déjà été validée
   ou a changé entre-temps : rien n'a été enregistré. Actualisez la page. » Un renvoi du chargement ne
@@ -46,8 +47,9 @@ les commandes à réception explicite (distribution, Grossiste livré).
 
 Le serveur applique toutes ces règles, sauf l'ouverture des fenêtres à vide, propre à l'écran. Avant
 l'envoi, la fenêtre vérifie aussi les quantités et les motifs, et ignore un second clic pendant
-l'envoi. Sur le web, un écart est attribué à un seul motif ; la répartition entre plusieurs motifs
-passe par l'API (`ecarts[]`) en attendant le composant commun de saisie (ADR 0081).
+l'envoi. Sur le web comme dans les applications, un écart est attribué à un seul motif ; le
+serveur refuse plusieurs motifs sur une ligne, y compris par l'API (`ecarts[]`, un élément au plus,
+cf. [ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-004 et ECLOG-005).
 
 ## API des applications mobiles
 

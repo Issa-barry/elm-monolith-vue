@@ -74,7 +74,7 @@ const lignes = computed<LigneAQualifier[]>(() =>
             rien n'a été accepté, la marchandise cassée n'est pas comptée). Une
             quantité supérieure à la quantité chargée est acceptée : le surplus
             sort du stock de l'agence. Le type d'écart est calculé ; choisissez
-            le motif de tout écart, ou répartissez-le entre plusieurs motifs. La
+            le motif de tout écart dans la liste (un seul motif par ligne). La
             facture est recalculée sur les quantités acceptées.
         </template>
     </SaisieQuantitesDialog>

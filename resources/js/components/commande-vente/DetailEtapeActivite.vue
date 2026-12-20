@@ -2,7 +2,8 @@
 /**
  * Détail d'une étape logistique au journal d'activité d'une vente ou à l'historique d'un transfert
  * (chargement, réception, réception annulée) : quantités par produit, écart et motifs, montant
- * recalculé pour une vente. Les valeurs viennent de la trace figée à la validation
+ * recalculé pour une vente, et le commentaire général facultatif de l'étape (ECLOG-005 révisée le
+ * 20/12/2026), qui ne remplace aucun motif. Les valeurs viennent de la trace figée à la validation
  * (TracabiliteEtapesVente, TracabiliteEtapesTransfert), jamais de l'état actuel des lignes.
  */
 import {
@@ -22,9 +23,22 @@ const props = defineProps<{
 const etape = computed(() => etapeDeLAction(props.action, props.details));
 const lignes = computed(() => lignesEtape(props.details?.lignes));
 const montant = computed(() => texteMontantRecalcule(props.details));
+const commentaire = computed(() => {
+    const valeur = props.details?.commentaire;
+    return typeof valeur === 'string' && valeur.trim() !== ''
+        ? valeur.trim()
+        : null;
+});
 </script>
 
 <template>
+    <p
+        v-if="etape && commentaire"
+        class="mt-1 text-xs text-muted-foreground"
+        data-testid="activite-commentaire-etape"
+    >
+        Commentaire : <span class="text-foreground">{{ commentaire }}</span>
+    </p>
     <details
         v-if="etape && lignes.length"
         class="mt-1 text-xs"

@@ -37,8 +37,9 @@ class TransfertLogistiqueService
      * @param  ?array<int, array<string, mixed>>  $saisie  quantités saisies à l'écran, exigées pour chaque ligne au chargement et à la réception ; null quand elles ont déjà été enregistrées par l'API
      * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
      * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
-     * @param  ?array<int, array<string, mixed>>  $ecarts  répartition des écarts envoyée par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
+     * @param  ?array<int, array<string, mixed>>  $ecarts  motif des écarts (un seul par ligne) envoyé par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
      * @param  bool  $viaApi  appel d'une application : un écart sans `ecarts[]` est l'ancien format, tracé ou refusé selon le contrôle strict (ADR 0081, lot 6)
+     * @param  ?string  $commentaire  commentaire général facultatif du chargement ou de la réception, écrit dans sa trace d'activité
      *
      * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
@@ -50,8 +51,9 @@ class TransfertLogistiqueService
         ?User $receptionnaire = null,
         ?array $ecarts = null,
         bool $viaApi = false,
+        ?string $commentaire = null,
     ): TransfertLogistique {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi, $commentaire) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -110,7 +112,7 @@ class TransfertLogistiqueService
             if ($etape !== null) {
                 self::journaliserEcarts($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
                 // Historique du transfert : détail figé de l'étape, une seule fois (verrou ci-dessus).
-                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
+                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id(), $commentaire);
             }
 
             // Sortie stock source : marchandises physiquement parties (TRANSIT)
@@ -218,14 +220,14 @@ class TransfertLogistiqueService
 
     /**
      * Qualifie l'écart de chaque ligne à la validation (ADR 0081), sous le verrou du transfert :
-     * sens calculé, plafond chargé − revenu au site source à la réception (D3), écart réparti entre
-     * motifs, excédent de réception déclaré à part (ECLOG-010). L'ancien motif libre et l'ancien type
-     * déjà enregistrés sur la ligne (écran, brouillon de l'API) sont convertis quand la répartition
-     * n'est pas envoyée. Les colonnes d'écart reçoivent le sens calculé et le motif (JOURNAL-005).
+     * sens calculé, plafond chargé − revenu au site source à la réception (D3), un seul motif choisi
+     * par écart (D8 révisée), excédent de réception déclaré à part (ECLOG-010). L'ancien motif libre
+     * et l'ancien type déjà enregistrés sur la ligne (écran, brouillon de l'API) sont convertis quand
+     * le motif n'est pas envoyé. Les colonnes d'écart reçoivent le sens calculé et le motif (JOURNAL-005).
      * Une quantité absente est laissée aux pré-conditions, qui la refusent avec leur message.
      *
-     * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, répartition de l'API)
-     * @param  bool  $viaApi  un écart sans répartition envoyé par une application est l'ancien format (SaisieEcartsApi)
+     * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, motif envoyé par l'API)
+     * @param  bool  $viaApi  un écart sans motif `ecarts[]` envoyé par une application est l'ancien format (SaisieEcartsApi)
      * @return array<string, EcartQualifie> indexés par ligne
      *
      * @throws ValidationException

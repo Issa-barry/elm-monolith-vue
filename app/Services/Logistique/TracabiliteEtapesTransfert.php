@@ -24,8 +24,9 @@ final class TracabiliteEtapesTransfert
 {
     /**
      * @param  array<string, EcartQualifie>  $ecarts  saisie qualifiée, indexée par ligne
+     * @param  ?string  $commentaire  commentaire général facultatif de l'étape ; ne remplace aucun motif
      */
-    public static function tracer(TransfertLogistique $transfert, EtapeEcart $etape, array $ecarts, ?string $auteurId): void
+    public static function tracer(TransfertLogistique $transfert, EtapeEcart $etape, array $ecarts, ?string $auteurId, ?string $commentaire = null): void
     {
         self::exigerTransaction();
 
@@ -42,11 +43,12 @@ final class TracabiliteEtapesTransfert
             ->values()
             ->all();
 
-        TransfertActiviteService::log($transfert, $action, [
+        TransfertActiviteService::log($transfert, $action, array_filter([
             'etape' => $etape->value,
             'quantite' => array_sum(array_column($lignes, 'quantite')),
             'lignes' => $lignes,
-        ], $auteurId);
+            'commentaire' => $commentaire,
+        ], fn ($valeur) => $valeur !== null), $auteurId);
     }
 
     /**

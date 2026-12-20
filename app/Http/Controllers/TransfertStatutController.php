@@ -40,10 +40,11 @@ class TransfertStatutController extends Controller
             'lignes.*.quantite_recue' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.ecart_type' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.ecart_motif' => ['sometimes', 'nullable', 'string', 'max:500'],
-            // Répartition de l'écart entre motifs et excédent de réception (ADR 0081) ; sans elle,
+            // Motif de l'écart (un seul, D8 révisée) et excédent de réception (ADR 0081) ; sans eux,
             // l'ancien type et le motif libre sont convertis, le type n'étant jamais cru.
             ...SaisieEcarts::regles(),
             ...SaisieEcarts::reglesExcedent(),
+            ...SaisieEcarts::reglesCommentaireGeneral(),
             // Destination affichée à l'ouverture de la réception (ADR 0077) : obligatoire sur le web,
             // la fenêtre de réception l'envoie toujours. L'API reste tolérante jusqu'au lot 3.
             'destination_attendue_id' => [
@@ -52,6 +53,7 @@ class TransfertStatutController extends Controller
                 'string',
             ],
         ], [
+            ...SaisieEcarts::messages(),
             'destination_attendue_id.required' => 'La destination affichée est inconnue : rechargez la fiche du transfert avant de réceptionner.',
         ]);
 
@@ -67,6 +69,7 @@ class TransfertStatutController extends Controller
                 $request->input('lignes') ?? [],
                 $request->input('destination_attendue_id'),
                 $request->user(),
+                commentaire: SaisieEcarts::commentaireGeneral($request->input('commentaire')),
             );
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors());

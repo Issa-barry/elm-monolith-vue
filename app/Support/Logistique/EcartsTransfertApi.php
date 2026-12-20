@@ -23,7 +23,9 @@ final class EcartsTransfertApi
     ];
 
     /**
-     * Motifs proposés par étape et par sens, comme sur le web, avec le commentaire obligatoire.
+     * Motifs proposés par étape et par sens, comme sur le web. `commentaire_obligatoire` reste dans
+     * le contrat pour les applications déjà installées, toujours faux : aucun motif n'exige de
+     * commentaire (ECLOG-005 révisée le 20/12/2026).
      *
      * @return array<string, array<string, list<array{value: string, label: string, commentaire_obligatoire: bool}>>>
      */
@@ -35,7 +37,7 @@ final class EcartsTransfertApi
                 $motifs[$etape->value][$sens->value] = array_map(fn (MotifEcart $motif) => [
                     'value' => $motif->value,
                     'label' => $motif->label(),
-                    'commentaire_obligatoire' => $motif->commentaireObligatoire(),
+                    'commentaire_obligatoire' => false,
                 ], MotifEcart::proposes($etape, $sens));
             }
         }

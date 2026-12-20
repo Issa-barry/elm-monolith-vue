@@ -96,13 +96,13 @@ class CommandeVenteService
      *
      * @throws ValidationException si les pré-conditions ne sont pas satisfaites
      */
-    public static function avancerStatut(CommandeVente $commande, array $lignesData = []): CommandeVente
+    public static function avancerStatut(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): CommandeVente
     {
         match ($commande->statut) {
             StatutCommandeVente::BROUILLON => self::confirmer($commande),
             StatutCommandeVente::A_CHARGER => self::demarrerChargement($commande),
-            StatutCommandeVente::CHARGEMENT_EN_COURS => self::validerChargement($commande, $lignesData),
-            StatutCommandeVente::LIVRAISON_EN_COURS => self::validerReception($commande, $lignesData),
+            StatutCommandeVente::CHARGEMENT_EN_COURS => self::validerChargement($commande, $lignesData, $commentaire),
+            StatutCommandeVente::LIVRAISON_EN_COURS => self::validerReception($commande, $lignesData, $commentaire),
             default => abort(422, 'Impossible d\'avancer depuis ce statut.'),
         };
 
@@ -403,17 +403,18 @@ class CommandeVenteService
      * + Livraison), onChargementValide() est un no-op : sa commission naît exclusivement à la
      * validation de réception, cf. validerReception().
      *
-     * Chaque ligne a une quantité saisie (0 accepté) et tout écart chargé − demandé est réparti
-     * entre motifs, écrits au journal des écarts (ADR 0081) ; le statut est revérifié sous verrou
-     * (ADR 0074).
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart chargé − demandé a un seul motif
+     * choisi (D8 révisée), écrit au journal des écarts (ADR 0081) ; le statut est revérifié sous
+     * verrou (ADR 0074).
      *
      * @param  array<array{id: string, quantite_chargee?: int|null, ecarts?: list<array<string, mixed>>, type_ecart?: string|null, commentaire_ecart?: string|null}>  $lignesData
+     * @param  ?string  $commentaire  commentaire général facultatif du chargement, écrit dans sa trace d'activité
      */
-    public static function validerChargement(CommandeVente $commande, array $lignesData = []): void
+    public static function validerChargement(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): void
     {
         abort_if(! $commande->isChargementEnCours(), 422, 'La commande doit être en cours de chargement.');
 
-        DB::transaction(function () use ($commande, $lignesData) {
+        DB::transaction(function () use ($commande, $lignesData, $commentaire) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::CHARGEMENT_EN_COURS);
             $montantAvant = (float) $commande->total_commande;
             $ecarts = self::appliquerQuantitesChargees($commande, $lignesData);
@@ -438,13 +439,13 @@ class CommandeVenteService
             self::activerFacture($commande);
             CommissionTriggerService::onChargementValide($commande);
             self::journaliserEcarts($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts);
-            TracabiliteEtapesVente::tracer($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts, StatutCommandeVente::CHARGEMENT_EN_COURS, $montantAvant);
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts, StatutCommandeVente::CHARGEMENT_EN_COURS, $montantAvant, $commentaire);
         });
     }
 
     /**
      * Journal des écarts (ADR 0081, ECLOG-011), dans la transaction et sous le verrou de l'étape :
-     * une saisie par ligne, conformes comprises, avec sa répartition entre motifs. Au chargement,
+     * une saisie par ligne, conformes comprises, avec ses parts (motif choisi, parts du serveur). Au chargement,
      * les parts en perte sortent du stock du site de la commande (ECLOG-008), avec la même
      * politique de vente sans stock que le chargement ; à la réception, rien ne sort pour une perte
      * (ECLOG-009).
@@ -522,7 +523,7 @@ class CommandeVenteService
 
     /**
      * Qualifie chaque ligne (ADR 0081) : sens calculé contre la quantité demandée, plafond de la
-     * quantité préparée d'une précommande, écart réparti entre motifs. Les refus de toutes les
+     * quantité préparée d'une précommande, un seul motif choisi par écart. Les refus de toutes les
      * lignes sont regroupés ; rien n'est écrit tant qu'une ligne est refusée.
      *
      * @return array<string, EcartQualifie> indexés par ligne
@@ -602,12 +603,13 @@ class CommandeVenteService
      * client (plus que le chargé net des retours, ADR 0081, D2 révisée le 17/12/2026) est facturé,
      * commissionné et sort du stock du site à cet instant (sortirSurplusAcceptes()).
      *
-     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé est
-     * réparti entre motifs (ADR 0081) ; le statut est revérifié sous verrou (ADR 0074).
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé a un
+     * seul motif choisi (ADR 0081, D8 révisée) ; le statut est revérifié sous verrou (ADR 0074).
      *
      * @param  array<array{id: string, quantite_livree?: int|null, ecarts?: list<array<string, mixed>>, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
+     * @param  ?string  $commentaire  commentaire général facultatif de la réception, écrit dans sa trace d'activité
      */
-    public static function validerReception(CommandeVente $commande, array $lignesData = []): void
+    public static function validerReception(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): void
     {
         abort_if(
             ! $commande->requiertReceptionExplicite(),
@@ -616,7 +618,7 @@ class CommandeVenteService
         );
         abort_if(! $commande->isLivraisonEnCours(), 422, 'La commande doit être en livraison.');
 
-        DB::transaction(function () use ($commande, $lignesData) {
+        DB::transaction(function () use ($commande, $lignesData, $commentaire) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::LIVRAISON_EN_COURS);
             $montantAvant = (float) $commande->total_commande;
             $ecarts = self::appliquerQuantitesRecues($commande, $lignesData);
@@ -630,7 +632,7 @@ class CommandeVenteService
             ]);
 
             self::journaliserEcarts($commande, EtapeEcart::RECEPTION_VENTE, $ecarts);
-            TracabiliteEtapesVente::tracer($commande, EtapeEcart::RECEPTION_VENTE, $ecarts, StatutCommandeVente::LIVRAISON_EN_COURS, $montantAvant);
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::RECEPTION_VENTE, $ecarts, StatutCommandeVente::LIVRAISON_EN_COURS, $montantAvant, $commentaire);
             CommissionTriggerService::onReceptionValidee($commande->fresh());
 
             // Précommande (ADR 0019) : la réception validée est la livraison définitive — statut de

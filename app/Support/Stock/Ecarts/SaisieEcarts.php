@@ -5,28 +5,58 @@ namespace App\Support\Stock\Ecarts;
 use App\Enums\TypeEcartLogistique;
 
 /**
- * Passerelle entre la saisie d'une ligne (écran web ou API) et la qualification (ADR 0081). Lit les
- * parts `ecarts[]` ou, tant qu'un écran ou une application ne les envoie pas, convertit l'ancienne
- * saisie (type + motif en texte libre). Donne aussi les valeurs des colonnes d'écart existantes
+ * Passerelle entre la saisie d'une ligne (écran web ou API) et la qualification (ADR 0081). Lit le
+ * motif choisi `ecarts[]` (un élément au plus, D8 révisée le 20/12/2026) ou, tant qu'un écran ou une
+ * application ne l'envoie pas, convertit l'ancienne saisie (type + motif en texte libre). Donne aussi les valeurs des colonnes d'écart existantes
  * (JOURNAL-005). Aucune lecture ni écriture en base.
  */
 final class SaisieEcarts
 {
     /**
-     * Règles de format des parts d'une ligne : le fond (motifs permis, quantités, plafonds) est
-     * contrôlé par la qualification, avec des messages qui nomment l'article.
+     * Règles de format du motif d'une ligne : `ecarts[]` garde la forme d'une liste pour le contrat
+     * d'API, avec un seul élément (D8 révisée le 20/12/2026). Le fond (motifs permis, quantité,
+     * plafonds) est contrôlé par la qualification, avec des messages qui nomment l'article.
      *
      * @return array<string, list<string>>
      */
     public static function regles(string $prefixe = 'lignes.*'): array
     {
         return [
-            "{$prefixe}.ecarts" => ['sometimes', 'nullable', 'array', 'max:20'],
+            "{$prefixe}.ecarts" => ['sometimes', 'nullable', 'array', 'max:1'],
             "{$prefixe}.ecarts.*" => ['array'],
             "{$prefixe}.ecarts.*.motif" => ['nullable', 'string', 'max:40'],
             "{$prefixe}.ecarts.*.quantite" => ['nullable', 'integer'],
             "{$prefixe}.ecarts.*.commentaire" => ['nullable', 'string', 'max:500'],
         ];
+    }
+
+    /**
+     * Messages des règles de format, à passer avec regles().
+     *
+     * @return array<string, string>
+     */
+    public static function messages(string $prefixe = 'lignes.*'): array
+    {
+        return [
+            "{$prefixe}.ecarts.max" => 'Un seul motif par ligne : choisissez le motif de l\'écart dans la liste.',
+        ];
+    }
+
+    /**
+     * Commentaire général facultatif de l'opération (chargement ou réception), écrit dans sa trace
+     * d'activité (ECLOG-005 révisée le 20/12/2026). Il ne qualifie aucun écart : chaque ligne garde
+     * son motif.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function reglesCommentaireGeneral(): array
+    {
+        return ['commentaire' => ['sometimes', 'nullable', 'string', 'max:500']];
+    }
+
+    public static function commentaireGeneral(mixed $valeur): ?string
+    {
+        return is_string($valeur) ? PartEcart::commentaire($valeur) : null;
     }
 
     /**

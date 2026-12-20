@@ -41,10 +41,11 @@ class AvancerStatutVenteController extends Controller
             'lignes.*.quantite_livree' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'lignes.*.type_ecart_reception' => ['sometimes', 'nullable', Rule::enum(TypeEcartLogistique::class)],
             'lignes.*.commentaire_ecart_reception' => ['sometimes', 'nullable', 'string', 'max:500'],
-            // Répartition de l'écart entre motifs (ADR 0081) ; sans elle, l'ancien type et le motif
-            // libre sont convertis, le type n'étant jamais cru.
+            // Motif de l'écart, un seul par ligne (ADR 0081, D8 révisée) ; sans lui, l'ancien type et
+            // le motif libre sont convertis, le type n'étant jamais cru.
             ...SaisieEcarts::regles(),
-        ]);
+            ...SaisieEcarts::reglesCommentaireGeneral(),
+        ], SaisieEcarts::messages());
 
         $ancienStatut = $commande_vente->statut;
 
@@ -53,7 +54,7 @@ class AvancerStatutVenteController extends Controller
                 $formBuilder->ensurePartageLivraisonConformeAuChargement($commande_vente, $request->input('lignes') ?? []);
             }
 
-            CommandeVenteService::avancerStatut($commande_vente, $request->input('lignes') ?? []);
+            CommandeVenteService::avancerStatut($commande_vente, $request->input('lignes') ?? [], SaisieEcarts::commentaireGeneral($request->input('commentaire')));
         } catch (ValidationException $e) {
             return back()->withErrors($e->errors());
         }

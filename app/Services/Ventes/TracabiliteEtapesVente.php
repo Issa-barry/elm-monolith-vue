@@ -28,6 +28,7 @@ final class TracabiliteEtapesVente
 {
     /**
      * @param  array<string, EcartQualifie>  $ecarts  saisie qualifiée, indexée par ligne
+     * @param  ?string  $commentaire  commentaire général facultatif de l'étape ; ne remplace aucun motif
      */
     public static function tracer(
         CommandeVente $commande,
@@ -35,6 +36,7 @@ final class TracabiliteEtapesVente
         array $ecarts,
         StatutCommandeVente $statutAvant,
         float $montantAvant,
+        ?string $commentaire = null,
     ): void {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('La trace d\'une étape s\'écrit dans la transaction de l\'étape.');
@@ -57,12 +59,13 @@ final class TracabiliteEtapesVente
             ->all();
         $montantApres = (float) $commande->total_commande;
 
-        CommandeVenteActiviteService::log($commande, $action, [
+        CommandeVenteActiviteService::log($commande, $action, array_filter([
             'quantite' => array_sum(array_column($lignes, 'quantite')),
             'lignes' => $lignes,
             'montant_avant' => $montantAvant,
             'montant_apres' => $montantApres,
-        ]);
+            'commentaire' => $commentaire,
+        ], fn ($valeur) => $valeur !== null));
 
         $auteur = Auth::user();
 

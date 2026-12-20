@@ -6,6 +6,10 @@
 
 <!-- Commandes lancées et résultat (tests, lint:standards, typecheck…). -->
 
+## Interface
+
+- [ ] Tout champ obligatoire ajouté ou modifié affiche l'astérisque rouge partagé (`<Label required>` ou `<IndicateurObligatoire />`), porte `required` / `aria-required`, et un champ conditionnel ne l'affiche que lorsque sa condition est active (standard A13) ; ou aucun formulaire n'est concerné.
+
 ## Documentation
 
 - [ ] La documentation concernée est à jour dans cette pull request (règle métier, procédure d'installation, de configuration ou de déploiement, architecture), ou aucune documentation n'est concernée.

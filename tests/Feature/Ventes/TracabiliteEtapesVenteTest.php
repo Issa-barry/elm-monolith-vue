@@ -128,6 +128,64 @@ class TracabiliteEtapesVenteTest extends TestCase
         $this->assertSame($activite->details['lignes'], $audit->new_values['reception']);
     }
 
+    // ── Commentaire général et « Autre » (ECLOG-005 révisée le 20/12/2026) ──────
+
+    public function test_le_commentaire_general_du_chargement_est_trace_a_part_des_motifs(): void
+    {
+        $commande = $this->enChargement(540);
+
+        $this->charger($commande, 530, [['motif' => 'autre', 'quantite' => 10]], ['commentaire' => ' Client prévenu du manque '])
+            ->assertSessionHasNoErrors();
+
+        $activite = CommandeVenteActivite::where('action', 'chargement_valide')->sole();
+        $this->assertSame('Client prévenu du manque', $activite->details['commentaire']);
+        // « Autre » sans commentaire est accepté ; la qualification reste celle de la ligne.
+        $this->assertSame(
+            [['code' => 'autre', 'motif' => 'Autre', 'quantite' => 10, 'commentaire' => null]],
+            $activite->details['lignes'][0]['motifs'],
+        );
+        $this->assertSame('Autre 10', $this->ligne($commande)->commentaire_ecart);
+    }
+
+    public function test_le_commentaire_general_de_la_reception_est_trace_et_absent_s_il_est_vide(): void
+    {
+        $commande = $this->enChargement(540);
+        $this->charger($commande, 540, [], ['commentaire' => '   '])->assertSessionHasNoErrors();
+        $this->assertArrayNotHasKey('commentaire', CommandeVenteActivite::where('action', 'chargement_valide')->sole()->details);
+
+        $this->post(route('ventes.statut.avancer', $commande), [
+            'lignes' => [['id' => $this->ligne($commande)->id, 'quantite_livree' => 540, 'ecarts' => []]],
+            'commentaire' => 'Livré en présence du gérant',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            'Livré en présence du gérant',
+            CommandeVenteActivite::where('action', 'reception_validee')->sole()->details['commentaire'],
+        );
+    }
+
+    public function test_la_fiche_affiche_le_commentaire_general_enregistre_avec_l_etape(): void
+    {
+        $commande = $this->enChargement(540);
+        $this->charger($commande, 540, [], ['commentaire' => 'Client prévenu'])->assertSessionHasNoErrors();
+
+        $this->get(route('ventes.show', $commande))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('activites.0.action', 'chargement_valide')
+                ->where('activites.0.details.commentaire', 'Client prévenu'));
+    }
+
+    public function test_un_commentaire_general_trop_long_est_refuse_sans_trace(): void
+    {
+        $commande = $this->enChargement(540);
+
+        $this->charger($commande, 540, [], ['commentaire' => str_repeat('a', 501)])->assertSessionHasErrors('commentaire');
+
+        $this->assertSame(0, CommandeVenteActivite::where('action', 'chargement_valide')->count());
+        $this->assertSame(StatutCommandeVente::CHARGEMENT_EN_COURS, $commande->fresh()->statut);
+    }
+
     public function test_la_fiche_expose_le_detail_au_journal_et_a_l_historique(): void
     {
         $commande = $this->enLivraison(540, 500, [['motif' => 'casse', 'quantite' => 40]]);
@@ -231,14 +289,17 @@ class TracabiliteEtapesVenteTest extends TestCase
         return $commande->fresh();
     }
 
-    /** @param list<array<string, mixed>> $ecarts */
-    private function charger(CommandeVente $commande, int $quantite, array $ecarts): TestResponse
+    /**
+     * @param  list<array<string, mixed>>  $ecarts
+     * @param  array<string, mixed>  $enPlus
+     */
+    private function charger(CommandeVente $commande, int $quantite, array $ecarts, array $enPlus = []): TestResponse
     {
         return $this->post(route('ventes.statut.avancer', $commande), ['lignes' => [[
             'id' => $this->ligne($commande)->id,
             'quantite_chargee' => $quantite,
             'ecarts' => $ecarts,
-        ]]]);
+        ]], ...$enPlus]);
     }
 
     private function ligne(CommandeVente $commande): CommandeVenteLigne

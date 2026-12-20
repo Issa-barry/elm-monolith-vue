@@ -369,6 +369,7 @@ test('historique : quantités, écarts et motifs du chargement, de la réception
             activite(2, 'reception_validee', 'a validé la réception', {
                 etape: 'reception_transfert',
                 quantite: 525,
+                commentaire: 'Réception contrôlée avec le chauffeur',
                 lignes: [
                     ligne(525, 535, [
                         { code: 'casse', motif: 'Casse', quantite: 10 },
@@ -383,7 +384,7 @@ test('historique : quantités, écarts et motifs du chargement, de la réception
             }),
             activite(4, 'retour_enregistre', 'a enregistré un retour', {
                 motif: 'Refus à la réception',
-                commentaire: null,
+                commentaire: 'Client absent',
                 quantite: 30,
                 lignes: [
                     {
@@ -413,6 +414,14 @@ test('historique : quantités, écarts et motifs du chargement, de la réception
         'Bidon 20 L : 525 reçues sur 535 attendues',
     );
     await expect(dialog).toContainText('Écart −10 : Casse 10');
+    // Commentaire général (ECLOG-005 révisée) : sous l'étape qui le porte seulement, jamais
+    // repris pour une autre entrée (le retour garde son propre commentaire).
+    await expect(dialog.getByTestId('activite-commentaire-etape')).toHaveCount(
+        1,
+    );
+    await expect(dialog.getByTestId('activite-commentaire-etape')).toHaveText(
+        'Commentaire : Réception contrôlée avec le chauffeur',
+    );
     await expect(dialog).toContainText(
         'Bidon 20 L : 525 reçues annulées sur 535 attendues',
     );
@@ -514,8 +523,10 @@ test('chargement : cartes de saisie, bouton visible et quantités transmises', a
     expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_chargee: 850,
-        ecarts: [{ motif: 'non_prepare', quantite: 150, commentaire: null }],
+        ecarts: [{ motif: 'non_prepare', quantite: 150 }],
     });
+    // Commentaire général vide : jamais envoyé.
+    expect(payloads[0].body).not.toHaveProperty('commentaire');
 });
 
 test('réception : saisie mobile, motif et valeurs métier conservés', async ({
@@ -547,10 +558,23 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
         .first()
         .click();
     await page.getByRole('option', { name: 'Casse' }).click();
-    await dialog
-        .getByRole('textbox', { name: /^Commentaire/ })
-        .first()
-        .fill('Dix cartons non réceptionnés');
+    // Un seul motif par ligne et aucun commentaire par ligne (D8 et ECLOG-005 révisées) : la
+    // précision passe par le commentaire général, en bas de la fenêtre.
+    await expect(
+        dialog.getByRole('button', { name: /Ajouter un motif/ }),
+    ).toHaveCount(0);
+    await expect(
+        dialog.getByRole('textbox', { name: /^Commentaire : / }),
+    ).toHaveCount(0);
+    const commentaire = dialog.getByLabel('Commentaire général (facultatif)');
+    await commentaire.scrollIntoViewIfNeeded();
+    await commentaire.fill('Dix cartons non réceptionnés');
+    await expect(
+        dialog.getByRole('button', {
+            name: 'Valider la réception',
+            exact: true,
+        }),
+    ).toBeInViewport();
     expect(
         await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
@@ -562,14 +586,9 @@ test('réception : saisie mobile, motif et valeurs métier conservés', async ({
     expect((payloads[0].body.lignes as Record<string, unknown>[])[0]).toEqual({
         id: 1,
         quantite_recue: 950,
-        ecarts: [
-            {
-                motif: 'casse',
-                quantite: 50,
-                commentaire: 'Dix cartons non réceptionnés',
-            },
-        ],
+        ecarts: [{ motif: 'casse', quantite: 50 }],
     });
+    expect(payloads[0].body.commentaire).toBe('Dix cartons non réceptionnés');
 });
 
 test('approbation : action unique, données reçues et décision serveur', async ({

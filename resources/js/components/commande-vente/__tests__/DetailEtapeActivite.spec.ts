@@ -45,6 +45,32 @@ describe('DetailEtapeActivite', () => {
         );
     });
 
+    it('affiche le commentaire général de l’étape, sans remplacer les motifs (ECLOG-005 révisée)', () => {
+        const wrapper = mount(DetailEtapeActivite, {
+            props: {
+                action: 'reception_validee',
+                details: {
+                    ...RECEPTION,
+                    commentaire: '  Client absent à 10 h  ',
+                },
+            },
+        });
+
+        expect(
+            wrapper.find('[data-testid="activite-commentaire-etape"]').text(),
+        ).toBe('Commentaire : Client absent à 10 h');
+        expect(espaces(wrapper.text())).toContain('Écart −200 : Casse 200');
+
+        // Ancienne trace, sans commentaire général : rien n'est ajouté.
+        expect(
+            mount(DetailEtapeActivite, {
+                props: { action: 'reception_validee', details: RECEPTION },
+            })
+                .find('[data-testid="activite-commentaire-etape"]')
+                .exists(),
+        ).toBe(false);
+    });
+
     it('n’affiche rien pour une autre action ou une entrée sans détail', () => {
         expect(
             mount(DetailEtapeActivite, {

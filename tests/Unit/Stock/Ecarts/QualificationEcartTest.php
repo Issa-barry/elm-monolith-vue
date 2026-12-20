@@ -91,30 +91,59 @@ class QualificationEcartTest extends TestCase
         $this->assertNull(ReferenceEcart::chargementTransfert(new TransfertLigne(['quantite_demandee' => null])));
     }
 
-    // ── Répartition entre motifs (ECLOG-004, ECLOG-005) ───────────────────────
+    // ── Un seul motif par ligne (ECLOG-004 et D8 révisées le 20/12/2026, ECLOG-005) ──
 
-    public function test_un_manque_se_repartit_entre_plusieurs_motifs(): void
+    public function test_un_seul_motif_couvre_tout_l_ecart(): void
     {
         $ecart = QualificationEcart::qualifier(EtapeEcart::CHARGEMENT_VENTE, 'Pack', 100, 95, [
-            ['motif' => 'casse', 'quantite' => 3],
-            ['motif' => 'non_prepare', 'quantite' => 2, 'commentaire' => '  '],
+            ['motif' => 'non_prepare', 'quantite' => 5, 'commentaire' => '  '],
         ]);
 
-        $this->assertCount(2, $ecart->parts);
-        $this->assertSame(TraitementEcart::PERTE, $ecart->parts[0]->traitement);
-        $this->assertSame(TraitementEcart::DOCUMENTE, $ecart->parts[1]->traitement);
-        $this->assertNull($ecart->parts[1]->commentaire);
-        $this->assertSame(3, $ecart->quantitePerte());
-        $this->assertSame('Casse 3 ; Non préparé 2', $ecart->resume());
+        $this->assertCount(1, $ecart->parts);
+        $this->assertSame(TraitementEcart::DOCUMENTE, $ecart->parts[0]->traitement);
+        $this->assertNull($ecart->parts[0]->commentaire);
+        $this->assertSame(0, $ecart->quantitePerte());
+        $this->assertSame('Non préparé 5', $ecart->resume());
     }
 
-    public function test_les_motifs_doivent_couvrir_tout_l_ecart(): void
+    /** @return array<string, array{0: list<array<string, mixed>>}> */
+    public static function plusieursMotifsChoisis(): array
+    {
+        return [
+            'deux motifs qui couvrent l\'écart' => [[['motif' => 'casse', 'quantite' => 3], ['motif' => 'non_prepare', 'quantite' => 2]]],
+            'deux motifs qui ne le couvrent pas' => [[['motif' => 'casse', 'quantite' => 3], ['motif' => 'perte', 'quantite' => 4]]],
+            'le même motif deux fois' => [[['motif' => 'casse', 'quantite' => 2], ['motif' => 'casse', 'quantite' => 3]]],
+            'un motif et une part vide' => [[['motif' => 'casse', 'quantite' => 5], []]],
+        ];
+    }
+
+    #[DataProvider('plusieursMotifsChoisis')]
+    public function test_plusieurs_motifs_choisis_sont_refuses(array $parts): void
+    {
+        $this->assertErreur('« Pack » : un seul motif par ligne ; choisissez le motif de l\'écart dans la liste.', EtapeEcart::CHARGEMENT_VENTE, 100, 95, $parts);
+    }
+
+    public function test_les_parts_du_serveur_s_ajoutent_au_motif_choisi_sans_compter_comme_motif(): void
+    {
+        // Précommande : « Non préparé (précommande) » posé par le serveur + un seul motif choisi.
+        $precommande = QualificationEcart::qualifier(EtapeEcart::CHARGEMENT_VENTE, 'Pack', 540, 490, [['motif' => 'casse', 'quantite' => 10]], 500, nonPrepare: 40);
+        $this->assertSame([MotifEcart::NON_PREPARE_PRECOMMANDE, MotifEcart::CASSE], array_map(fn ($p) => $p->motif, $precommande->parts));
+
+        // Réception d'un transfert : un seul motif choisi + l'excédent déclaré à part.
+        $reception = QualificationEcart::qualifier(EtapeEcart::RECEPTION_TRANSFERT, 'Pack', 10, 8, [['motif' => 'casse', 'quantite' => 2]], 10, 3);
+        $this->assertSame([MotifEcart::CASSE, MotifEcart::EXCEDENT_CONSTATE], array_map(fn ($p) => $p->motif, $reception->parts));
+
+        // La part automatique ne libère pas une place pour un second motif choisi.
+        $this->assertErreur('un seul motif par ligne', EtapeEcart::CHARGEMENT_VENTE, 540, 480, [
+            ['motif' => 'casse', 'quantite' => 10],
+            ['motif' => 'perte', 'quantite' => 10],
+        ], 500, nonPrepare: 40);
+    }
+
+    public function test_le_motif_doit_couvrir_tout_l_ecart(): void
     {
         $this->assertErreur('les motifs couvrent 3 sur un écart de -5', EtapeEcart::CHARGEMENT_VENTE, 100, 95, [['motif' => 'casse', 'quantite' => 3]]);
-        $this->assertErreur('les motifs couvrent 7 sur un écart de -5', EtapeEcart::CHARGEMENT_VENTE, 100, 95, [
-            ['motif' => 'casse', 'quantite' => 3],
-            ['motif' => 'perte', 'quantite' => 4],
-        ]);
+        $this->assertErreur('les motifs couvrent 7 sur un écart de -5', EtapeEcart::CHARGEMENT_VENTE, 100, 95, [['motif' => 'casse', 'quantite' => 7]]);
     }
 
     public function test_un_ecart_sans_motif_est_refuse(): void
@@ -123,21 +152,20 @@ class QualificationEcartTest extends TestCase
         $this->assertErreur('indiquez le motif de l\'écart (+4)', EtapeEcart::CHARGEMENT_TRANSFERT, 100, 104);
     }
 
-    public function test_autre_exige_un_commentaire(): void
+    /** ECLOG-005 révisée le 20/12/2026 : le motif suffit, « Autre » compris. */
+    public function test_autre_est_accepte_sans_commentaire(): void
     {
-        $this->assertErreur('précisez le motif « Autre »', EtapeEcart::RECEPTION_VENTE, 10, 8, [['motif' => 'autre', 'quantite' => 2]]);
-        $this->assertErreur('précisez le motif « Autre »', EtapeEcart::RECEPTION_VENTE, 10, 8, [['motif' => 'autre', 'quantite' => 2, 'commentaire' => '   ']]);
-
-        $ecart = QualificationEcart::qualifier(EtapeEcart::RECEPTION_VENTE, 'Pack', 10, 8, [['motif' => 'autre', 'quantite' => 2, 'commentaire' => ' Bidons sales ']]);
-        $this->assertSame('Bidons sales', $ecart->parts[0]->commentaire);
+        foreach ([[], ['commentaire' => '   ']] as $enPlus) {
+            $ecart = QualificationEcart::qualifier(EtapeEcart::RECEPTION_VENTE, 'Pack', 10, 8, [['motif' => 'autre', 'quantite' => 2, ...$enPlus]]);
+            $this->assertSame([MotifEcart::AUTRE, 2, null], [$ecart->parts[0]->motif, $ecart->parts[0]->quantite, $ecart->parts[0]->commentaire]);
+        }
     }
 
-    public function test_un_motif_n_apparait_qu_une_fois(): void
+    /** Une ancienne version d'application envoie encore un commentaire par motif : il est conservé. */
+    public function test_le_commentaire_d_un_motif_envoye_par_une_ancienne_application_est_conserve(): void
     {
-        $this->assertErreur('« Casse » est indiqué deux fois', EtapeEcart::RECEPTION_TRANSFERT, 10, 6, [
-            ['motif' => 'casse', 'quantite' => 2],
-            ['motif' => 'casse', 'quantite' => 2],
-        ]);
+        $ecart = QualificationEcart::qualifier(EtapeEcart::RECEPTION_VENTE, 'Pack', 10, 8, [['motif' => 'autre', 'quantite' => 2, 'commentaire' => ' Bidons sales ']]);
+        $this->assertSame('Bidons sales', $ecart->parts[0]->commentaire);
     }
 
     #[DataProvider('quantitesDePartInvalides')]

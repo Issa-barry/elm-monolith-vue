@@ -52,11 +52,6 @@ enum MotifEcart: string
         return $this === self::NON_PREPARE_PRECOMMANDE || $this === self::EXCEDENT_CONSTATE;
     }
 
-    public function commentaireObligatoire(): bool
-    {
-        return $this === self::AUTRE;
-    }
-
     /**
      * Sens dans lesquels le motif peut qualifier un écart à cette étape ; l'excédent est hors du
      * calcul du sens. Une erreur de chargement explique aussi un surplus accepté par le client à la
