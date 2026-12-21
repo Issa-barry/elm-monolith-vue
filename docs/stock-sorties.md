@@ -115,6 +115,11 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
 - **Fiche** : statut, bénéficiaire, motif, valeur (estimée puis figée), journal des étapes, lignes,
   retours ; boutons selon les permissions et l'état (Modifier, Valider, Remettre, Annuler,
   Enregistrer un retour, Bon PDF). Si l'utilisateur ne peut pas valider, la raison est affichée.
+  Fenêtres Remettre, Annuler et Enregistrer un retour (21/12/2026, standards A13 et A14) : champs
+  obligatoires marqués de l'astérisque rouge ; le bouton reste désactivé, avec la liste de ce qui
+  manque, tant que la date est vide ou future, le motif vide ou de plus de 500 caractères, la pièce
+  non choisie, ou la quantité inférieure à 1 ou supérieure au retournable. Le serveur recontrôle
+  tout, et lui seul refuse un retour daté d'avant la remise.
   Section **Historique** (20/12/2026) : chronologie de la sortie, du plus récent au plus ancien
   (Date et heure, Utilisateur, Action, Statut « avant → après », Détail : pièces et trajet à la
   création, « champ : ancien → nouveau » à la modification, valeur estimée à la validation, date
