@@ -18,7 +18,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Sens calculé, plafonds, un seul motif par ligne, commentaire général facultatif (ECLOG-001 à 007, D8 et ECLOG-005 révisées le 20/12/2026) | en place sur les quatre étapes, web et API |
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
 | Surplus refusé à la réception d'une vente, arrivée confirmée sur la fiche (ECLOG-013 révisée, 20/12/2026) | codé, non déployé, web |
-| Véhicule bloqué pour tout nouveau chargement tant qu'un surplus n'est pas régularisé ; l'encaissement reste possible (ECLOG-014 révisée, 21/12/2026) | codé, non déployé : web et API (les applications affichent le message du serveur) |
+| Véhicule bloqué pour tout nouveau chargement tant qu'un surplus n'est pas régularisé ; l'encaissement reste possible (ECLOG-014 révisée, 21/12/2026) | codé, non déployé : web, API et `elm-mobile-pro` (raison affichée dès la sélection du véhicule) ; `elm-mobile-client` affiche le refus du serveur au démarrage du chargement |
 | Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
@@ -118,7 +118,9 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
     s'affiche et le bouton d'enregistrement est désactivé. Exemple : « Chargement impossible : ce
     véhicule possède un surplus provenant du transfert TRF-… qui n'a pas encore été régularisé.
     Veuillez régulariser cet écart avant de procéder à un nouveau chargement. » S'il y en a plusieurs,
-    toutes les opérations sont nommées.
+    toutes les opérations sont nommées. L'application pro fait de même à la création d'un transfert :
+    `GET /api/v1/backoffice/logistique/ressources` donne `blocage_surplus` (raison ou `null`) pour
+    chaque véhicule. Ce champ informe seulement : la création est contrôlée à nouveau par le serveur.
   - **Déblocage** : automatique au dernier surplus traité (régularisé, classé sans suite ou arrivée
     confirmée).
   - **Non concernés** : les autres véhicules, l'encaissement, la facturation, les commissions, un

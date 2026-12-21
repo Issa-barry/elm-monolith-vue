@@ -230,6 +230,26 @@ class BlocageSurplusVehiculeTest extends TestCase
         $this->postJson('/api/v1/backoffice/logistique/transferts', [...$donnees, 'vehicule_id' => $this->vehicule()->id])->assertCreated();
     }
 
+    public function test_l_application_pro_recoit_la_raison_du_blocage_avec_la_liste_des_vehicules(): void
+    {
+        $transfert = $this->recuAvecSurplus(TraitementSurplus::CONSERVER);
+        $autre = $this->vehicule();
+        Sanctum::actingAs($this->admin);
+        $lire = fn () => $this->getJson('/api/v1/backoffice/logistique/ressources')->assertOk()->json('vehicules');
+
+        $vehicules = collect($lire())->keyBy('id');
+        $this->assertCount(2, $vehicules);
+        $this->assertSame(['id', 'nom_vehicule', 'immatriculation', 'blocage_surplus'], array_keys($vehicules[$autre->id]));
+        $this->assertSame($this->message($transfert), $vehicules[$this->vehicule->id]['blocage_surplus']);
+        $this->assertNull($vehicules[$autre->id]['blocage_surplus']);
+
+        $this->actingAs($this->admin);
+        $this->approuver($transfert)->assertSessionHasNoErrors();
+        Sanctum::actingAs($this->admin);
+
+        $this->assertSame([null, null], array_column($lire(), 'blocage_surplus'));
+    }
+
     public function test_l_application_livreur_ne_demarre_pas_le_chargement_d_un_vehicule_bloque(): void
     {
         $compte = User::factory()->create(['organization_id' => $this->org->id, 'telephone' => '+224620000777']);
