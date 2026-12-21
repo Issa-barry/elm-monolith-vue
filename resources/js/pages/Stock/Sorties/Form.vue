@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { ENTETE_CLE_OPERATION, useCleOperation } from '@/lib/cleOperation';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-vue-next';
@@ -192,10 +193,15 @@ const aCompleter = computed<string[]>(() => {
 });
 const peutEnregistrer = computed(() => aCompleter.value.length === 0);
 
-// Refus du serveur sans champ du formulaire (circuit non activé).
-const erreurGenerale = computed(
-    () => (form.errors as Record<string, string>).circuit,
-);
+// Refus du serveur sans champ du formulaire : circuit non activé, demande validée entre-temps
+// (« sortie »), clé d'opération absente ou déjà utilisée (« operation », ADR 0069).
+const erreurGenerale = computed(() => {
+    const erreurs = form.errors as Record<string, string>;
+    return erreurs.circuit ?? erreurs.sortie ?? erreurs.operation;
+});
+
+// Clé d'idempotence (ADR 0069) : la même pour un double envoi, une nouvelle dès que la saisie change.
+const cleOperation = useCleOperation();
 
 function erreurLigne(index: number, champ: string): string | undefined {
     return (form.errors as Record<string, string>)[`lignes.${index}.${champ}`];
@@ -221,7 +227,9 @@ function submit() {
     if (props.sortie) {
         form.put(`/backoffice/stock/sorties/${props.sortie.id}`);
     } else {
-        form.post('/backoffice/stock/sorties');
+        form.post('/backoffice/stock/sorties', {
+            headers: { [ENTETE_CLE_OPERATION]: cleOperation.pour(form.data()) },
+        });
     }
 }
 </script>
@@ -266,12 +274,6 @@ function submit() {
                     >
                         Demande
                     </h2>
-                    <p
-                        v-if="erreurGenerale"
-                        class="mb-3 text-sm text-destructive"
-                    >
-                        {{ erreurGenerale }}
-                    </p>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <Label
@@ -667,6 +669,13 @@ function submit() {
                     </div>
                 </div>
 
+                <p
+                    v-if="erreurGenerale"
+                    class="text-right text-sm text-destructive"
+                    data-testid="sortie-erreur-generale"
+                >
+                    {{ erreurGenerale }}
+                </p>
                 <p
                     v-if="!peutEnregistrer"
                     class="text-right text-xs text-muted-foreground"

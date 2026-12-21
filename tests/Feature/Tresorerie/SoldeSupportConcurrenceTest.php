@@ -9,6 +9,7 @@ use App\Services\Tresorerie\TresorerieDisponibiliteService;
 use App\Support\Database\ConnexionHorsTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\Feature\Concerns\AmorceNumerotationComptable;
 use Tests\Feature\Concerns\HasAdminSetup;
 use Tests\Feature\Concerns\HasCaissesDediees;
@@ -28,6 +29,7 @@ use Tests\TestCase;
 class SoldeSupportConcurrenceTest extends TestCase
 {
     use AmorceNumerotationComptable, HasAdminSetup, HasCaissesDediees, HasOrgAndUser;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const CONNECTION = 'mysql_testing';
 
@@ -40,6 +42,7 @@ class SoldeSupportConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         try {
             $disponible = Schema::connection(self::CONNECTION)->hasTable('paiement_fiche_paiements_annules');

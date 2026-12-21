@@ -26,6 +26,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\HasProduitVariante;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\TestCase;
 
 /**
@@ -47,6 +48,7 @@ use Tests\TestCase;
 class TransfertChangementDestinationConcurrenceTest extends TestCase
 {
     use HasProduitVariante;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const A = 'mysql_testing';
 
@@ -82,6 +84,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         try {
             DB::connection(self::A)->getPdo();

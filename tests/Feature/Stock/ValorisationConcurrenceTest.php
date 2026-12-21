@@ -16,6 +16,7 @@ use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Concerns\HasProduitVariante;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\TestCase;
 
 /**
@@ -34,6 +35,7 @@ use Tests\TestCase;
 class ValorisationConcurrenceTest extends TestCase
 {
     use HasProduitVariante;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const CONNECTION = 'mysql_testing';
 
@@ -46,6 +48,7 @@ class ValorisationConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         try {
             DB::connection(self::CONNECTION)->getPdo();

@@ -17,6 +17,7 @@ use App\Models\RegleValidationRole;
 use App\Models\Site;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
+use App\Models\SortieStockOperation;
 use App\Models\SortieStockRetour;
 use App\Models\StockReservation;
 use App\Models\TypeVehicule;
@@ -29,11 +30,17 @@ use App\Services\MouvementStockMotifService;
 use App\Services\ProduitService;
 use App\Services\Stock\ActivationSortiesStockService;
 use App\Services\Stock\ApercuDestinationsSortieService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use App\Services\Stock\ValorisationStockService;
 use App\Support\Documents\DocumentPdf;
+use App\Support\Paiements\OperationPaiement;
+use App\Support\Stock\Sorties\OperationSortieStock;
 use Database\Seeders\ProduitTypeDefaultSeeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -180,7 +187,31 @@ class SortiesStockCircuitTest extends TestCase
 
     private function demander(?User $user = null, array $surcharges = [], ?Produit $produit = null, int $quantite = 3): TestResponse
     {
-        return $this->actingAs($user ?? $this->magasinier)->post(route('stock.sorties.store'), $this->saisie($surcharges, $produit, $quantite));
+        return $this->actingAs($user ?? $this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.store'), $this->saisie($surcharges, $produit, $quantite));
+    }
+
+    private function cleOperation(): string
+    {
+        return (string) Str::uuid();
+    }
+
+    private function demanderAvecCle(string $cle, array $surcharges = [], int $quantite = 3): TestResponse
+    {
+        return $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $cle)
+            ->post(route('stock.sorties.store'), $this->saisie($surcharges, quantite: $quantite));
+    }
+
+    private function retournerAvecCle(SortieStock $sortie, string $cle, int $quantite = 1, string $motif = 'Pièce non montée'): TestResponse
+    {
+        return $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $cle)
+            ->post(route('stock.sorties.retours.store', $sortie), [
+                'ligne_id' => $sortie->lignes()->first()->id, 'quantite' => $quantite, 'date' => '2026-12-18', 'motif' => $motif,
+            ]);
+    }
+
+    private function journalDe(SortieStock $sortie, string $action): int
+    {
+        return AuditLog::where('auditable_id', $sortie->id)->where('meta->action', $action)->count();
     }
 
     private function derniereSortie(): SortieStock
@@ -188,14 +219,22 @@ class SortiesStockCircuitTest extends TestCase
         return SortieStock::latest('created_at')->latest('numero')->firstOrFail();
     }
 
-    private function valider(SortieStock $sortie, ?User $user = null): TestResponse
+    private function valider(SortieStock $sortie, ?User $user = null, ?string $cle = null): TestResponse
     {
-        return $this->actingAs($user ?? $this->superAdmin)->patch(route('stock.sorties.valider', $sortie));
+        return $this->actingAs($user ?? $this->superAdmin)->withHeader(OperationPaiement::ENTETE, $cle ?? $this->cleOperation())
+            ->patch(route('stock.sorties.valider', $sortie));
     }
 
-    private function remettre(SortieStock $sortie, ?User $user = null, string $date = '2026-12-18'): TestResponse
+    private function remettre(SortieStock $sortie, ?User $user = null, string $date = '2026-12-18', ?string $cle = null): TestResponse
     {
-        return $this->actingAs($user ?? $this->magasinier)->patch(route('stock.sorties.remettre', $sortie), ['date_remise' => $date]);
+        return $this->actingAs($user ?? $this->magasinier)->withHeader(OperationPaiement::ENTETE, $cle ?? $this->cleOperation())
+            ->patch(route('stock.sorties.remettre', $sortie), ['date_remise' => $date]);
+    }
+
+    private function annuler(SortieStock $sortie, string $motif = 'Doublon', ?string $cle = null, ?User $user = null): TestResponse
+    {
+        return $this->actingAs($user ?? $this->magasinier)->withHeader(OperationPaiement::ENTETE, $cle ?? $this->cleOperation())
+            ->patch(route('stock.sorties.annuler', $sortie), ['motif' => $motif]);
     }
 
     private function stock(Produit $produit, ?Site $site = null): VarianteStock
@@ -311,7 +350,7 @@ class SortiesStockCircuitTest extends TestCase
         $user = $this->utilisateur('magasinier', $site, $org);
 
         $this->actingAs($user)->get(route('stock.sorties.create'))->assertNotFound();
-        $this->actingAs($user)->post(route('stock.sorties.store'), $this->saisie(['site_id' => $site->id]))
+        $this->actingAs($user)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.store'), $this->saisie(['site_id' => $site->id]))
             ->assertSessionHasErrors('circuit');
         $this->assertSame(0, SortieStock::where('organization_id', $org->id)->count());
 
@@ -448,7 +487,7 @@ class SortiesStockCircuitTest extends TestCase
         Role::findByName('super_admin')->revokePermissionTo('sorties-stock.valider');
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $this->actingAs($this->superAdmin->fresh())->patch(route('stock.sorties.valider', $sortie));
+        $this->actingAs($this->superAdmin->fresh())->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.valider', $sortie));
         $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
         $this->assertNull($sortie->fresh()->validee_par);
     }
@@ -485,9 +524,9 @@ class SortiesStockCircuitTest extends TestCase
         ValorisationStockService::ouvrir($variante, '500', 'Inventaire initial', 'Inventaire du 01/12', 4, $this->superAdmin);
         $ligne = ['variante_id' => $variante->id, 'quantite' => 1, 'numero_serie' => null, 'repere' => null];
 
-        $this->actingAs($this->superAdmin)->post(route('stock.sorties.store'), $this->saisie(['lignes' => [$ligne]]))
+        $this->actingAs($this->superAdmin)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.store'), $this->saisie(['lignes' => [$ligne]]))
             ->assertSessionHasErrors(['lignes.0.quantite' => 'Stock insuffisant à Kaloum : 0 disponible, 1 demandé.']);
-        $this->actingAs($this->superAdmin)->post(route('stock.sorties.store'), $this->saisie(['site_id' => $this->autreSite->id, 'lignes' => [$ligne]]))
+        $this->actingAs($this->superAdmin)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.store'), $this->saisie(['site_id' => $this->autreSite->id, 'lignes' => [$ligne]]))
             ->assertSessionHasNoErrors();
     }
 
@@ -601,8 +640,8 @@ class SortiesStockCircuitTest extends TestCase
         $sortie = $this->derniereSortie();
         $this->valider($sortie)->assertSessionHasNoErrors();
 
-        $this->actingAs($this->magasinier)->patch(route('stock.sorties.annuler', $sortie), ['motif' => ''])->assertSessionHasErrors('motif');
-        $this->actingAs($this->magasinier)->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => ''])->assertSessionHasErrors('motif');
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors();
 
         $sortie->refresh();
         $this->assertSame(StatutSortieStock::ANNULEE, $sortie->statut);
@@ -615,26 +654,28 @@ class SortiesStockCircuitTest extends TestCase
     {
         $sortie = $this->sortieRemise();
 
-        $this->actingAs($this->magasinier)->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Erreur'])->assertSessionHasErrors('annulation');
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Erreur'])->assertSessionHasErrors('annulation');
         $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
     }
 
     public function test_la_purge_des_transactions_efface_les_bons_de_sortie_et_libere_leurs_reservations(): void
     {
         $remise = $this->sortieRemise();
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $remise), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $remise), [
             'ligne_id' => $remise->lignes->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
         ])->assertSessionHasNoErrors();
         $this->demander(quantite: 2)->assertSessionHasNoErrors();
         $validee = $this->derniereSortie();
         $this->valider($validee)->assertSessionHasNoErrors();
         $this->assertSame(2, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(3, SortieStockOperation::count(), 'Validation et remise du premier bon, validation du second.');
 
         $this->artisan('transactions:purge', ['--organization' => $this->org->id, '--force' => true])->assertSuccessful();
 
         $this->assertSame(0, SortieStock::count());
         $this->assertSame(0, SortieStockLigne::count());
         $this->assertSame(0, SortieStockRetour::count());
+        $this->assertSame(0, SortieStockOperation::count());
         $this->assertSame(0, MouvementStock::whereIn('source_type', [SortieStockLigne::class, SortieStockRetour::class])->count());
         $this->assertSame(0, StockReservation::where('source_type', SortieStockLigne::class)->count());
         $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
@@ -646,7 +687,7 @@ class SortiesStockCircuitTest extends TestCase
         $ligne = $sortie->lignes()->first();
         VarianteValorisation::where('produit_variante_id', $this->varianteId($this->pneu))->update(['cump' => 1800]);
 
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
         ])->assertSessionHasNoErrors();
 
@@ -660,10 +701,10 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(SortieStockRetour::class, $mouvement->source_type);
 
         // Au plus la quantité encore retournable, jamais avant la remise.
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $ligne->id, 'quantite' => 3, 'date' => '2026-12-18', 'motif' => 'Trop',
         ])->assertSessionHasErrors('quantite');
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-17', 'motif' => 'Avant',
         ])->assertSessionHasErrors('date');
         $this->assertSame(1, SortieStockRetour::count());
@@ -673,7 +714,7 @@ class SortiesStockCircuitTest extends TestCase
     {
         $sortie = $this->sortieRemise(2);
         $ligne = $sortie->lignes()->first();
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Non montée',
         ])->assertSessionHasNoErrors();
 
@@ -694,7 +735,7 @@ class SortiesStockCircuitTest extends TestCase
         $this->valider($validee)->assertSessionHasNoErrors();
         $this->demander(quantite: 1)->assertSessionHasNoErrors();
         $annulee = $this->derniereSortie();
-        $this->actingAs($this->magasinier)->patch(route('stock.sorties.annuler', $annulee), ['motif' => 'Doublon'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $annulee), ['motif' => 'Doublon'])->assertSessionHasNoErrors();
         $this->sortieRemise(1);
 
         $pneus = Categorie::where('nom', 'Pneus')->firstOrFail();
@@ -786,13 +827,13 @@ class SortiesStockCircuitTest extends TestCase
         Carbon::setTestNow('2026-12-18 14:00:00');
         $this->remettre($sortie)->assertSessionHasNoErrors();
         Carbon::setTestNow('2026-12-18 15:00:00');
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $sortie->lignes()->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
         ])->assertSessionHasNoErrors();
 
         $this->demander(quantite: 1)->assertSessionHasNoErrors();
         $autre = $this->derniereSortie();
-        $this->actingAs($this->magasinier)->patch(route('stock.sorties.annuler', $autre), ['motif' => 'Erreur de saisie'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $autre), ['motif' => 'Erreur de saisie'])->assertSessionHasNoErrors();
 
         $libelle = $this->vehicule->nom_vehicule.' — '.$this->vehicule->immatriculation;
         $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))->assertOk()
@@ -890,6 +931,391 @@ class SortiesStockCircuitTest extends TestCase
                 ] && collect($lignes)->firstWhere('action', 'Annulation')['statut_avant'] === null
                     && collect($lignes)->firstWhere('action', 'Création')['statut_avant'] === null
                     && collect($lignes)->firstWhere('action', 'Modification')['statut_avant'] === 'Demandée'));
+    }
+
+    // ── Idempotence et double envoi (ADR 0069, STK-052) ─────────────────────────
+
+    public function test_un_double_envoi_de_la_meme_demande_ne_cree_qu_un_bon(): void
+    {
+        $premiere = $this->demanderAvecCle('cle-demande-0001')->assertSessionHasNoErrors();
+        $seconde = $this->demanderAvecCle('cle-demande-0001')->assertSessionHasNoErrors();
+
+        $sortie = $this->derniereSortie();
+        $this->assertSame(1, SortieStock::count());
+        $premiere->assertRedirect(route('stock.sorties.show', $sortie));
+        $seconde->assertRedirect(route('stock.sorties.show', $sortie));
+        $this->assertSame('cle-demande-0001', $sortie->operation_id);
+        $this->assertSame(1, $sortie->lignes()->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'demande'));
+    }
+
+    public function test_le_rejeu_d_une_demande_rend_le_bon_meme_si_le_stock_a_change_depuis(): void
+    {
+        $this->demanderAvecCle('cle-demande-0002', quantite: 10)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        VarianteStock::where('site_id', $this->site->id)->update(['qte_stock' => 0]);
+
+        $this->demanderAvecCle('cle-demande-0002', quantite: 10)
+            ->assertSessionHasNoErrors()->assertRedirect(route('stock.sorties.show', $sortie));
+        $this->assertSame(1, SortieStock::count());
+    }
+
+    public function test_une_cle_reutilisee_pour_une_autre_saisie_est_refusee_sans_rien_creer(): void
+    {
+        $this->demanderAvecCle('cle-demande-0003')->assertSessionHasNoErrors();
+        $this->demanderAvecCle('cle-demande-0003', quantite: 2)
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+
+        $this->assertSame(1, SortieStock::count());
+        $this->assertSame(3, $this->derniereSortie()->lignes()->first()->quantite);
+    }
+
+    public function test_deux_cles_differentes_creent_deux_demandes_distinctes(): void
+    {
+        $this->demanderAvecCle('cle-demande-0004')->assertSessionHasNoErrors();
+        $this->demanderAvecCle('cle-demande-0005')->assertSessionHasNoErrors();
+
+        $this->assertSame(2, SortieStock::count());
+        $this->assertEqualsCanonicalizing(['cle-demande-0004', 'cle-demande-0005'], SortieStock::pluck('operation_id')->all());
+    }
+
+    public function test_sans_cle_la_demande_et_le_retour_sont_refuses_sans_rien_enregistrer(): void
+    {
+        $this->actingAs($this->magasinier)->post(route('stock.sorties.store'), $this->saisie())
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_ABSENTE]);
+        $this->assertSame(0, SortieStock::count());
+
+        $sortie = $this->sortieRemise();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, 'court')
+            ->post(route('stock.sorties.retours.store', $sortie), [
+                'ligne_id' => $sortie->lignes()->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+            ])->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_ABSENTE]);
+        $this->assertSame(0, SortieStockRetour::count());
+    }
+
+    public function test_un_double_retour_ne_reintegre_le_stock_et_ne_reduit_la_retenue_qu_une_fois(): void
+    {
+        $sortie = $this->sortieRemise();
+        $retenues = app(RetenuesSortiesStockService::class);
+        $this->assertSame(3000.0, $retenues->montantRetenu($sortie->fresh()));
+
+        $this->retournerAvecCle($sortie, 'cle-retour-0001')->assertSessionHasNoErrors();
+        $this->retournerAvecCle($sortie, 'cle-retour-0001')->assertSessionHasNoErrors();
+
+        $this->assertSame(1, SortieStockRetour::count());
+        $this->assertSame(1, MouvementStock::where('source_type', SortieStockRetour::class)->count());
+        $this->assertSame(8, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(1, $sortie->lignes()->first()->qte_retournee);
+        $this->assertSame(2000.0, $retenues->montantRetenu($sortie->fresh()));
+        $this->assertSame(1, $this->journalDe($sortie, 'retour'));
+        $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('sortie.historique', 4)
+                ->where('sortie.historique.0.action', 'Retour de pièces'));
+    }
+
+    public function test_un_retour_rejoue_apres_epuisement_de_la_quantite_rend_le_retour_d_origine(): void
+    {
+        $sortie = $this->sortieRemise(1);
+        $this->retournerAvecCle($sortie, 'cle-retour-0002')->assertSessionHasNoErrors();
+
+        // La quantité retournable est épuisée : le rejeu ne doit pas être pris pour un nouveau retour refusé.
+        $this->retournerAvecCle($sortie, 'cle-retour-0002')->assertSessionHasNoErrors();
+        $this->retournerAvecCle($sortie, 'cle-retour-0002', motif: 'Autre motif')
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+        $this->retournerAvecCle($sortie, 'cle-retour-0003')->assertSessionHasErrors('quantite');
+
+        $this->assertSame(1, SortieStockRetour::count());
+        $this->assertSame(10, (int) $this->stock($this->pneu)->qte_stock);
+    }
+
+    public function test_deux_retours_distincts_avec_deux_cles_sont_tous_deux_enregistres(): void
+    {
+        $sortie = $this->sortieRemise();
+        $this->retournerAvecCle($sortie, 'cle-retour-0004')->assertSessionHasNoErrors();
+        $this->retournerAvecCle($sortie, 'cle-retour-0005')->assertSessionHasNoErrors();
+
+        $this->assertSame(2, SortieStockRetour::count());
+        $this->assertSame(9, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(1000.0, app(RetenuesSortiesStockService::class)->montantRetenu($sortie->fresh()));
+    }
+
+    public function test_deux_envois_simultanes_de_la_meme_demande_rendent_le_meme_bon(): void
+    {
+        // Saisie de référence : donne l'empreinte de ces paramètres.
+        $this->demanderAvecCle('cle-reference-0001')->assertSessionHasNoErrors();
+        $reference = $this->derniereSortie();
+
+        // L'envoi jumeau s'enregistre entre la relecture de la clé et la création (envois simultanés).
+        $jumeau = null;
+        DB::listen(function ($requete) use ($reference, &$jumeau) {
+            if ($jumeau === null && str_contains($requete->sql, 'sorties_stock') && str_contains($requete->sql, 'operation_id') && in_array('cle-simultanee-0001', $requete->bindings, true)) {
+                $jumeau = false;
+                $jumeau = $reference->replicate()->fill(['numero' => 'BS-JUMEAU', 'operation_id' => 'cle-simultanee-0001']);
+                $jumeau->save();
+            }
+        });
+
+        $this->demanderAvecCle('cle-simultanee-0001')
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('stock.sorties.show', $jumeau));
+        $this->assertSame(2, SortieStock::count(), 'Le second envoi ne crée aucun bon : il rend celui du premier.');
+        $this->assertSame(0, AuditLog::where('meta->action', 'demande')->where('auditable_id', '!=', $reference->id)->count(), 'Aucune trace de création pour l’envoi refusé.');
+    }
+
+    public function test_l_index_unique_refuse_deux_documents_de_la_meme_operation(): void
+    {
+        $this->demanderAvecCle('cle-demande-0006')->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $sortie->replicate()->fill(['numero' => 'BS-DOUBLON'])->save();
+    }
+
+    public function test_une_double_validation_ne_reserve_qu_une_fois(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        $this->valider($sortie)->assertSessionHasErrors(['validation' => 'Cette sortie n’est pas en attente de validation.']);
+
+        $this->assertSame(3, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, StockReservation::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'validation'));
+    }
+
+    public function test_une_double_remise_ne_sort_le_stock_qu_une_fois(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+
+        $this->remettre($sortie)->assertSessionHasNoErrors();
+        $this->remettre($sortie)->assertSessionHasErrors(['remise' => 'Seule une sortie validée peut être remise.']);
+
+        $this->assertSame(7, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'remise'));
+        $this->assertSame(3000.0, app(RetenuesSortiesStockService::class)->montantRetenu($sortie->fresh()));
+    }
+
+    public function test_une_double_annulation_ne_libere_la_reservation_qu_une_fois(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Doublon'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Doublon'])
+            ->assertSessionHasErrors('annulation');
+
+        $this->assertSame(10, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, $this->journalDe($sortie, 'annulation'));
+        $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
+    }
+
+    // ── Idempotence des étapes : même clé (STK-052) ─────────────────────────────
+
+    private function operationsDe(SortieStock $sortie, string $action): int
+    {
+        return SortieStockOperation::where('sortie_stock_id', $sortie->id)->where('action', $action)->count();
+    }
+
+    public function test_un_double_clic_sur_valider_avec_la_meme_cle_ne_valide_qu_une_fois_sans_message_d_erreur(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->valider($sortie, cle: 'cle-validation-01')->assertSessionHasNoErrors();
+        $this->valider($sortie, cle: 'cle-validation-01')->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->assertSame(3, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, StockReservation::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'validation'));
+        $this->assertSame(1, $this->operationsDe($sortie, 'validation'));
+    }
+
+    public function test_une_validation_rejouee_apres_la_remise_ne_produit_ni_erreur_ni_second_effet(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, cle: 'cle-validation-02')->assertSessionHasNoErrors();
+        $this->remettre($sortie)->assertSessionHasNoErrors();
+
+        $this->valider($sortie, cle: 'cle-validation-02')->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
+        $this->assertSame(7, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, $this->journalDe($sortie, 'validation'));
+        $this->assertSame(1, $this->journalDe($sortie, 'remise'));
+    }
+
+    public function test_une_cle_de_validation_reutilisee_pour_une_autre_sortie_ou_une_autre_etape_est_refusee(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $premiere = $this->derniereSortie();
+        $this->demander(quantite: 2)->assertSessionHasNoErrors();
+        $seconde = $this->derniereSortie();
+        $this->valider($premiere, cle: 'cle-validation-03')->assertSessionHasNoErrors();
+
+        $this->valider($seconde, cle: 'cle-validation-03')
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+        $this->assertSame(StatutSortieStock::DEMANDEE, $seconde->fresh()->statut);
+        $this->assertSame(0, $this->journalDe($seconde, 'validation'));
+
+        $this->remettre($premiere, cle: 'cle-validation-03')
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+        $this->assertSame(StatutSortieStock::VALIDEE, $premiere->fresh()->statut);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(3, (int) $this->stock($this->pneu)->qte_reservee);
+    }
+
+    public function test_un_double_clic_sur_remettre_avec_la_meme_cle_ne_sort_le_stock_qu_une_fois(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+
+        $this->remettre($sortie, cle: 'cle-remise-0001')->assertSessionHasNoErrors();
+        $this->remettre($sortie, cle: 'cle-remise-0001')->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
+        $this->assertSame(7, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(1, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'remise'));
+        $this->assertSame(1, $this->operationsDe($sortie, 'remise'));
+        $this->assertSame(3000.0, app(RetenuesSortiesStockService::class)->montantRetenu($sortie->fresh()));
+    }
+
+    public function test_une_cle_de_remise_rejouee_avec_une_autre_date_est_refusee_sans_rien_changer(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        $this->remettre($sortie, cle: 'cle-remise-0002')->assertSessionHasNoErrors();
+
+        $this->remettre($sortie, date: '2026-12-17', cle: 'cle-remise-0002')
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+
+        $this->assertSame('2026-12-18', $sortie->fresh()->date_remise->toDateString());
+        $this->assertSame(1, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'remise'));
+    }
+
+    public function test_une_remise_refusee_pour_plafond_rejouee_rend_le_meme_refus_meme_apres_un_plafond_releve(): void
+    {
+        Role::firstOrCreate(['name' => 'chef_atelier', 'guard_name' => 'web'])->givePermissionTo(['sorties-stock.read', 'sorties-stock.valider']);
+        $chef = $this->utilisateur('chef_atelier', $this->site);
+        RegleValidationRole::create([
+            'organization_id' => $this->org->id, 'domaine' => RegleValidationRole::DOMAINE_SORTIES_STOCK, 'role_name' => 'chef_atelier',
+            'plafond' => 2500, 'plafond_illimite' => false, 'perimetre' => 'toutes_agences', 'peut_valider_ses_propres_sorties' => false,
+        ]);
+        $this->demander(quantite: 2)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, $chef)->assertSessionHasNoErrors();
+        VarianteValorisation::where('produit_variante_id', $this->varianteId($this->pneu))->update(['cump' => 1500]);
+
+        $this->remettre($sortie, cle: 'cle-remise-0003')->assertSessionHasErrors('remise');
+        $message = session('errors')->first('remise');
+        $this->assertStringContainsString('dépasse le plafond', $message);
+
+        $this->remettre($sortie, cle: 'cle-remise-0003')->assertSessionHasErrors(['remise' => $message]);
+        $this->assertSame(1, $this->journalDe($sortie, 'retour_a_demandee'), 'Le rejeu ne retrace pas un second retour à « Demandée ».');
+        $this->assertSame(1, $this->operationsDe($sortie, 'remise'));
+        $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
+
+        // Même clé = même résultat initial : le plafond est relevé et la sortie revalidée, le rejeu de
+        // l'ancienne clé rend toujours le refus d'origine. La nouvelle tentative est une nouvelle
+        // opération, avec la nouvelle clé que l'écran prend à la réouverture de la fenêtre.
+        RegleValidationRole::where('organization_id', $this->org->id)->where('role_name', 'chef_atelier')->update(['plafond' => 10000]);
+        $this->valider($sortie, $chef)->assertSessionHasNoErrors();
+        $this->assertSame(10000.0, (float) $sortie->fresh()->regle_validation_snapshot['plafond']);
+        $this->remettre($sortie, cle: 'cle-remise-0003')->assertSessionHasErrors(['remise' => $message]);
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->remettre($sortie, cle: 'cle-remise-0004')->assertSessionHasNoErrors();
+        $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
+        $this->assertSame(8, (int) $this->stock($this->pneu)->qte_stock);
+    }
+
+    public function test_un_double_clic_sur_annuler_avec_la_meme_cle_n_annule_qu_une_fois(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+        $this->assertSame(10, (int) $this->stock($this->pneu)->qte_stock);
+        $this->assertSame(1, StockReservation::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(1, $this->journalDe($sortie, 'annulation'));
+        $this->assertSame(1, $this->operationsDe($sortie, 'annulation'));
+    }
+
+    public function test_une_cle_d_annulation_rejouee_avec_un_autre_motif_est_refusee_sans_rien_changer(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-2')->assertSessionHasNoErrors();
+
+        $this->annuler($sortie, 'Pièce trouvée ailleurs', 'cle-annulation-2')
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_REUTILISEE]);
+
+        $this->assertSame('Doublon', $sortie->fresh()->motif_annulation);
+        $this->assertSame(1, $this->journalDe($sortie, 'annulation'));
+    }
+
+    public function test_un_rejeu_d_etape_reste_soumis_aux_permissions_et_a_l_organisation(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, cle: 'cle-validation-04')->assertSessionHasNoErrors();
+
+        // Le magasinier n'a pas la permission de valider : le rejeu de la clé ne la lui donne pas.
+        $this->valider($sortie, $this->magasinier, 'cle-validation-04')->assertForbidden();
+
+        $autreOrg = Organization::factory()->create();
+        $etranger = $this->utilisateur('super_admin', Site::factory()->for($autreOrg)->create(), $autreOrg);
+        $this->valider($sortie, $etranger, 'cle-validation-04')->assertNotFound();
+
+        $this->remettre($sortie, cle: 'cle-remise-0005')->assertSessionHasNoErrors();
+        Role::firstOrCreate(['name' => 'lecteur_sorties', 'guard_name' => 'web'])->givePermissionTo(['sorties-stock.read']);
+        $sansRemise = $this->utilisateur('lecteur_sorties', $this->site);
+        $this->remettre($sortie, $sansRemise, cle: 'cle-remise-0005')->assertForbidden();
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-3', $sansRemise)->assertForbidden();
+        $this->assertSame(1, $this->journalDe($sortie, 'validation'));
+        $this->assertSame(1, $this->journalDe($sortie, 'remise'));
+    }
+
+    public function test_sans_cle_valide_aucune_etape_n_est_executee(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->flushHeaders();
+        $this->actingAs($this->superAdmin)->patch(route('stock.sorties.valider', $sortie))
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_ABSENTE]);
+        $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
+
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, 'court')
+            ->patch(route('stock.sorties.remettre', $sortie), ['date_remise' => '2026-12-18'])
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_ABSENTE]);
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, 'cle avec espaces')
+            ->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Doublon'])
+            ->assertSessionHasErrors(['operation' => OperationSortieStock::MESSAGE_CLE_ABSENTE]);
+
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(0, SortieStockOperation::whereIn('action', ['remise', 'annulation'])->count());
     }
 
     // ── Paramètres → Sorties de stock ───────────────────────────────────────────
@@ -1051,15 +1477,15 @@ class SortiesStockCircuitTest extends TestCase
         $intrus = $this->utilisateur('super_admin', $site, $autreOrg);
 
         $this->actingAs($intrus)->get(route('stock.sorties.show', $sortie))->assertNotFound();
-        $this->actingAs($intrus)->patch(route('stock.sorties.valider', $sortie))->assertNotFound();
-        $this->actingAs($intrus)->patch(route('stock.sorties.remettre', $sortie), ['date_remise' => '2026-12-18'])->assertNotFound();
-        $this->actingAs($intrus)->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'x'])->assertNotFound();
+        $this->actingAs($intrus)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.valider', $sortie))->assertNotFound();
+        $this->actingAs($intrus)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.remettre', $sortie), ['date_remise' => '2026-12-18'])->assertNotFound();
+        $this->actingAs($intrus)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'x'])->assertNotFound();
         $this->actingAs($intrus)->get(route('stock.sorties.pdf', $sortie))->assertNotFound();
         $this->actingAs($intrus)->get(route('stock.sorties.index'))->assertOk()
             ->assertInertia(fn ($page) => $page->where('sorties.total', 0));
 
         // Les références d'une autre organisation sont refusées à la saisie.
-        $this->actingAs($intrus)->post(route('stock.sorties.store'), $this->saisie(['site_id' => $site->id]))->assertSessionHasErrors();
+        $this->actingAs($intrus)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.store'), $this->saisie(['site_id' => $site->id]))->assertSessionHasErrors();
         $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
     }
 
@@ -1094,7 +1520,7 @@ class SortiesStockCircuitTest extends TestCase
         Permission::firstOrCreate(['name' => 'vehicules.read', 'guard_name' => 'web']);
         $sortie = $this->sortieRemise(3);
         $ligne = $sortie->lignes()->first();
-        $this->actingAs($this->magasinier)->post(route('stock.sorties.retours.store', $sortie), [
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->post(route('stock.sorties.retours.store', $sortie), [
             'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
         ])->assertSessionHasNoErrors();
         // Une sortie seulement demandée et une sortie vers un autre véhicule ne sont pas des pièces de ce véhicule.

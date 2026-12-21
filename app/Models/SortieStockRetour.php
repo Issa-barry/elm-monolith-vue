@@ -18,7 +18,7 @@ class SortieStockRetour extends Model
 
     protected $fillable = [
         'organization_id', 'sortie_stock_id', 'sortie_stock_ligne_id', 'quantite', 'date', 'motif',
-        'valeur_unitaire', 'montant', 'mouvement_stock_id', 'created_by',
+        'valeur_unitaire', 'montant', 'mouvement_stock_id', 'created_by', 'operation_id', 'operation_empreinte',
     ];
 
     protected function casts(): array

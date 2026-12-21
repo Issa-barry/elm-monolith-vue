@@ -267,6 +267,47 @@ describe('Nouvelle sortie de stock', () => {
         expect(desactive(page)).toBe(true);
     });
 
+    it('la demande part avec une clé d’opération : la même pour un double envoi, une nouvelle si la saisie change', async () => {
+        const page = monter();
+        await remplir(page);
+        const cle = (appel: number) =>
+            etat.formulaire!.post.mock.calls[appel][1].headers[
+                'Idempotency-Key'
+            ];
+
+        await page.get('form').trigger('submit');
+        await page.get('form').trigger('submit');
+        expect(etat.formulaire!.post.mock.calls[0][0]).toBe(
+            '/backoffice/stock/sorties',
+        );
+        expect(cle(0)).toMatch(/^[0-9a-f-]{36}$/);
+        expect(cle(1)).toBe(cle(0));
+
+        await page.get('#ligne-qte-0').setValue('2');
+        await page.get('form').trigger('submit');
+        expect(cle(2)).not.toBe(cle(0));
+    });
+
+    it('un refus sans champ (demande validée entre-temps, clé refusée) est affiché près du bouton', async () => {
+        const page = monter();
+        const erreur = () =>
+            page.find('[data-testid="sortie-erreur-generale"]');
+        expect(erreur().exists()).toBe(false);
+
+        etat.formulaire!.errors.sortie =
+            'Seule une demande non validée peut être modifiée.';
+        await nextTick();
+        expect(erreur().text()).toBe(
+            'Seule une demande non validée peut être modifiée.',
+        );
+
+        delete etat.formulaire!.errors.sortie;
+        etat.formulaire!.errors.operation =
+            'Cette opération a déjà servi pour une saisie différente : rechargez la page puis recommencez. Rien n’a été enregistré.';
+        await nextTick();
+        expect(erreur().text()).toContain('déjà servi');
+    });
+
     it('une erreur du serveur disparaît dès que le champ est corrigé', async () => {
         const page = monter();
         await remplir(page);
