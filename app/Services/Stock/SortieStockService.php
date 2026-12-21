@@ -11,6 +11,7 @@ use App\Models\RegleValidationRole;
 use App\Models\Site;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
+use App\Models\SortieStockOperation;
 use App\Models\SortieStockRetour;
 use App\Models\User;
 use App\Models\VarianteStock;
@@ -24,7 +25,9 @@ use App\Services\StockReservationService;
 use App\Services\Validation\ValidationParPlafondService;
 use App\Support\Stock\Catalogue\ResolutionDestinationSortie;
 use App\Support\Stock\Sorties\ContenuSortieStock;
+use App\Support\Stock\Sorties\OperationSortieStock;
 use App\Support\Stock\Valorisation\ContexteValorisation;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -98,11 +101,40 @@ final class SortieStockService
 
     // ── Demande ───────────────────────────────────────────────────────────────
 
-    public function creer(User $user, array $data): SortieStock
+    /**
+     * Avec une opération (ADR 0069) : le bon déjà créé par la même clé est rendu tel quel
+     * (`wasRecentlyCreated` faux), avant tout contrôle qui dépend de l'état actuel (stock, circuit),
+     * sinon le rejeu d'une demande réussie serait signalé en erreur. Deux envois simultanés : l'index
+     * unique `sorties_stock_operation_unique` refuse le second, qui rend alors le bon du premier.
+     */
+    public function creer(User $user, array $data, ?OperationSortieStock $operation = null): SortieStock
     {
+        if ($operation !== null && ($existante = $this->sortieDeLOperation($user->organization_id, $operation)) !== null) {
+            return $existante;
+        }
         $this->exigerCircuitActif($user->organization_id);
 
-        return DB::transaction(function () use ($user, $data) {
+        try {
+            return $this->creerSortie($user, $data, $operation);
+        } catch (UniqueConstraintViolationException $e) {
+            return ($operation !== null ? $this->sortieDeLOperation($user->organization_id, $operation) : null) ?? throw $e;
+        }
+    }
+
+    /** @throws ValidationException clé déjà utilisée pour une autre saisie */
+    private function sortieDeLOperation(string $organizationId, OperationSortieStock $operation): ?SortieStock
+    {
+        $sortie = SortieStock::where('organization_id', $organizationId)->where('operation_id', $operation->cle)->first();
+        if ($sortie !== null) {
+            $operation->exigerMemeSaisie($sortie->operation_empreinte);
+        }
+
+        return $sortie;
+    }
+
+    private function creerSortie(User $user, array $data, ?OperationSortieStock $operation): SortieStock
+    {
+        return DB::transaction(function () use ($user, $data, $operation) {
             $entete = $this->entete($user, $data);
             $variantes = $this->controlerLignesSaisies($user->organization_id, $entete['destination'], $data['lignes']);
             $this->controlerDisponible($user->organization_id, $entete['site_id'], $data['lignes']);
@@ -114,6 +146,8 @@ final class SortieStockService
                 'numero' => $numero,
                 'statut' => StatutSortieStock::DEMANDEE,
                 'created_by' => $user->id,
+                'operation_id' => $operation?->cle,
+                'operation_empreinte' => $operation?->empreinte,
             ]);
             $this->creerLignes($sortie, $data['lignes'], $variantes);
 
@@ -190,10 +224,9 @@ final class SortieStockService
      * Valide la demande : lignes revérifiées sous verrou (STK-042, STK-013), quantités réservées au
      * site (STK-045), montant estimé au CUMP et règle appliquée figés (STK-044).
      */
-    public function valider(SortieStock $sortie, User $user): SortieStock
+    public function valider(SortieStock $sortie, User $user, ?OperationSortieStock $operation = null): SortieStock
     {
-        return DB::transaction(function () use ($sortie, $user) {
-            $sortie = $this->verrouiller($sortie, $user);
+        return $this->etapeIdempotente($sortie, $user, 'validation', $operation, function (SortieStock $sortie) use ($user) {
             $this->exigerCircuitActif($sortie->organization_id);
 
             $refus = $this->motifNonValidable($sortie, $user);
@@ -232,7 +265,7 @@ final class SortieStockService
 
             $this->journaliser($sortie, AuditEvent::VALIDATED, $user, 'validation', ['montant_estime' => $montant], StatutSortieStock::DEMANDEE);
 
-            return $sortie;
+            return ['sortie' => $sortie];
         });
     }
 
@@ -244,10 +277,9 @@ final class SortieStockService
      * figée à la validation, la sortie revient à « Demandée » (réservations libérées) et la remise
      * est refusée. Sinon : sortie de stock datée de la remise, valeur et bénéficiaire figés.
      */
-    public function remettre(SortieStock $sortie, User $user, string $dateRemise): SortieStock
+    public function remettre(SortieStock $sortie, User $user, string $dateRemise, ?OperationSortieStock $operation = null): SortieStock
     {
-        $resultat = DB::transaction(function () use ($sortie, $user, $dateRemise) {
-            $sortie = $this->verrouiller($sortie, $user);
+        return $this->etapeIdempotente($sortie, $user, 'remise', $operation, function (SortieStock $sortie) use ($user, $dateRemise) {
             if (! $sortie->estValidee()) {
                 throw ValidationException::withMessages(['remise' => 'Seule une sortie validée peut être remise.']);
             }
@@ -318,21 +350,76 @@ final class SortieStockService
 
             return ['sortie' => $sortie];
         });
+    }
 
-        if (isset($resultat['refus'])) {
-            throw ValidationException::withMessages(['remise' => $resultat['refus']]);
+    // ── Étapes rejouables (ADR 0069, STK-052) ─────────────────────────────────
+
+    /**
+     * Exécute une étape de la sortie (validation, remise, annulation) dans une transaction, sous le
+     * verrou de la sortie, avec sa clé d'opération. Une clé déjà enregistrée rend le résultat
+     * d'origine sans rien refaire : succès, ou refus enregistré (remise au-delà du plafond). Sans clé
+     * connue, l'étape et tous ses contrôles s'appliquent ; un refus levé par l'étape annule tout, clé
+     * comprise. Deux envois simultanés : le verrou les sérialise, l'index unique est le dernier filet.
+     *
+     * @param  callable(SortieStock): array{sortie?: SortieStock, refus?: string}  $etape
+     *
+     * @throws ValidationException
+     */
+    private function etapeIdempotente(SortieStock $sortie, User $user, string $action, ?OperationSortieStock $operation, callable $etape): SortieStock
+    {
+        try {
+            $resultat = DB::transaction(function () use ($sortie, $user, $action, $operation, $etape) {
+                $sortie = $this->verrouiller($sortie, $user);
+                if ($operation !== null && ($deja = $this->operationDeLEtape($sortie->organization_id, $operation)) !== null) {
+                    return ['sortie' => $sortie, 'refus' => $deja->refus];
+                }
+                $resultat = $etape($sortie) + ['sortie' => $sortie];
+                if ($operation !== null) {
+                    SortieStockOperation::create([
+                        'organization_id' => $sortie->organization_id,
+                        'sortie_stock_id' => $sortie->id,
+                        'action' => $action,
+                        'operation_id' => $operation->cle,
+                        'operation_empreinte' => $operation->empreinte,
+                        'refus' => $resultat['refus'] ?? null,
+                        'created_by' => $user->id,
+                    ]);
+                }
+
+                return $resultat;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            $deja = $operation !== null ? $this->operationDeLEtape($sortie->organization_id, $operation) : null;
+            if ($deja === null) {
+                throw $e;
+            }
+            $resultat = ['sortie' => $sortie->fresh(), 'refus' => $deja->refus];
+        }
+
+        if (($resultat['refus'] ?? null) !== null) {
+            throw ValidationException::withMessages([$action => $resultat['refus']]);
         }
 
         return $resultat['sortie'];
     }
 
+    /** @throws ValidationException clé déjà utilisée pour une autre étape ou une autre saisie */
+    private function operationDeLEtape(string $organizationId, OperationSortieStock $operation): ?SortieStockOperation
+    {
+        $deja = SortieStockOperation::where('organization_id', $organizationId)->where('operation_id', $operation->cle)->first();
+        if ($deja !== null) {
+            $operation->exigerMemeSaisie($deja->operation_empreinte);
+        }
+
+        return $deja;
+    }
+
     // ── Annulation et retours ─────────────────────────────────────────────────
 
     /** Annulation motivée avant la remise (STK-047) : réservations libérées, rien n'est sorti. */
-    public function annuler(SortieStock $sortie, User $user, string $motif): SortieStock
+    public function annuler(SortieStock $sortie, User $user, string $motif, ?OperationSortieStock $operation = null): SortieStock
     {
-        return DB::transaction(function () use ($sortie, $user, $motif) {
-            $sortie = $this->verrouiller($sortie, $user);
+        return $this->etapeIdempotente($sortie, $user, 'annulation', $operation, function (SortieStock $sortie) use ($user, $motif) {
             if (! $sortie->estDemandee() && ! $sortie->estValidee()) {
                 throw ValidationException::withMessages(['annulation' => 'Une sortie remise ou déjà annulée ne peut pas être annulée : enregistrez un retour.']);
             }
@@ -349,7 +436,7 @@ final class SortieStockService
 
             $this->journaliser($sortie, AuditEvent::CANCELLED, $user, 'annulation', ['motif' => $motif], $statutAvant);
 
-            return $sortie;
+            return ['sortie' => $sortie];
         });
     }
 
@@ -358,10 +445,37 @@ final class SortieStockService
      * unitaire figée de la ligne (nature « retour » de la valorisation). Quantité au plus égale à ce
      * qui reste à retourner.
      */
-    public function retourner(SortieStock $sortie, User $user, string $ligneId, int $quantite, string $date, string $motif): SortieStockRetour
+    public function retourner(SortieStock $sortie, User $user, string $ligneId, int $quantite, string $date, string $motif, ?OperationSortieStock $operation = null): SortieStockRetour
     {
-        return DB::transaction(function () use ($sortie, $user, $ligneId, $quantite, $date, $motif) {
+        try {
+            return $this->enregistrerRetour($sortie, $user, $ligneId, $quantite, $date, $motif, $operation);
+        } catch (UniqueConstraintViolationException $e) {
+            // Dernier filet (index sortie_stock_retours_operation_unique) : l'envoi jumeau est passé.
+            return ($operation !== null ? $this->retourDeLOperation($sortie->organization_id, $operation) : null) ?? throw $e;
+        }
+    }
+
+    /** @throws ValidationException clé déjà utilisée pour une autre saisie */
+    private function retourDeLOperation(string $organizationId, OperationSortieStock $operation): ?SortieStockRetour
+    {
+        $retour = SortieStockRetour::where('organization_id', $organizationId)->where('operation_id', $operation->cle)->first();
+        if ($retour !== null) {
+            $operation->exigerMemeSaisie($retour->operation_empreinte);
+        }
+
+        return $retour;
+    }
+
+    private function enregistrerRetour(SortieStock $sortie, User $user, string $ligneId, int $quantite, string $date, string $motif, ?OperationSortieStock $operation): SortieStockRetour
+    {
+        return DB::transaction(function () use ($sortie, $user, $ligneId, $quantite, $date, $motif, $operation) {
             $sortie = $this->verrouiller($sortie, $user);
+            // Relu sous le verrou de la sortie (ADR 0069) : un double envoi rend le retour d'origine,
+            // sans nouveau mouvement de stock ni seconde réduction de la retenue, avant les contrôles
+            // de quantité que le premier retour a déjà consommée.
+            if ($operation !== null && ($existant = $this->retourDeLOperation($sortie->organization_id, $operation)) !== null) {
+                return $existant;
+            }
             if (! $sortie->estRemise()) {
                 throw ValidationException::withMessages(['retour' => 'Un retour ne s’enregistre que sur une sortie remise.']);
             }
@@ -386,6 +500,8 @@ final class SortieStockService
                 'date' => $date,
                 'motif' => $motif,
                 'created_by' => $user->id,
+                'operation_id' => $operation?->cle,
+                'operation_empreinte' => $operation?->empreinte,
             ]);
 
             $mouvement = MouvementStockService::appliquer(

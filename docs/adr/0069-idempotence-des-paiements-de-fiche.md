@@ -49,8 +49,9 @@ notification. Avant cette décision, seul l'état de la fiche protégeait d'un d
    Les verrous les départagent : le reste à payer et le solde du compte sont relus sous verrou, et
    le second envoi est refusé s'il dépasse le reste ou le solde.
 8. **Preuve sous MySQL réel** : `tests/Feature/Comptabilite/PaiementFicheConcurrenceTest.php`. Il
-   lance des requêtes simultanées dans des processus distincts sur la base dédiée
-   `elm_monolithe_concurrency_test`. Il est ignoré en CI faute de base.
+   lance des requêtes simultanées dans des processus distincts sur une base MySQL temporaire propre
+   au test, créée puis supprimée (depuis le 20/12/2026, [tests.md](../developpement/tests.md#tests-de-concurrence-mysql)).
+   Il est ignoré en CI faute de serveur MySQL.
 9. **Solde relu hors de la transaction, après le verrou du support**
    (`TresorerieDisponibiliteService::garantirSoldeSuffisant`). Deux défauts trouvés par les tests
    MySQL, l'un après l'autre :
@@ -136,6 +137,15 @@ base pour lire le solde validé. Ses règles, à respecter par toute évolution 
 - **Nombre de connexions.** Une connexion de plus par requête qui fait une sortie d'argent, le
   temps de la requête. À prendre en compte dans la limite de connexions de l'hébergement.
 - **Sous SQLite** (tests) : la connexion d'origine est rendue telle quelle.
+
+## Extension aux sorties de stock (20/12/2026)
+
+La demande de sortie, sa validation, sa remise, son annulation et le retour de pièces réutilisent
+ce mécanisme (même en-tête, même format de clé, même empreinte : `OperationPaiement::cleDeLaRequete`
+et `OperationPaiement::empreinte`, avec les messages propres au stock dans `OperationSortieStock`).
+La clé est portée par le bon ou le retour créé, et par une ligne de `sortie_stock_operations` pour
+les trois étapes. Même clé = même résultat initial, refus compris, même si la situation a changé depuis ; une nouvelle tentative utilise une nouvelle clé : [ADR 0079](0079-moteur-commun-de-stock-et-sorties.md), STK-052, et
+[stock-sorties.md](../stock-sorties.md), SOR-029.
 
 ## Suites à donner (décisions du 20/11/2026)
 

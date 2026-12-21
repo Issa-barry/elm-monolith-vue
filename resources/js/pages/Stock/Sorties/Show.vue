@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useFlashToast } from '@/composables/useFlashToast';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { ENTETE_CLE_OPERATION, useCleOperation } from '@/lib/cleOperation';
 import { formatGNF } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
@@ -22,7 +23,7 @@ import Dialog from 'primevue/dialog';
 import ListeDeroulante from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 interface Ligne {
     id: string;
@@ -128,8 +129,15 @@ function refus(errors: Record<string, string>) {
     });
 }
 
+// Clés d'idempotence (ADR 0069) : une par ouverture de fenêtre, la même pour un double clic ou un
+// rejeu ; le serveur rend alors le résultat d'origine au lieu d'un refus.
+const cleValider = useCleOperation();
+const cleRemettre = useCleOperation();
+const cleAnnuler = useCleOperation();
+
 // ── Valider ─────────────────────────────────────────────────────────────────
 const validerOuvert = ref(false);
+watch(validerOuvert, (ouvert) => ouvert && cleValider.reinitialiser());
 const validationEnCours = ref(false);
 function valider() {
     validationEnCours.value = true;
@@ -137,6 +145,9 @@ function valider() {
         `${url.value}/valider`,
         {},
         {
+            headers: {
+                [ENTETE_CLE_OPERATION]: cleValider.pour({ valider: url.value }),
+            },
             preserveScroll: true,
             onSuccess: () => (validerOuvert.value = false),
             onError: (errors) => {
@@ -150,9 +161,13 @@ function valider() {
 
 // ── Remettre ────────────────────────────────────────────────────────────────
 const remettreOuvert = ref(false);
+watch(remettreOuvert, (ouvert) => ouvert && cleRemettre.reinitialiser());
 const remettreForm = useForm({ date_remise: aujourdhui() });
 function remettre() {
     remettreForm.patch(`${url.value}/remettre`, {
+        headers: {
+            [ENTETE_CLE_OPERATION]: cleRemettre.pour(remettreForm.data()),
+        },
         preserveScroll: true,
         onSuccess: () => (remettreOuvert.value = false),
         onError: (errors) => {
@@ -166,9 +181,13 @@ function remettre() {
 
 // ── Annuler ─────────────────────────────────────────────────────────────────
 const annulerOuvert = ref(false);
+watch(annulerOuvert, (ouvert) => ouvert && cleAnnuler.reinitialiser());
 const annulerForm = useForm({ motif: '' });
 function annuler() {
     annulerForm.patch(`${url.value}/annuler`, {
+        headers: {
+            [ENTETE_CLE_OPERATION]: cleAnnuler.pour(annulerForm.data()),
+        },
         preserveScroll: true,
         onSuccess: () => {
             annulerOuvert.value = false;
@@ -199,7 +218,11 @@ const retourForm = useForm({
     date: aujourdhui(),
     motif: '',
 });
+// Clé d'idempotence du retour (ADR 0069) : un double clic renvoie la même, le serveur n'enregistre
+// qu'un retour ; une nouvelle fenêtre ou une saisie changée donne une nouvelle clé.
+const cleRetour = useCleOperation();
 function ouvrirRetour() {
+    cleRetour.reinitialiser();
     retourForm.reset();
     retourForm.clearErrors();
     if (lignesRetournables.value.length === 1) {
@@ -209,6 +232,7 @@ function ouvrirRetour() {
 }
 function enregistrerRetour() {
     retourForm.post(`${url.value}/retours`, {
+        headers: { [ENTETE_CLE_OPERATION]: cleRetour.pour(retourForm.data()) },
         preserveScroll: true,
         onSuccess: () => (retourOuvert.value = false),
         onError: (errors) => {

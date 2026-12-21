@@ -171,7 +171,8 @@ class PurgeTransactionsCommand extends Command
             $scoped(MouvementStock::whereIn('source_type', self::SOURCES_STOCK_A_EFFACER))->delete();
 
             // Bons de sortie de stock (ADR 0079) : réservations encore actives libérées (compteur
-            // réservé du site), puis bons effacés ; lignes et retours suivent (ON DELETE CASCADE).
+            // réservé du site), puis bons effacés ; lignes, retours et opérations des étapes
+            // (sortie_stock_operations) suivent (ON DELETE CASCADE).
             // Les lignes des fiches de paiement qui les retiennent restent, comme celles des
             // commissions effacées ci-dessus.
             $scoped(StockReservation::query())

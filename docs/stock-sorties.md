@@ -40,6 +40,7 @@ Demandée ──valider──► Validée (quantités réservées) ──remettr
 | SOR-013 | **Périmètre** : consultation sur les agences visibles par l'utilisateur, plus les sorties qu'il a demandées ou validées ; demande, modification, remise, annulation et retour sur les agences auxquelles il est rattaché (administrateur et superviseur : toutes). Aucun accès à une autre organisation, super administrateur compris (404). |
 | SOR-014 | **Bon PDF** (STK-049) : modèle officiel, filigrane « NON VALIDÉ » tant que la sortie est demandée, « ANNULÉ » si elle est annulée ; valeurs estimées avant la remise, figées après. |
 | SOR-015 | **Pièces du véhicule** (STK-068, lot 4) : la fiche véhicule affiche, dans l'onglet « Pièces », les lignes des sorties **remises** vers ce véhicule : produit, quantité, quantité retournée, valeur et propriétaire figés à la remise, numéro du bon, date d'intervention, repère et n° de série. Période sur la date d'intervention (moteur des périodes), 20 lignes par page. Exige `vehicules.read` **et** `sorties-stock.read`, dans le périmètre de consultation de SOR-013 (une autre agence ne voit pas les sorties qu'elle ne peut pas consulter). Le statut de retenue s'y ajoutera avec les retenues sur les fiches. |
+| SOR-029 | **Double envoi** (STK-052, 20/12/2026) : la demande, la validation, la remise, l'annulation et le retour portent la clé d'opération de l'ADR 0069 (en-tête `Idempotency-Key`, générée par l'écran, obligatoire). Le même envoi répété (double clic, nouvelle tentative après une coupure, deux envois simultanés) rend le résultat d'origine, sans message d'erreur : aucun second bon, aucune seconde réservation, aucune seconde sortie physique, aucun second mouvement de stock, aucune seconde réduction de la retenue, aucune seconde entrée au journal. **Même clé, même résultat initial**, même si la situation a changé depuis (plafond relevé, nouvelle validation, stock modifié) : une remise refusée pour dépassement du plafond (retour à « Demandée ») rejouée avec la même clé rend le même refus, sans second retour à « Demandée ». Une nouvelle tentative est une nouvelle opération, avec une nouvelle clé (nouvelle ouverture de la fenêtre). Une clé déjà utilisée pour une autre saisie (autre bon, autre étape, autre date, autre motif) est refusée (« rechargez la page »), une clé absente aussi ; deux saisies distinctes ont deux clés. L'écran garde la même clé tant que la fenêtre reste ouverte et la saisie inchangée, et en prend une nouvelle à chaque ouverture de fenêtre ou changement de saisie : deux onglets ont donc deux clés, et le second reçoit le refus lié au statut (« n'est pas en attente de validation », « Seule une sortie validée peut être remise », annulation refusée). Le rejeu reste soumis aux permissions et à l'organisation. Garantie serveur : relecture de la clé sous le verrou de la sortie (étapes et retour) ou avant la création (demande), puis index unique par organisation, qui refuse l'envoi simultané. |
 
 ## Retenues sur les fiches du propriétaire (lot 4)
 
@@ -146,13 +147,13 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
 |---|---|
 | `GET /backoffice/stock/sorties` | Liste |
 | `POST /backoffice/stock/sorties/activer` | Activation du circuit |
-| `GET /backoffice/stock/sorties/create` · `POST /backoffice/stock/sorties` | Demande |
+| `GET /backoffice/stock/sorties/create` · `POST /backoffice/stock/sorties` | Demande (en-tête `Idempotency-Key` obligatoire, SOR-029) |
 | `GET /backoffice/stock/sorties/{sortie}` | Fiche (`?action=` valant `valider`, `remettre`, `retour` ou `annuler` ouvre la fenêtre de l'action si elle est permise) |
 | `GET /backoffice/stock/sorties/{sortie}/edit` · `PUT /backoffice/stock/sorties/{sortie}` | Modification |
-| `PATCH /backoffice/stock/sorties/{sortie}/valider` | Validation |
-| `PATCH /backoffice/stock/sorties/{sortie}/remettre` | Remise (`date_remise`) |
-| `PATCH /backoffice/stock/sorties/{sortie}/annuler` | Annulation (`motif`) |
-| `POST /backoffice/stock/sorties/{sortie}/retours` | Retour (`ligne_id`, `quantite`, `date`, `motif`) |
+| `PATCH /backoffice/stock/sorties/{sortie}/valider` | Validation (en-tête `Idempotency-Key` obligatoire, SOR-029) |
+| `PATCH /backoffice/stock/sorties/{sortie}/remettre` | Remise (`date_remise` ; en-tête `Idempotency-Key` obligatoire, SOR-029) |
+| `PATCH /backoffice/stock/sorties/{sortie}/annuler` | Annulation (`motif` ; en-tête `Idempotency-Key` obligatoire, SOR-029) |
+| `POST /backoffice/stock/sorties/{sortie}/retours` | Retour (`ligne_id`, `quantite`, `date`, `motif` ; en-tête `Idempotency-Key` obligatoire, SOR-029) |
 | `GET /backoffice/stock/sorties/{sortie}/pdf` | Bon PDF |
 | `GET /settings/sorties-stock` · `PUT /settings/sorties-stock/validation` | Règles de validation par rôle (`regles[]` : `role_name`, `valide`, `perimetre`, `sites`, `sans_limite`, `plafond`) |
 | `GET /backoffice/vehicules/{vehicule}/pieces` | Pièces remises vers le véhicule (JSON, `periode` ou `date_debut` + `date_fin`, `page`) |
@@ -161,6 +162,12 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
 
 Tables `sorties_stock`, `sortie_stock_lignes` et `sortie_stock_retours` ; colonne
 `regles_validation_roles.peut_valider_ses_propres_sorties` (faux par défaut, sans écran ; n'est plus lu depuis le 20/12/2026, colonne conservée).
+Colonnes `operation_id` et `operation_empreinte` sur `sorties_stock` et `sortie_stock_retours`
+(migration `2026_12_20_160000`, SOR-029), avec un index unique par organisation ; nulles pour les
+bons et retours antérieurs. Table `sortie_stock_operations` (même migration) : une ligne par
+validation, remise ou annulation envoyée avec sa clé (`action`, `operation_id`,
+`operation_empreinte`, `refus` pour une remise refusée au plafond, auteur, date), index unique par
+organisation ; effacée avec son bon (ON DELETE CASCADE). Aucune ligne pour les étapes antérieures.
 La migration de données crée les permissions et la règle du super administrateur pour chaque
 organisation ; elle n'active aucune organisation.
 
