@@ -9,6 +9,7 @@ use App\Models\Parametre;
 use App\Models\Produit;
 use App\Models\VarianteStock;
 use App\Models\Vehicule;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Support\Ventes\PdvSiteResolver;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -24,6 +25,7 @@ class IndexPdvController extends Controller
 
         $produits = $this->produitsPdv($orgId, PdvSiteResolver::defaultSiteId());
 
+        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
         $vehicules = Vehicule::with([
             'equipe.livreurs' => fn ($q) => $q->wherePivot('role', 'chauffeur'),
         ])
@@ -32,7 +34,7 @@ class IndexPdvController extends Controller
             ->livraisonVente()
             ->orderBy('nom_vehicule')
             ->get()
-            ->map(function (Vehicule $v) {
+            ->map(function (Vehicule $v) use ($blocages) {
                 $livreur = $v->equipe?->livreurs->first();
 
                 return [
@@ -41,6 +43,7 @@ class IndexPdvController extends Controller
                     'immatriculation' => $v->immatriculation,
                     'livreur_nom' => $livreur?->libelleAffichage(),
                     'livreur_telephone' => $livreur?->telephone ?? null,
+                    'blocage_surplus' => $blocages->get($v->id),
                 ];
             })->values();
 

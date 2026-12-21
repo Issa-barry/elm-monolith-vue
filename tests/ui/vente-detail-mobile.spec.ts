@@ -213,6 +213,8 @@ async function ouvrir(
         precommande: null,
         regularisations: [],
         regularisation_remboursement: null,
+        traitements_surplus: [],
+        surplus_refuses: [],
         ...options.props,
     };
     await page.addInitScript(

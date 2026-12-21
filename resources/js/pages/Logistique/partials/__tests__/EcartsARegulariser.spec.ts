@@ -243,4 +243,87 @@ describe('EcartsARegulariser', () => {
             wrapper.find('[data-testid="regularisation-fermee"]').text(),
         ).toContain('approuvée');
     });
+    // Révision du 20/12/2026 : surplus saisi dans le reçu, traitement proposé à la réception.
+    const decisionRetour = {
+        id: 'd2',
+        decision: 'retour_surplus',
+        decision_label: 'Surplus retourné au site source',
+        quantite: 2,
+        commentaire: null,
+        auteur: 'Admin',
+        decide_at: '20/12/2026 10:00',
+        compensee: false,
+        compensee_at: null,
+        compensation_motif: null,
+        compensation_auteur: null,
+        peut_compenser: false,
+        arrivee_confirmee_at: null,
+        peut_confirmer_arrivee: true,
+    };
+    const surplusRetourne = part({
+        motif: 'erreur_chargement',
+        motif_label: 'Erreur de chargement',
+        quantite: 2,
+        quantite_en_attente: 0,
+        statut: 'retour_en_cours',
+        statut_label: 'Retour en cours',
+        est_excedent: true,
+        traitement_propose: 'retourner',
+        traitement_propose_label: 'Retourner au site source',
+        traitement_propose_commentaire: null,
+        decisions_possibles: [],
+        decisions: [decisionRetour],
+    });
+
+    it('montre un surplus, le traitement proposé et l’arrivée à confirmer', () => {
+        const wrapper = monter({ parts: [surplusRetourne] });
+
+        expect(wrapper.text()).toContain(
+            'Bidon 19L · Surplus · Erreur de chargement',
+        );
+        expect(wrapper.find('[data-testid="proposition-p1"]').text()).toContain(
+            'Proposé à la réception : Retourner au site source',
+        );
+        expect(wrapper.text()).toContain('Arrivée au site source à confirmer');
+    });
+
+    it('confirme l’arrivée du surplus retourné, une seule fois malgré un double clic', async () => {
+        const wrapper = monter({ parts: [surplusRetourne] });
+        const bouton = wrapper.find('[data-testid="confirmer-arrivee-d2"]');
+
+        await bouton.trigger('click');
+        await bouton.trigger('click');
+
+        expect(router.post).toHaveBeenCalledTimes(1);
+        expect(router.post).toHaveBeenCalledWith(
+            '/backoffice/logistique/t1/regularisations/d2/arrivee',
+            {},
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
+    it('sans droit ou arrivée déjà confirmée : aucun bouton, date affichée', () => {
+        const wrapper = monter({
+            parts: [
+                {
+                    ...surplusRetourne,
+                    statut: 'regularisee',
+                    decisions: [
+                        {
+                            ...decisionRetour,
+                            arrivee_confirmee_at: '21/12/2026 08:15',
+                            peut_confirmer_arrivee: false,
+                        },
+                    ],
+                },
+            ],
+        });
+
+        expect(
+            wrapper.find('[data-testid="confirmer-arrivee-d2"]').exists(),
+        ).toBe(false);
+        expect(wrapper.text()).toContain(
+            'Arrivée au site source confirmée le 21/12/2026 08:15',
+        );
+    });
 });

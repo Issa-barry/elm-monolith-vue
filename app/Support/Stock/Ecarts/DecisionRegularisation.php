@@ -24,6 +24,12 @@ enum DecisionRegularisation: string
     /** Retour au site source après la réception : entrée au site source par la ligne de retour. */
     case RETOUR_SITE_SOURCE = 'retour_site_source';
 
+    /**
+     * Surplus renvoyé au site source : aucun mouvement, le système ne l'en a jamais sorti. La part
+     * reste « Retour en cours » jusqu'à la confirmation de son arrivée (révision du 20/12/2026).
+     */
+    case RETOUR_SURPLUS = 'retour_surplus';
+
     /** Annulation d'une décision (REGUL-005) : contre-mouvements, la part redevient en attente. */
     case COMPENSATION = 'compensation';
 
@@ -41,6 +47,7 @@ enum DecisionRegularisation: string
             self::RETROUVE_SITE_SOURCE => 'Retrouvé au site source',
             self::CLASSEE_SANS_SUITE => 'Classé sans suite',
             self::RETOUR_SITE_SOURCE => 'Retour au site source',
+            self::RETOUR_SURPLUS => 'Surplus retourné au site source',
             self::COMPENSATION => 'Compensation',
         };
     }
@@ -48,7 +55,7 @@ enum DecisionRegularisation: string
     /** Décisions prises depuis la fiche du transfert (REGUL-003). */
     public static function deFiche(): array
     {
-        return [self::PROVENANCE_SOURCE_CONFIRMEE, self::PROVENANCE_INCONNUE, self::RETROUVE_SITE_SOURCE, self::CLASSEE_SANS_SUITE];
+        return [self::PROVENANCE_SOURCE_CONFIRMEE, self::PROVENANCE_INCONNUE, self::RETROUVE_SITE_SOURCE, self::RETOUR_SURPLUS, self::CLASSEE_SANS_SUITE];
     }
 
     public function estDeFiche(): bool
@@ -56,14 +63,20 @@ enum DecisionRegularisation: string
         return in_array($this, self::deFiche(), true);
     }
 
-    /** La décision s'applique-t-elle à une part de ce motif (REGUL-003) ? */
-    public function applicableA(MotifEcart $motif): bool
+    /**
+     * La décision s'applique-t-elle à cette part (REGUL-003) ? Un surplus (excédent), quel que soit
+     * son motif, n'a que les décisions de l'excédent : il n'a jamais quitté le site source pour le
+     * système, un retour qui l'y ferait entrer le compterait deux fois.
+     */
+    public function applicableA(MotifEcart $motif, bool $excedent = false): bool
     {
+        $excedent = $excedent || $motif === MotifEcart::EXCEDENT_CONSTATE;
+
         return match ($this) {
-            self::PROVENANCE_SOURCE_CONFIRMEE, self::PROVENANCE_INCONNUE => $motif === MotifEcart::EXCEDENT_CONSTATE,
-            self::RETROUVE_SITE_SOURCE => $motif === MotifEcart::ERREUR_CHARGEMENT,
+            self::PROVENANCE_SOURCE_CONFIRMEE, self::PROVENANCE_INCONNUE, self::RETOUR_SURPLUS => $excedent,
+            self::RETROUVE_SITE_SOURCE => ! $excedent && $motif === MotifEcart::ERREUR_CHARGEMENT,
             self::CLASSEE_SANS_SUITE => true,
-            self::RETOUR_SITE_SOURCE => in_array($motif, self::motifsRetournables(), true),
+            self::RETOUR_SITE_SOURCE => ! $excedent && in_array($motif, self::motifsRetournables(), true),
             self::COMPENSATION => false,
         };
     }
@@ -72,7 +85,7 @@ enum DecisionRegularisation: string
     public function permission(): ?string
     {
         return match ($this) {
-            self::PROVENANCE_SOURCE_CONFIRMEE, self::RETROUVE_SITE_SOURCE, self::CLASSEE_SANS_SUITE => self::PERMISSION_REGULARISER,
+            self::PROVENANCE_SOURCE_CONFIRMEE, self::RETROUVE_SITE_SOURCE, self::RETOUR_SURPLUS, self::CLASSEE_SANS_SUITE => self::PERMISSION_REGULARISER,
             self::PROVENANCE_INCONNUE => self::PERMISSION_SANS_PROVENANCE,
             self::COMPENSATION => self::PERMISSION_ANNULER,
             // Le retour a sa propre permission (logistique.enregistrer_retour).
@@ -98,7 +111,7 @@ enum DecisionRegularisation: string
             self::PROVENANCE_SOURCE_CONFIRMEE => ['source' => 'sortie', 'destination' => 'entree'],
             self::PROVENANCE_INCONNUE => ['destination' => 'entree'],
             self::RETROUVE_SITE_SOURCE, self::RETOUR_SITE_SOURCE => ['source' => 'entree'],
-            self::CLASSEE_SANS_SUITE, self::COMPENSATION => [],
+            self::CLASSEE_SANS_SUITE, self::RETOUR_SURPLUS, self::COMPENSATION => [],
         };
     }
 

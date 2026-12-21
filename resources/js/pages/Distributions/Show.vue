@@ -22,10 +22,16 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { resumeActivite, texteEtape } from '@/lib/activiteVente';
-import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import { formatGNF, formatPhoneDisplay } from '@/lib/utils';
 import ChargementDialog from '@/pages/Ventes/partials/ChargementDialog.vue';
 import ReceptionDialog from '@/pages/Ventes/partials/ReceptionDialog.vue';
+import SurplusRefuses, {
+    type SurplusRefuse,
+} from '@/pages/Ventes/partials/SurplusRefuses.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
@@ -255,6 +261,8 @@ const props = defineProps<{
     activites: ActiviteEntry[];
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
+    surplus_refuses: SurplusRefuse[];
 }>();
 
 const toast = useToast();
@@ -1501,6 +1509,12 @@ function stepLabel(idx: number, defaultLabel: string): string {
 
             <!-- Onglet : Facturation ────────────────────────────────────────── -->
             <div v-else-if="activeTab === 'facturation'">
+                <SurplusRefuses
+                    v-if="surplus_refuses?.length"
+                    class="mb-4"
+                    :commande-id="commande.id"
+                    :surplus="surplus_refuses"
+                />
                 <div
                     v-if="facture"
                     class="rounded-xl border bg-card p-4 shadow-sm sm:p-5"
@@ -2277,6 +2291,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             :commande-id="commande.id"
             :lignes="commande.lignes"
             :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
     </AppLayout>
 </template>

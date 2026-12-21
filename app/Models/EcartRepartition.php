@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
 use App\Support\Stock\Ecarts\MotifEcart;
 use App\Support\Stock\Ecarts\TraitementEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,8 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 /**
- * Part d'un écart attribuée à un motif (ADR 0081). Motif, quantité, commentaire et traitement ne
- * changent jamais ; seul le statut de régularisation évolue, d'après ses décisions.
+ * Part d'un écart attribuée à un motif (ADR 0081). Motif, quantité, commentaire, traitement,
+ * caractère d'excédent et traitement proposé à la réception ne changent jamais ; seul le statut de
+ * régularisation évolue, d'après ses décisions.
  */
 class EcartRepartition extends Model
 {
@@ -26,6 +28,12 @@ class EcartRepartition extends Model
 
     /** Toute la quantité est couverte, uniquement par des classements sans suite. */
     public const REGULARISATION_CLASSEE_SANS_SUITE = 'classee_sans_suite';
+
+    /** Surplus renvoyé au site source dont l'arrivée n'est pas encore confirmée. */
+    public const REGULARISATION_RETOUR_EN_COURS = 'retour_en_cours';
+
+    /** Statuts d'un surplus qui n'est pas encore traité : ils bloquent la clôture du transfert. */
+    public const STATUTS_NON_TRAITES = [self::REGULARISATION_EN_ATTENTE, self::REGULARISATION_RETOUR_EN_COURS];
 
     private const CHAMPS_MODIFIABLES = ['regularisation_statut', 'updated_at'];
 
@@ -40,6 +48,9 @@ class EcartRepartition extends Model
         'commentaire',
         'traitement',
         'inventaire_a_faire',
+        'est_excedent',
+        'traitement_propose',
+        'traitement_propose_commentaire',
         'regularisation_statut',
     ];
 
@@ -51,6 +62,8 @@ class EcartRepartition extends Model
             'quantite' => 'integer',
             'rang' => 'integer',
             'inventaire_a_faire' => 'boolean',
+            'est_excedent' => 'boolean',
+            'traitement_propose' => TraitementSurplus::class,
         ];
     }
 
@@ -105,6 +118,11 @@ class EcartRepartition extends Model
     {
         if ($this->quantiteEnAttente() > 0) {
             $statut = self::REGULARISATION_EN_ATTENTE;
+        } elseif ($this->decisionsEnVigueur()
+            ->where('decision', DecisionRegularisation::RETOUR_SURPLUS->value)
+            ->whereNull('arrivee_confirmee_at')
+            ->exists()) {
+            $statut = self::REGULARISATION_RETOUR_EN_COURS;
         } else {
             $autre = $this->decisionsEnVigueur()
                 ->where('decision', '!=', DecisionRegularisation::CLASSEE_SANS_SUITE->value)
@@ -123,6 +141,7 @@ class EcartRepartition extends Model
             self::REGULARISATION_EN_ATTENTE => 'En attente',
             self::REGULARISATION_REGULARISEE => 'Régularisé',
             self::REGULARISATION_CLASSEE_SANS_SUITE => 'Classé sans suite',
+            self::REGULARISATION_RETOUR_EN_COURS => 'Retour en cours',
             default => null,
         };
     }

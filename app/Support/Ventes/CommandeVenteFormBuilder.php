@@ -29,6 +29,7 @@ use App\Services\GrossisteTarifResolver;
 use App\Services\PrixUsineResolver;
 use App\Services\PrixVenteNatureResolver;
 use App\Services\VehiculeCapaciteService;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
@@ -252,11 +253,16 @@ final class CommandeVenteFormBuilder
             ->where('is_active', true);
 
         $scopeUsage($query);
+        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
 
         return $query
             ->orderBy('nom_vehicule')
             ->get()
-            ->map(fn (Vehicule $v) => $this->mapVehiculeOption($v));
+            ->map(fn (Vehicule $v) => [
+                ...$this->mapVehiculeOption($v),
+                // Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081).
+                'blocage_surplus' => $blocages->get($v->id),
+            ]);
     }
 
     private function mapVehiculeOption(Vehicule $v): array

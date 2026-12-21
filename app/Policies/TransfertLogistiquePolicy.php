@@ -211,6 +211,18 @@ class TransfertLogistiquePolicy
             && $this->couvreSites($user, $transfert, array_keys($regularisation->decision->mouvements()));
     }
 
+    /**
+     * Confirmer l'arrivée au site source d'un surplus renvoyé (ADR 0081, révision du 20/12/2026) :
+     * permission du retour, `logistique.enregistrer_retour`, et site source couvert. Sans mouvement de
+     * stock ; l'état (retour en cours, non compensé) est relu par SurplusReceptionService sous verrou.
+     */
+    public function confirmerArriveeSurplus(User $user, TransfertLogistique $transfert): bool
+    {
+        return $user->can('logistique.enregistrer_retour')
+            && $this->sameOrganization($user, $transfert)
+            && $this->couvreSites($user, $transfert, ['source']);
+    }
+
     public function validerReceptionAdmin(User $user, TransfertLogistique $transfert): bool
     {
         return $transfert->isReception()

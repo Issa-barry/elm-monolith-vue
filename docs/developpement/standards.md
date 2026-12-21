@@ -297,8 +297,12 @@ dérogation valide + commande autorisée → **avertissement**, pas danger.
   un motif », de répartition manuelle ni de commentaire par ligne ; « Autre » n'exige aucun
   commentaire. Un seul **commentaire général** facultatif par opération, en bas de la fenêtre après
   les lignes, enregistré dans la trace d'activité de l'étape. Les parts posées par le serveur (Non
-  préparé d'une précommande, Excédent constaté) restent distinctes du motif choisi ; le commentaire
-  d'un excédent reste propre à l'excédent. Le serveur refuse plusieurs motifs sur une ligne
+  préparé d'une précommande, Excédent constaté d'une ancienne application) restent distinctes du
+  motif choisi. **Surplus de réception** (20/12/2026) : la marchandise en trop se saisit dans la
+  quantité reçue, jamais dans un second champ ; le surplus est calculé, qualifié par son motif,
+  puis son traitement se choisit à une seconde étape qui n'apparaît que s'il y a un surplus
+  (transfert : conserver, retourner, classer sans suite avec justification ; vente : accepté ou
+  refusé par le client). Le serveur refuse plusieurs motifs sur une ligne
   (`SaisieEcarts`, `QualificationEcart`) : ce contrôle ne s'assouplit pas.
 
 ### A12. Conventions en usage, non contrôlées
@@ -345,8 +349,8 @@ composant partagé, et le champ porte lui-même l'information pour les lecteurs 
   fichier n'en gagne aucun, un fichier mis au standard voit son nombre baisser puis quitte la
   liste.
 - **Champ conditionnel** : l'astérisque et `required` n'apparaissent que lorsque la condition est
-  active, et disparaissent avec elle (motif d'un écart, commentaire avec « Autre », excédent
-  ouvert).
+  active, et disparaissent avec elle (motif d'un écart, traitement d'un surplus, justification d'un
+  classement sans suite).
 - **Tableaux** : l'astérisque est dans l'**en-tête de la colonne** quand le champ est obligatoire
   sur toutes les lignes ; il est **sur la ligne**, à côté du champ (conteneur `data-champ`), quand
   l'obligation dépend de la ligne. Sur téléphone, si l'en-tête est masqué, le libellé de la carte

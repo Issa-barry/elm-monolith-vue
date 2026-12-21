@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { vehiculeEstDansPool } from '@/composables/useDistributionVehiculePool';
@@ -62,6 +63,8 @@ interface VehiculeOption {
     capacites: CapaciteCategorie[];
     capacites_manquantes: { categorie_id: number; categorie_nom: string }[];
     livreur_nom: string | null;
+    /** Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081). */
+    blocage_surplus?: string | null;
 }
 
 interface ClientVehiculeOption {
@@ -651,6 +654,7 @@ const canSubmit = computed(
         totalGeneral.value > 0 &&
         capaciteVehiculeConforme.value &&
         capacitesManquantesVendues.value.length === 0 &&
+        !vehiculeSelectionne.value?.blocage_surplus &&
         !form.processing,
 );
 
@@ -830,6 +834,9 @@ function submit() {
                                         : 'Enlèvement'
                                 }}
                             </p>
+                            <AlerteSurplusVehicule
+                                :message="vehiculeSelectionne?.blocage_surplus"
+                            />
                         </div>
 
                         <!-- Client -->

@@ -3,7 +3,7 @@
  * Select, InputText), seul le Dialog est remplacé pour éviter la téléportation. On vérifie le DOM
  * produit, pas seulement les propriétés : astérisque rouge au bon niveau (en-tête de colonne ou
  * ligne), attribut `required` / `aria-required` sur le champ, et condition des champs
- * conditionnels (motif d'un écart, commentaire avec « Autre », excédent ouvert).
+ * conditionnels (motif d'un écart, traitement d'un surplus, justification d'un classement).
  */
 import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue';
 import { Label } from '@/components/ui/label';
@@ -64,7 +64,7 @@ const CATALOGUE: CatalogueMotifsEcart = {
     },
     reception_transfert: {
         manquant: [option('casse'), option('autre')],
-        surplus: [],
+        surplus: [option('erreur_chargement'), option('autre')],
     },
 };
 
@@ -101,6 +101,11 @@ const FENETRES: { nom: string; composant: Component; props: object }[] = [
         props: {
             transfertId: 1,
             destinationAttendueId: 'site-a',
+            traitementsSurplus: [
+                { value: 'conserver', label: 'Conserver à destination' },
+                { value: 'retourner', label: 'Retourner au site source' },
+                { value: 'classer', label: 'Classer sans suite' },
+            ],
             lignes: [
                 {
                     id: 'l1',
@@ -298,38 +303,39 @@ describe('un seul motif par ligne (D8 révisée)', () => {
     });
 });
 
-describe('excédent de la réception d’un transfert', () => {
-    it('quantité obligatoire seulement une fois l’excédent ouvert, astérisque dans son libellé', async () => {
+describe('surplus de la réception d’un transfert', () => {
+    it('traitement obligatoire sur le bloc du surplus ; justification seulement pour un classement', async () => {
         const wrapper = monter(FENETRES[3]);
-        await saisirQuantite(wrapper, 10);
-
-        expect(
-            wrapper.find('input[aria-label="Excédent : Pack"]').exists(),
-        ).toBe(false);
-
-        await wrapper
-            .findAll('button')
-            .find((b) => b.text().includes('Déclarer un excédent'))!
-            .trigger('click');
-
-        const excedent = wrapper.find('input[aria-label="Excédent : Pack"]');
-        expect(excedent.attributes('required')).toBeDefined();
-        const libelle = wrapper.find(
-            `label[for="${excedent.attributes('id')}"]`,
-        );
-        expect(libelle.text()).toBe('Excédent*');
-        // Le commentaire de l'excédent reste facultatif.
-        expect(
-            wrapper
-                .find('input[aria-label="Commentaire de l\'excédent : Pack"]')
-                .attributes('required'),
-        ).toBeUndefined();
+        await saisirQuantite(wrapper, 12);
+        await choisirMotif(wrapper, 'erreur_chargement');
         conforme(wrapper);
 
-        await wrapper
-            .find('button[aria-label="Retirer l\'excédent : Pack"]')
-            .trigger('click');
-        expect(wrapper.find('label[for^="excedent-"]').exists()).toBe(false);
+        await wrapper.find('[data-testid="etape-suivante"]').trigger('click');
+        await nextTick();
+
+        const bloc = wrapper.find('[data-testid="traitement-surplus-l1"]');
+        const radios = bloc.findAll('input[type="radio"]');
+        expect(radios).toHaveLength(3);
+        radios.forEach((radio) =>
+            expect(radio.attributes('required')).toBeDefined(),
+        );
+        expect(bloc.find('legend [data-indicateur-obligatoire]').exists()).toBe(
+            true,
+        );
+        expect(wrapper.find('#justification-l1').exists()).toBe(false);
+        conforme(wrapper);
+
+        await bloc.find('input[value="classer"]').setValue();
+        const justification = wrapper.find('#justification-l1');
+        expect(justification.attributes('required')).toBeDefined();
+        expect(wrapper.find('label[for="justification-l1"]').text()).toBe(
+            'Justification du classement*',
+        );
+        conforme(wrapper);
+
+        // Autre traitement : la justification et son astérisque disparaissent.
+        await bloc.find('input[value="retourner"]').setValue();
+        expect(wrapper.find('#justification-l1').exists()).toBe(false);
         conforme(wrapper);
     });
 });

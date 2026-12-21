@@ -16,7 +16,9 @@ use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Services\Ventes\PrecommandeService;
+use App\Services\Ventes\SurplusVenteService;
 use App\Services\Ventes\TracabiliteEtapesVente;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
@@ -373,11 +375,13 @@ class CommandeVenteService
      * A_CHARGER → CHARGEMENT_EN_COURS.
      * La facture existe déjà depuis confirmer() ; cette étape ne fait
      * qu'avancer le statut (sécurité : recrée la facture si jamais manquante,
-     * pour les commandes créées avant ce correctif).
+     * pour les commandes créées avant ce correctif). Le véhicule est recontrôlé ici : un surplus a
+     * pu être constaté depuis la création de la commande (ADR 0081).
      */
     public static function demarrerChargement(CommandeVente $commande): void
     {
         abort_if(! $commande->isACharger(), 422, 'La commande doit être en statut « À charger ».');
+        BlocageSurplusVehiculeService::exigerChargeable($commande->organization_id, $commande->vehicule_id, 'statut');
 
         DB::transaction(function () use ($commande) {
             self::creerFactureInitiale($commande);
@@ -601,7 +605,10 @@ class CommandeVenteService
      * 30/08/2026) : les unités refusées par le client restent sorties du stock, déjà décrémenté
      * au chargement — leur sort physique est traité hors de ce système. Un surplus accepté par le
      * client (plus que le chargé net des retours, ADR 0081, D2 révisée le 17/12/2026) est facturé,
-     * commissionné et sort du stock du site à cet instant (sortirSurplusAcceptes()).
+     * commissionné et sort du stock du site à cet instant (sortirSurplusAcceptes()). Un surplus
+     * refusé par le client (révision du 20/12/2026) n'est ni livré, ni facturé, ni sorti du stock :
+     * il entre au journal à part, son retour au site est décidé et son arrivée reste à confirmer
+     * (SurplusVenteService) ; d'ici là, la vente ne s'encaisse pas.
      *
      * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé a un
      * seul motif choisi (ADR 0081, D8 révisée) ; le statut est revérifié sous verrou (ADR 0074).
@@ -632,6 +639,7 @@ class CommandeVenteService
             ]);
 
             self::journaliserEcarts($commande, EtapeEcart::RECEPTION_VENTE, $ecarts);
+            SurplusVenteService::enregistrerRefus($commande, Auth::id());
             TracabiliteEtapesVente::tracer($commande, EtapeEcart::RECEPTION_VENTE, $ecarts, StatutCommandeVente::LIVRAISON_EN_COURS, $montantAvant, $commentaire);
             CommissionTriggerService::onReceptionValidee($commande->fresh());
 
@@ -681,11 +689,13 @@ class CommandeVenteService
         foreach ($commande->lignes as $ligne) {
             $donnees = $parLigne->get($ligne->id);
 
+            // Quantité qualifiée : la saisie, sauf un surplus refusé par le client, qui n'est pas livré.
+            $livree = (int) $ecarts[$ligne->id]->saisie;
             $ligne->update([
-                'quantite_livree' => (int) $donnees['quantite_livree'],
+                'quantite_livree' => $livree,
                 'type_ecart_reception' => SaisieEcarts::type($ecarts[$ligne->id]),
                 'commentaire_ecart_reception' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $donnees['commentaire_ecart_reception'] ?? null),
-                'total_ligne' => (int) $donnees['quantite_livree'] * self::prixUnitaireFacture($commande, $ligne),
+                'total_ligne' => $livree * self::prixUnitaireFacture($commande, $ligne),
             ]);
         }
 

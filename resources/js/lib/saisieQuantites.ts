@@ -3,9 +3,11 @@
  * chaque quantité est saisie (0 compris), le sens de l'écart est calculé (jamais choisi) et tout
  * écart a un seul motif choisi dans la liste de l'étape (D8 révisée le 20/12/2026 : aucune
  * répartition entre plusieurs motifs). Le motif suffit, « Autre » compris (ECLOG-005 révisée le
- * 20/12/2026) : aucun commentaire par ligne, un commentaire général facultatif par opération. Le serveur applique les mêmes règles et reste
- * seul juge (App\Support\Stock\Ecarts\QualificationEcart) ; ces contrôles évitent seulement un
- * aller-retour.
+ * 20/12/2026) : aucun commentaire par ligne, un commentaire général facultatif par opération. À la
+ * réception d'un transfert, le surplus se saisit dans la quantité reçue : il est calculé, qualifié
+ * par son motif et reçoit un traitement proposé (révision du 20/12/2026). Le serveur applique les
+ * mêmes règles et reste seul juge (App\Support\Stock\Ecarts\QualificationEcart) ; ces contrôles
+ * évitent seulement un aller-retour.
  */
 
 export type SensEcart = 'conforme' | 'surplus' | 'manquant';
@@ -36,11 +38,22 @@ export type PartEcart = {
     quantite: number;
 };
 
-/** Excédent physique déclaré à part de la quantité reçue (réception d'un transfert, ECLOG-010). */
-export type ExcedentSaisi = {
-    quantite: number | null;
-    commentaire: string;
-};
+/**
+ * Traitement proposé pour le surplus d'une réception de transfert (TraitementSurplus côté serveur) :
+ * exécuté seulement à l'accord de la réception, par un utilisateur habilité.
+ */
+/** Transfert : conserver, retourner, classer ; vente : accepté ou refusé par le client. */
+export type TraitementSurplus =
+    | 'conserver'
+    | 'retourner'
+    | 'classer'
+    | 'accepter'
+    | 'refuser';
+
+export interface TraitementSurplusOption {
+    value: TraitementSurplus;
+    label: string;
+}
 
 export interface LigneSaisie {
     article: string;
@@ -51,14 +64,19 @@ export interface LigneSaisie {
     motif: string | null;
     /** Part non préparée d'une précommande, posée par le serveur (ECLOG-006). */
     nonPrepare?: number;
-    /** Excédent ouvert à l'écran ; null ou absent s'il n'est pas déclaré. */
-    excedent?: ExcedentSaisi | null;
     /** Quantité maximale de l'étape (ECLOG-003) ; null ou absent sans plafond. */
     plafond?: number | null;
     /** Origine du plafond, citée dans le message (« chargé 5, retourné 2 »). */
     detailPlafond?: string | null;
-    /** La marchandise en trop se déclare à part (réception d'un transfert, ECLOG-010). */
-    excedentPossible?: boolean;
+    /**
+     * Au-delà du plafond, la quantité est un surplus à traiter et non une erreur (réception d'un
+     * transfert seulement).
+     */
+    surplusATraiter?: boolean;
+    /** Traitement proposé pour le surplus ; null tant qu'aucun n'est choisi. */
+    traitement?: TraitementSurplus | null;
+    /** Justification, obligatoire pour un classement sans suite. */
+    justification?: string;
 }
 
 /** Écart d'une quantité saisie ; null tant qu'elle est vide (0 est une vraie valeur). */
@@ -127,15 +145,32 @@ export function commentaireEnvoye(commentaire: string): Record<string, string> {
     return texte === '' ? {} : { commentaire: texte };
 }
 
-/** Champs de l'excédent envoyés ; aucun tant qu'il n'est pas déclaré (contrat inchangé sinon). */
-export function excedentEnvoye(
-    excedent: ExcedentSaisi | null | undefined,
-): Record<string, number | string | null> {
-    if (!excedent || !excedent.quantite || excedent.quantite <= 0) return {};
+/** Surplus d'une ligne : quantité au-delà du plafond quand elle est un surplus à traiter, 0 sinon. */
+export function surplusDeLigne({
+    quantite,
+    plafond,
+    surplusATraiter,
+}: Pick<LigneSaisie, 'quantite' | 'plafond' | 'surplusATraiter'>): number {
+    if (
+        !surplusATraiter ||
+        plafond === null ||
+        plafond === undefined ||
+        quantite === null ||
+        quantite === undefined
+    ) {
+        return 0;
+    }
+    return Math.max(0, quantite - plafond);
+}
+
+/** Traitement du surplus envoyé ; aucun champ sans surplus (contrat inchangé sinon). */
+export function traitementEnvoye(ligne: LigneSaisie): Record<string, string> {
+    if (surplusDeLigne(ligne) === 0 || !ligne.traitement) return {};
+    const justification = (ligne.justification ?? '').trim();
 
     return {
-        quantite_excedent: excedent.quantite,
-        commentaire_excedent: excedent.commentaire.trim() || null,
+        traitement_surplus: ligne.traitement,
+        ...(justification !== '' ? { commentaire_surplus: justification } : {}),
     };
 }
 
@@ -165,23 +200,46 @@ export function erreursSaisie(lignes: LigneSaisie[]): string[] {
         const plafond = erreurPlafond(ligne);
         if (plafond !== null) return [plafond];
 
-        return [...erreursMotifs(ligne), ...erreursExcedent(ligne)];
+        return erreursMotifs(ligne);
+    });
+}
+
+/** Messages de l'étape du traitement des surplus ; vide quand chaque surplus a son traitement. */
+export function erreursTraitements(lignes: LigneSaisie[]): string[] {
+    return lignes.flatMap((ligne) => {
+        const surplus = surplusDeLigne(ligne);
+        if (surplus === 0) return [];
+        if (!ligne.traitement) {
+            return [
+                `« ${ligne.article} » : choisissez le traitement du surplus (+${surplus}).`,
+            ];
+        }
+        if (
+            ligne.traitement === 'classer' &&
+            (ligne.justification ?? '').trim() === ''
+        ) {
+            return [
+                `« ${ligne.article} » : justifiez le classement sans suite du surplus.`,
+            ];
+        }
+        return [];
     });
 }
 
 /**
  * Quantité au-delà du plafond de l'étape (ECLOG-003) : refusée avec un message qui nomme l'article,
  * la quantité saisie et le plafond, jamais ramenée en silence au plafond. À la réception d'un
- * transfert, la marchandise en trop se déclare comme excédent (ECLOG-010).
+ * transfert, elle est au contraire un surplus à traiter.
  */
 export function erreurPlafond({
     article,
     quantite,
     plafond,
     detailPlafond,
-    excedentPossible,
+    surplusATraiter,
 }: LigneSaisie): string | null {
     if (
+        surplusATraiter ||
         plafond === null ||
         plafond === undefined ||
         quantite === null ||
@@ -191,11 +249,8 @@ export function erreurPlafond({
         return null;
     }
     const detail = detailPlafond ? ` (${detailPlafond})` : '';
-    const suite = excedentPossible
-        ? ' Déclarez la marchandise en trop avec « Déclarer un excédent ».'
-        : '';
 
-    return `« ${article} » : ${quantite} saisis, au plus ${plafond} autorisés${detail}.${suite}`;
+    return `« ${article} » : ${quantite} saisis, au plus ${plafond} autorisés${detail}.`;
 }
 
 function erreursMotifs({
@@ -209,16 +264,6 @@ function erreursMotifs({
     if (!motif || motif.trim() === '') {
         return [
             `« ${article} » : indiquez le motif de l'écart (${formaterEcart(ecart)}).`,
-        ];
-    }
-    return [];
-}
-
-function erreursExcedent({ article, excedent }: LigneSaisie): string[] {
-    if (!excedent) return [];
-    if (!excedent.quantite || excedent.quantite <= 0) {
-        return [
-            `« ${article} » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.`,
         ];
     }
     return [];

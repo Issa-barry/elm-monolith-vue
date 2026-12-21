@@ -8,9 +8,13 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { lignesRetour, texteRetour } from '@/lib/activiteVente';
-import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import ChangerDestinationDialog, {
     type DestinationPossible,
     type MotifChangementDestination,
@@ -44,6 +48,7 @@ import {
     XCircle,
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
+import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
 import {
     computed,
@@ -214,6 +219,7 @@ const props = defineProps<{
     contexte: 'transferts' | 'receptions';
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
     regularisations: Regularisations;
     can_avancer: boolean;
     can_valider_reception: boolean;
@@ -507,9 +513,40 @@ const showValidationCommissionDialog = ref(false);
 const validationProcessing = ref(false);
 const validationErrors = ref<string[]>([]);
 
+/**
+ * Surplus en attente : le traitement proposé à la réception est exécuté avec l'accord, ou celui que
+ * le responsable retient à la place (révision du 20/12/2026, REGUL-002).
+ */
+const surplusAApprouver = computed(() =>
+    props.regularisations.parts.filter(
+        (p) => p.est_excedent && p.statut === 'en_attente',
+    ),
+);
+const traitementsAccord = ref<
+    Record<string, { traitement: string | null; commentaire: string }>
+>({});
+
+const traitementsAccordIncomplets = computed(() =>
+    surplusAApprouver.value.some((p) => {
+        const choix = traitementsAccord.value[p.id];
+        return (
+            choix?.traitement === 'classer' && choix.commentaire.trim() === ''
+        );
+    }),
+);
+
 watch(showValidationCommissionDialog, (open) => {
     if (open) {
         validationErrors.value = [];
+        traitementsAccord.value = Object.fromEntries(
+            surplusAApprouver.value.map((p) => [
+                p.id,
+                {
+                    traitement: p.traitement_propose ?? null,
+                    commentaire: p.traitement_propose_commentaire ?? '',
+                },
+            ]),
+        );
     }
 });
 
@@ -520,6 +557,17 @@ function submitValiderAccord() {
         `/backoffice/logistique/${props.transfert.id}/validation-reception`,
         {
             decision: 'accord',
+            traitements: Object.fromEntries(
+                Object.entries(traitementsAccord.value)
+                    .filter(([, choix]) => choix.traitement !== null)
+                    .map(([id, choix]) => [
+                        id,
+                        {
+                            traitement: choix.traitement,
+                            commentaire: choix.commentaire.trim() || null,
+                        },
+                    ]),
+            ),
         },
         {
             onSuccess: () => {
@@ -650,6 +698,7 @@ function activiteDotClass(action: string): string {
     if (action === 'reception_saisie_effacee') return 'bg-zinc-400';
     if (action === 'regularisation_decidee') return 'bg-emerald-500';
     if (action === 'regularisation_compensee') return 'bg-amber-500';
+    if (action === 'surplus_arrivee_confirmee') return 'bg-emerald-500';
     return 'bg-primary';
 }
 </script>
@@ -2036,6 +2085,7 @@ function activiteDotClass(action: string): string {
             :destination-attendue-id="transfert.site_destination_id"
             :lignes="transfert.lignes"
             :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
 
         <!-- ══ Dialog : Approuver la réception (validation admin, génère la
@@ -2104,6 +2154,74 @@ function activiteDotClass(action: string): string {
                 </tbody>
             </table>
 
+            <!-- Surplus : traitement proposé à la réception, exécuté avec l'accord -->
+            <div
+                v-if="surplusAApprouver.length"
+                data-testid="surplus-a-approuver"
+                class="mt-4 space-y-3 border-t pt-4"
+            >
+                <p class="text-sm text-muted-foreground">
+                    Le traitement de chaque surplus est exécuté avec votre
+                    approbation. Sans la permission de régulariser les écarts,
+                    il reste dans « Écarts à régulariser ».
+                </p>
+                <div
+                    v-for="p in surplusAApprouver"
+                    :key="p.id"
+                    :data-testid="`surplus-accord-${p.id}`"
+                    class="rounded-md border p-3 text-sm"
+                >
+                    <p class="font-medium">
+                        {{ p.produit }} · surplus de {{ p.quantite }} ·
+                        {{ p.motif_label }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                        Proposé à la réception :
+                        {{ p.traitement_propose_label ?? 'aucun traitement' }}
+                    </p>
+                    <label
+                        :for="`traitement-accord-${p.id}`"
+                        class="mt-2 mb-1 block text-xs font-medium"
+                        >Traitement retenu</label
+                    >
+                    <select
+                        :id="`traitement-accord-${p.id}`"
+                        v-model="traitementsAccord[p.id].traitement"
+                        class="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                    >
+                        <option :value="null">
+                            Laisser en attente de régularisation
+                        </option>
+                        <option
+                            v-for="option in traitements_surplus"
+                            :key="option.value"
+                            :value="option.value"
+                        >
+                            {{ option.label }}
+                        </option>
+                    </select>
+                    <div
+                        v-if="traitementsAccord[p.id].traitement === 'classer'"
+                        class="mt-2"
+                    >
+                        <Label
+                            :for="`justification-accord-${p.id}`"
+                            class="mb-1 block text-xs"
+                            required
+                            >Justification du classement</Label
+                        >
+                        <Textarea
+                            :id="`justification-accord-${p.id}`"
+                            v-model="traitementsAccord[p.id].commentaire"
+                            rows="2"
+                            :maxlength="500"
+                            required
+                            class="w-full"
+                        />
+                    </div>
+                </div>
+            </div>
+
             <template #footer>
                 <Button
                     variant="outline"
@@ -2117,7 +2235,14 @@ function activiteDotClass(action: string): string {
                 </Button>
                 <Button
                     size="sm"
-                    :disabled="validationProcessing"
+                    :disabled="
+                        validationProcessing || traitementsAccordIncomplets
+                    "
+                    :title="
+                        traitementsAccordIncomplets
+                            ? 'Justifiez le classement sans suite de chaque surplus concerné.'
+                            : undefined
+                    "
                     @click="submitValiderAccord"
                 >
                     <ShieldCheck

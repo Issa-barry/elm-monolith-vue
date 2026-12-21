@@ -9,6 +9,7 @@ use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\CommissionTriggerService;
+use App\Services\Logistique\SurplusReceptionService;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\SaisieQuantites;
@@ -34,7 +35,7 @@ class ValidationAdminController extends Controller
                 return response()->json(['message' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE], 422);
             }
         } elseif ($decision === 'accord') {
-            $this->handleAccord($transfert, $user);
+            $this->handleAccord($transfert, $user, $request->validated()['traitements'] ?? []);
         } else {
             $this->handleRefus($transfert, $motif, $user);
         }
@@ -56,9 +57,10 @@ class ValidationAdminController extends Controller
         return response()->json(new TransfertResource($transfert->fresh()));
     }
 
-    private function handleAccord(TransfertLogistique $transfert, User $user): void
+    /** @param  array<string, array{traitement?: ?string, commentaire?: ?string}>  $traitements */
+    private function handleAccord(TransfertLogistique $transfert, User $user, array $traitements): void
     {
-        DB::transaction(function () use ($transfert, $user) {
+        DB::transaction(function () use ($transfert, $user, $traitements) {
             $transfert->update([
                 'validation_reception' => 'accord',
                 'validation_motif' => null,
@@ -70,6 +72,9 @@ class ValidationAdminController extends Controller
             // si le paramètre organisation est RECEPTION_EFFECTUEE (défaut, comportement
             // historique) — sous CHARGEMENT_VALIDE, la commission existe déjà.
             CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
+
+            // Traitements des surplus exécutés après l'accord, dans la même transaction (REGUL-002).
+            SurplusReceptionService::executerApresAccord($transfert, $user, $traitements);
         });
 
         TransfertActiviteService::log($transfert, 'validation_accord', [], $user->id);

@@ -19,6 +19,9 @@ class EcartRegularisation extends Model
 
     private const CHAMPS_COMPENSATION = ['compensee_par_id', 'compensee_at', 'updated_at'];
 
+    /** Arrivée d'un surplus renvoyé au site source : renseignée une fois, jamais modifiée. */
+    private const CHAMPS_ARRIVEE = ['arrivee_confirmee_at', 'arrivee_confirmee_par_id', 'updated_at'];
+
     protected $table = 'ecarts_regularisations';
 
     protected $fillable = [
@@ -33,6 +36,8 @@ class EcartRegularisation extends Model
         'decide_at',
         'compensee_par_id',
         'compensee_at',
+        'arrivee_confirmee_at',
+        'arrivee_confirmee_par_id',
     ];
 
     protected function casts(): array
@@ -42,13 +47,26 @@ class EcartRegularisation extends Model
             'quantite' => 'integer',
             'decide_at' => 'datetime',
             'compensee_at' => 'datetime',
+            'arrivee_confirmee_at' => 'datetime',
         ];
     }
 
     protected static function booted(): void
     {
         static::updating(function (self $regularisation) {
-            $hors = array_diff(array_keys($regularisation->getDirty()), self::CHAMPS_COMPENSATION);
+            $modifies = array_keys($regularisation->getDirty());
+            $arrivee = in_array('arrivee_confirmee_at', $modifies, true)
+                && array_diff($modifies, self::CHAMPS_ARRIVEE) === [];
+            if ($arrivee) {
+                if ($regularisation->getOriginal('arrivee_confirmee_at') !== null
+                    || $regularisation->decision !== DecisionRegularisation::RETOUR_SURPLUS) {
+                    throw new LogicException('L\'arrivée d\'un surplus retourné ne se confirme qu\'une fois.');
+                }
+
+                return;
+            }
+
+            $hors = array_diff($modifies, self::CHAMPS_COMPENSATION);
             if ($hors !== [] || $regularisation->getOriginal('compensee_par_id') !== null) {
                 throw new LogicException('Une décision de régularisation ne se modifie pas : elle se compense, une fois.');
             }

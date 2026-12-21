@@ -82,9 +82,24 @@ const CATALOGUE: CatalogueMotifsEcart = {
             option('casse'),
             option('autre'),
         ],
-        surplus: [],
+        // Révision du 20/12/2026 : même liste que la réception d'une vente.
+        surplus: [
+            option('erreur_chargement'),
+            option('erreur_comptage'),
+            option('autre'),
+        ],
     },
 };
+
+const TRAITEMENTS = [
+    { value: 'conserver', label: 'Conserver à destination' },
+    { value: 'retourner', label: 'Retourner au site source' },
+    { value: 'classer', label: 'Classer sans suite' },
+];
+const TRAITEMENTS_VENTE = [
+    { value: 'accepter', label: 'Accepté par le client' },
+    { value: 'refuser', label: 'Refusé par le client' },
+];
 
 // Les quantités et motifs déjà en base (réception invalidée, brouillon) ne doivent jamais être repris.
 const VENTE = {
@@ -108,10 +123,10 @@ interface Cas {
     /** Motif attendu pour un manquant à cette étape (premier de la liste). */
     motifManquant: string;
     /**
-     * Motifs proposés pour un surplus ; null quand la quantité est plafonnée (réception d'un
-     * transfert, D3). La réception d'une vente accepte un surplus (D2 révisée le 17/12/2026).
+     * Motifs proposés pour un surplus. Les réceptions acceptent un surplus (vente : D2 révisée le
+     * 17/12/2026 ; transfert : révision du 20/12/2026, traité ensuite en seconde étape).
      */
-    motifsSurplus: string[] | null;
+    motifsSurplus: string[];
     /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
     envoiEnPlus?: Record<string, unknown>;
 }
@@ -129,7 +144,11 @@ const CAS: Cas[] = [
     {
         nom: 'réception de vente',
         composant: ReceptionVenteDialog,
-        props: { commandeId: 'c1', lignes: [VENTE] },
+        props: {
+            commandeId: 'c1',
+            lignes: [VENTE],
+            traitementsSurplus: TRAITEMENTS_VENTE,
+        },
         libelle: 'Valider la réception',
         champQuantite: 'quantite_livree',
         motifManquant: 'refus_client',
@@ -141,6 +160,7 @@ const CAS: Cas[] = [
         props: {
             transfertId: 1,
             destinationAttendueId: 'site-sonfonia',
+            traitementsSurplus: TRAITEMENTS,
             // 12 chargés, 2 déjà revenus au site source : 10 attendus.
             lignes: [
                 {
@@ -157,7 +177,7 @@ const CAS: Cas[] = [
         libelle: 'Valider la réception',
         champQuantite: 'quantite_recue',
         motifManquant: 'ramene_site_source',
-        motifsSurplus: null,
+        motifsSurplus: ['erreur_chargement', 'erreur_comptage', 'autre'],
         envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
     {
@@ -252,10 +272,8 @@ describe.each(CAS)('$nom', (cas) => {
         await saisirQuantite(wrapper, 7);
         expect(sens(wrapper)).toBe('Manquant');
 
-        if (cas.motifsSurplus) {
-            await saisirQuantite(wrapper, 12);
-            expect(sens(wrapper)).toBe('Surplus');
-        }
+        await saisirQuantite(wrapper, 12);
+        expect(sens(wrapper)).toBe('Surplus');
     });
 
     it("propose les motifs de l'étape et du sens calculé", async () => {
@@ -276,10 +294,8 @@ describe.each(CAS)('$nom', (cas) => {
             true,
         );
 
-        if (cas.motifsSurplus) {
-            await saisirQuantite(wrapper, 12);
-            expect(motifs()).toEqual(cas.motifsSurplus);
-        }
+        await saisirQuantite(wrapper, 12);
+        expect(motifs()).toEqual(cas.motifsSurplus);
     });
 
     it("bouton désactivé dès l'ouverture, sans quantité ni motif ; « Autre » suffit (ECLOG-005 révisée)", async () => {
@@ -430,22 +446,45 @@ describe('plusieurs lignes', () => {
     });
 });
 
+/**
+ * Réception d'une vente (D2 révisée le 17/12/2026, révision du 20/12/2026) : aucun plafond à la
+ * saisie ; un surplus est qualifié par son motif puis accepté ou refusé par le client à une seconde
+ * étape.
+ */
 describe('réception d’une vente', () => {
     beforeEach(() => vi.mocked(router.post).mockReset());
 
-    it('accepte plus que le chargé et envoie le surplus avec son motif', async () => {
-        // 10 chargés, 12 trouvés chez le client et acceptés : aucun plafond à la saisie.
-        const wrapper = monter(CAS[1]);
+    async function jusquAuTraitement(wrapper: VueWrapper) {
         expect(
             wrapper.findComponent(QuantiteStub).attributes('max'),
         ).toBeUndefined();
-
         await saisirQuantite(wrapper, 12);
+        expect(
+            wrapper.find('[data-testid="etape-suivante"]').attributes('title'),
+        ).toBe("« Pack » : indiquez le motif de l'écart (+2).");
+        await choisirMotif(wrapper, 'erreur_chargement');
+        await wrapper.find('[data-testid="etape-suivante"]').trigger('click');
+        await nextTick();
+    }
+
+    it('surplus accepté par le client : envoyé avec son motif et « accepter »', async () => {
+        const wrapper = monter(CAS[1]);
+        await jusquAuTraitement(wrapper);
+
+        const bloc = wrapper.find('[data-testid="traitement-surplus-l1"]');
+        expect(
+            bloc
+                .findAll('input[type="radio"]')
+                .map((r) => r.attributes('value')),
+        ).toEqual(['accepter', 'refuser']);
+        expect(
+            wrapper.find('[data-testid="traitements-surplus"]').text(),
+        ).toContain('Indiquez si le client accepte chaque surplus.');
         expect(etatBouton(wrapper, CAS[1]).raison).toBe(
-            "« Pack » : indiquez le motif de l'écart (+2).",
+            '« Pack » : choisissez le traitement du surplus (+2).',
         );
 
-        await choisirMotif(wrapper, 'erreur_chargement');
+        await bloc.find('input[value="accepter"]').setValue();
         await valider(wrapper, CAS[1]);
 
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
@@ -454,9 +493,32 @@ describe('réception d’une vente', () => {
                     id: 'l1',
                     quantite_livree: 12,
                     ecarts: [{ motif: 'erreur_chargement', quantite: 2 }],
+                    traitement_surplus: 'accepter',
                 },
             ],
         });
+    });
+
+    it('surplus refusé par le client : aucune justification exigée', async () => {
+        const wrapper = monter(CAS[1]);
+        await jusquAuTraitement(wrapper);
+
+        await wrapper
+            .find(
+                '[data-testid="traitement-surplus-l1"] input[value="refuser"]',
+            )
+            .setValue();
+        expect(wrapper.find('#justification-l1').exists()).toBe(false);
+        expect(etatBouton(wrapper, CAS[1]).actif).toBe(true);
+        await valider(wrapper, CAS[1]);
+
+        expect(
+            (
+                vi.mocked(router.post).mock.calls[0][1] as {
+                    lignes: Record<string, unknown>[];
+                }
+            ).lignes[0].traitement_surplus,
+        ).toBe('refuser');
     });
 });
 
@@ -580,28 +642,90 @@ describe.each(CAS)('un seul motif par ligne — $nom', (cas) => {
     });
 });
 
-describe('excédent', () => {
+/**
+ * Surplus de la réception d'un transfert (révision du 20/12/2026) : le reçu peut dépasser l'attendu,
+ * le surplus est calculé sans ressaisie, qualifié par son motif puis traité dans une seconde étape.
+ * Plus aucune déclaration d'excédent à part.
+ */
+describe('surplus de la réception d’un transfert', () => {
     beforeEach(() => vi.mocked(router.post).mockReset());
 
-    it.each(CAS.filter((c) => c !== CAS[2]))(
-        'ne se déclare pas au $nom',
-        (cas) => {
-            expect(bouton(monter(cas), 'Déclarer un excédent')).toBeUndefined();
+    const etapeSuivante = (wrapper: VueWrapper) =>
+        wrapper.find('[data-testid="etape-suivante"]');
+    const etapeTraitement = (wrapper: VueWrapper) =>
+        wrapper.find('[data-testid="traitements-surplus"]');
+
+    async function choisirTraitement(
+        wrapper: VueWrapper,
+        id: string,
+        traitement: string,
+    ) {
+        await wrapper
+            .find(`input[name="traitement-${id}"][value="${traitement}"]`)
+            .setValue();
+    }
+
+    async function passerALaSuite(wrapper: VueWrapper) {
+        await etapeSuivante(wrapper).trigger('click');
+        await nextTick();
+    }
+
+    it.each(CAS)('aucune déclaration d’excédent au $nom', (cas) => {
+        expect(bouton(monter(cas), 'Déclarer un excédent')).toBeUndefined();
+    });
+
+    it.each(CAS.filter((c) => c !== CAS[1] && c !== CAS[2]))(
+        'aucune seconde étape au $nom, même avec un surplus',
+        async (cas) => {
+            const wrapper = monter(cas);
+            await saisirQuantite(wrapper, 12);
+            expect(etapeSuivante(wrapper).exists()).toBe(false);
+            expect(wrapper.find('[data-testid="etape-saisie"]').exists()).toBe(
+                false,
+            );
         },
     );
 
-    it('se déclare à part à la réception d’un transfert, commentaire facultatif', async () => {
+    it('sans surplus, la réception se valide en une seule étape', async () => {
+        const wrapper = monter(CAS[2]);
+        await saisirQuantite(wrapper, 10);
+
+        expect(etapeSuivante(wrapper).exists()).toBe(false);
+        expect(etatBouton(wrapper, CAS[2]).actif).toBe(true);
+    });
+
+    it('reçu 12 pour 10 attendus : motif exigé, puis traitement, puis envoi', async () => {
         const cas = CAS[2];
         const wrapper = monter(cas);
-        await saisirQuantite(wrapper, 10);
-        await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
+        await saisirQuantite(wrapper, 12);
 
+        // Étape 1 : le surplus est calculé et qualifié ; le bouton de validation laisse la place à « Suivant ».
+        expect(wrapper.find('[data-testid="etape-saisie"]').text()).toContain(
+            'Étape 1 sur 2',
+        );
+        expect(bouton(wrapper, cas.libelle)).toBeUndefined();
+        expect(etapeSuivante(wrapper).attributes('disabled')).toBeDefined();
+        expect(etapeSuivante(wrapper).attributes('title')).toBe(
+            "« Pack » : indiquez le motif de l'écart (+2).",
+        );
+
+        await choisirMotif(wrapper, 'erreur_chargement');
+        expect(etapeSuivante(wrapper).attributes('disabled')).toBeUndefined();
+        expect(etapeTraitement(wrapper).exists()).toBe(false);
+
+        // Étape 2 : seul le surplus est à traiter, le tableau des quantités est masqué.
+        await passerALaSuite(wrapper);
+        expect(wrapper.find('[data-testid="etape-saisie"]').text()).toContain(
+            'Étape 2 sur 2',
+        );
+        expect(etapeTraitement(wrapper).text()).toContain('surplus de 2');
         expect(etatBouton(wrapper, cas)).toEqual({
             actif: false,
-            raison: "« Pack » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.",
+            raison: '« Pack » : choisissez le traitement du surplus (+2).',
         });
 
-        await saisirQuantiteN(wrapper, 1, 3);
+        await choisirTraitement(wrapper, 'l1', 'retourner');
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
         await valider(wrapper, cas);
 
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
@@ -609,58 +733,139 @@ describe('excédent', () => {
             lignes: [
                 {
                     id: 'l1',
-                    quantite_recue: 10,
-                    ecarts: [],
-                    quantite_excedent: 3,
-                    commentaire_excedent: null,
+                    quantite_recue: 12,
+                    ecarts: [{ motif: 'erreur_chargement', quantite: 2 }],
+                    traitement_surplus: 'retourner',
                 },
             ],
         });
+    });
 
-        // Avec un commentaire, il est envoyé sans les espaces autour.
-        vi.mocked(router.post).mockReset();
-        const autre = monter(cas);
-        await saisirQuantite(autre, 10);
-        await bouton(autre, 'Déclarer un excédent')!.trigger('click');
-        await saisirQuantiteN(autre, 1, 3);
-        autre
-            .findComponent(TexteStub)
-            .vm.$emit('update:modelValue', '  Trois bidons en trop  ');
+    it('classer sans suite exige une justification, envoyée sans espaces autour', async () => {
+        const cas = CAS[2];
+        const wrapper = monter(cas);
+        await saisirQuantite(wrapper, 13);
+        await choisirMotif(wrapper, 'autre');
+        await passerALaSuite(wrapper);
+        await choisirTraitement(wrapper, 'l1', 'classer');
+
+        const justification = () =>
+            wrapper
+                .findAllComponents(CommentaireStub)
+                .find((c) => c.attributes('id') === 'justification-l1')!;
+        expect(justification().attributes('required')).toBeDefined();
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: '« Pack » : justifiez le classement sans suite du surplus.',
+        });
+
+        justification().vm.$emit('update:modelValue', '  Bidons offerts  ');
         await nextTick();
-        await valider(autre, cas);
+        await valider(wrapper, cas);
+
         expect(
             (
                 vi.mocked(router.post).mock.calls[0][1] as {
                     lignes: Record<string, unknown>[];
                 }
-            ).lignes[0].commentaire_excedent,
-        ).toBe('Trois bidons en trop');
+            ).lignes[0],
+        ).toEqual({
+            id: 'l1',
+            quantite_recue: 13,
+            ecarts: [{ motif: 'autre', quantite: 3 }],
+            traitement_surplus: 'classer',
+            commentaire_surplus: 'Bidons offerts',
+        });
     });
 
-    it('retiré, il n’est pas envoyé', async () => {
+    it('retour aux quantités : un surplus corrigé supprime la seconde étape', async () => {
         const cas = CAS[2];
         const wrapper = monter(cas);
-        await saisirQuantite(wrapper, 10);
-        await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
-        await saisirQuantiteN(wrapper, 1, 3);
-        await wrapper
-            .find('button[aria-label="Retirer l\'excédent : Pack"]')
-            .trigger('click');
-        await valider(wrapper, cas);
+        await saisirQuantite(wrapper, 12);
+        await choisirMotif(wrapper, 'erreur_comptage');
+        await passerALaSuite(wrapper);
+        await choisirTraitement(wrapper, 'l1', 'conserver');
 
+        await bouton(wrapper, 'Retour aux quantités')!.trigger('click');
+        await saisirQuantite(wrapper, 10);
+
+        expect(etapeSuivante(wrapper).exists()).toBe(false);
+        expect(etapeTraitement(wrapper).exists()).toBe(false);
+        await valider(wrapper, cas);
+        // Aucun traitement envoyé sans surplus, même choisi auparavant.
         expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
             ...cas.envoiEnPlus,
             lignes: [{ id: 'l1', quantite_recue: 10, ecarts: [] }],
         });
     });
+
+    it('plusieurs produits : conforme, manquant et surplus, seul le surplus est à traiter', async () => {
+        const cas: Cas = {
+            ...CAS[2],
+            props: {
+                ...CAS[2].props,
+                lignes: [
+                    { id: 'l1', produit_nom: 'Pack', quantite_chargee: 10 },
+                    { id: 'l2', produit_nom: 'Bidon', quantite_chargee: 5 },
+                    { id: 'l3', produit_nom: 'Fontaine', quantite_chargee: 4 },
+                ],
+            },
+        };
+        const wrapper = monter(cas);
+        await saisirQuantiteN(wrapper, 0, 10);
+        await saisirQuantiteN(wrapper, 1, 3);
+        await saisirQuantiteN(wrapper, 2, 6);
+
+        // Seuls les écarts exigent un motif : la ligne conforme n'en demande pas.
+        const motifs = wrapper.findAllComponents(MotifStub);
+        expect(motifs.map((m) => m.props('obligatoire'))).toEqual([
+            false,
+            true,
+            true,
+        ]);
+        await choisirMotifN(wrapper, 1, 'casse');
+        await choisirMotifN(wrapper, 2, 'erreur_chargement');
+        await passerALaSuite(wrapper);
+
+        expect(
+            wrapper.find('[data-testid="traitement-surplus-l3"]').exists(),
+        ).toBe(true);
+        expect(
+            wrapper.find('[data-testid="traitement-surplus-l1"]').exists(),
+        ).toBe(false);
+        expect(
+            wrapper.find('[data-testid="traitement-surplus-l2"]').exists(),
+        ).toBe(false);
+
+        await choisirTraitement(wrapper, 'l3', 'conserver');
+        await valider(wrapper, cas);
+
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            ...cas.envoiEnPlus,
+            lignes: [
+                { id: 'l1', quantite_recue: 10, ecarts: [] },
+                {
+                    id: 'l2',
+                    quantite_recue: 3,
+                    ecarts: [{ motif: 'casse', quantite: 2 }],
+                },
+                {
+                    id: 'l3',
+                    quantite_recue: 6,
+                    ecarts: [{ motif: 'erreur_chargement', quantite: 2 }],
+                    traitement_surplus: 'conserver',
+                },
+            ],
+        });
+    });
 });
 
 /**
- * Plafond de la réception d'un transfert (ADR 0081, D3, ECLOG-003) : chargé − retourné. Une saisie
- * au-delà n'est plus ramenée en silence au plafond : elle reste affichée, un message nomme le
- * produit, la quantité et le plafond et oriente vers l'excédent, le bouton reste désactivé.
+ * Attendu de la réception d'un transfert (chargé − retourné, ECLOG-003) : une saisie au-delà n'est ni
+ * refusée ni ramenée en silence à l'attendu ; elle reste affichée et l'écart devient un surplus
+ * (révision du 20/12/2026). Les autres plafonds (préparé d'une précommande) restent bloquants.
  */
-describe('plafond de la réception d’un transfert', () => {
+describe('plafond de l’étape', () => {
     beforeEach(() => vi.mocked(router.post).mockReset());
 
     const reception = (chargee: number, retournee = 0): Cas => ({
@@ -692,13 +897,14 @@ describe('plafond de la réception d’un transfert', () => {
         expect(etatBouton(wrapper, cas).actif).toBe(true);
     });
 
-    it.each([7, 10])(
-        'chargé 5, reçu %s : refusé avec un message, la saisie est conservée',
-        async (recu) => {
+    it.each([
+        [7, 2],
+        [10, 5],
+    ])(
+        'chargé 5, reçu %s : surplus de %s, saisie conservée, aucun refus',
+        async (recu, surplus) => {
             const cas = reception(5);
             const wrapper = monter(cas);
-            const attendu = `« Pack » : ${recu} saisis, au plus 5 autorisés (chargé 5). Déclarez la marchandise en trop avec « Déclarer un excédent ».`;
-
             expect(
                 wrapper.findComponent(QuantiteStub).attributes('max'),
             ).toBeUndefined();
@@ -707,51 +913,25 @@ describe('plafond de la réception d’un transfert', () => {
             expect(
                 wrapper.findComponent(QuantiteStub).props('modelValue'),
             ).toBe(recu);
-            expect(message(wrapper).text()).toBe(attendu);
-            // Aucun motif ne qualifie un surplus de réception : le message remplace le choix.
-            expect(wrapper.findComponent(MotifStub).exists()).toBe(false);
-            expect(etatBouton(wrapper, cas)).toEqual({
-                actif: false,
-                raison: attendu,
-            });
-            await valider(wrapper, cas);
-            expect(router.post).not.toHaveBeenCalled();
+            expect(sens(wrapper)).toBe('Surplus');
+            expect(message(wrapper).exists()).toBe(false);
+            expect(
+                wrapper
+                    .find('[data-testid="etape-suivante"]')
+                    .attributes('title'),
+            ).toBe(`« Pack » : indiquez le motif de l'écart (+${surplus}).`);
         },
     );
 
-    it('chargé 5, 10 physiquement reçus : 5 reçus et 5 en excédent, envoyés à part', async () => {
-        const cas = reception(5);
-        const wrapper = monter(cas);
-        await saisirQuantite(wrapper, 5);
-        await bouton(wrapper, 'Déclarer un excédent')!.trigger('click');
-        await saisirQuantiteN(wrapper, 1, 5);
-
-        expect(etatBouton(wrapper, cas).actif).toBe(true);
-        await valider(wrapper, cas);
-
-        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
-            ...cas.envoiEnPlus,
-            lignes: [
-                {
-                    id: 'l1',
-                    quantite_recue: 5,
-                    ecarts: [],
-                    quantite_excedent: 5,
-                    commentaire_excedent: null,
-                },
-            ],
-        });
-    });
-
-    it('chargé 10, retour 3, reçu 8 : refusé, au plus 7 ; 7 est conforme', async () => {
+    it('chargé 10, retour 3, reçu 8 : surplus de 1 ; 7 est conforme', async () => {
         const cas = reception(10, 3);
         const wrapper = monter(cas);
         await saisirQuantite(wrapper, 8);
 
-        expect(etatBouton(wrapper, cas)).toEqual({
-            actif: false,
-            raison: '« Pack » : 8 saisis, au plus 7 autorisés (chargé 10, retourné 3). Déclarez la marchandise en trop avec « Déclarer un excédent ».',
-        });
+        expect(sens(wrapper)).toBe('Surplus');
+        expect(
+            wrapper.find('[data-testid="etape-suivante"]').attributes('title'),
+        ).toBe("« Pack » : indiquez le motif de l'écart (+1).");
 
         await saisirQuantite(wrapper, 7);
         expect(sens(wrapper)).toBe('Conforme');

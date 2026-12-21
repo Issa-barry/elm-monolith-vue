@@ -53,9 +53,10 @@ enum MotifEcart: string
     }
 
     /**
-     * Sens dans lesquels le motif peut qualifier un écart à cette étape ; l'excédent est hors du
-     * calcul du sens. Une erreur de chargement explique aussi un surplus accepté par le client à la
-     * réception d'une vente (D2 révisée le 17/12/2026) : plus a été chargé que déclaré.
+     * Sens dans lesquels le motif peut qualifier un écart à cette étape ; l'excédent déclaré à part
+     * est hors du calcul du sens. Une erreur de chargement explique aussi un surplus à la réception
+     * (plus a été chargé que déclaré) : accepté par le client d'une vente (D2 révisée le 17/12/2026)
+     * ou reçu à la destination d'un transfert (révision du 20/12/2026).
      */
     public function permisPourSens(SensEcart $sens, EtapeEcart $etape): bool
     {
@@ -64,7 +65,7 @@ enum MotifEcart: string
             self::AJOUT_DEMANDE => $sens === SensEcart::SURPLUS,
             self::EXCEDENT_CONSTATE => false,
             self::ERREUR_CHARGEMENT => $sens === SensEcart::MANQUANT
-                || ($sens === SensEcart::SURPLUS && $etape === EtapeEcart::RECEPTION_VENTE),
+                || ($sens === SensEcart::SURPLUS && ! $etape->estChargement()),
             default => $sens === SensEcart::MANQUANT,
         };
     }
