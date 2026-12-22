@@ -710,6 +710,29 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(1, SortieStockRetour::count());
     }
 
+    public function test_une_remise_une_annulation_ou_un_retour_incomplets_sont_refuses_par_le_serveur(): void
+    {
+        $envoyer = fn (string $methode, string $route, SortieStock $sortie, array $saisie) => $this->actingAs($this->magasinier)
+            ->withHeader(OperationPaiement::ENTETE, $this->cleOperation())
+            ->{$methode}(route($route, $sortie), $saisie);
+
+        $this->demander()->assertSessionHasNoErrors();
+        $validee = $this->derniereSortie();
+        $this->valider($validee)->assertSessionHasNoErrors();
+        $envoyer('patch', 'stock.sorties.remettre', $validee, ['date_remise' => ''])->assertSessionHasErrors('date_remise');
+        foreach (['', '   ', str_repeat('a', 501)] as $motif) {
+            $envoyer('patch', 'stock.sorties.annuler', $validee, ['motif' => $motif])->assertSessionHasErrors('motif');
+        }
+        $this->assertSame(StatutSortieStock::VALIDEE, $validee->fresh()->statut);
+
+        $remise = $this->sortieRemise();
+        $complet = ['ligne_id' => $remise->lignes->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée'];
+        foreach (['ligne_id' => '', 'quantite' => 0, 'date' => '2026-12-19', 'motif' => '   '] as $champ => $invalide) {
+            $envoyer('post', 'stock.sorties.retours.store', $remise, [...$complet, $champ => $invalide])->assertSessionHasErrors($champ);
+        }
+        $this->assertSame(0, SortieStockRetour::count());
+    }
+
     public function test_les_mouvements_portent_leur_motif_et_le_numero_du_bon(): void
     {
         $sortie = $this->sortieRemise(2);

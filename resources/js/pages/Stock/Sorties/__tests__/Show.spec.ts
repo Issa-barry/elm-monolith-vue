@@ -232,6 +232,8 @@ describe('Fiche d’une sortie de stock', () => {
             retour.post.mock.calls[appel][1].headers['Idempotency-Key'];
 
         await page.get('[data-testid="action-retour"]').trigger('click');
+        retour.form.motif = 'Pièce non montée';
+        await nextTick();
         await envoyer();
         await envoyer();
         expect(retour.post).toHaveBeenCalledTimes(2);
@@ -242,6 +244,8 @@ describe('Fiche d’une sortie de stock', () => {
         expect(cle(1)).toBe(cle(0));
 
         await page.get('[data-testid="action-retour"]').trigger('click');
+        retour.form.motif = 'Pièce non montée';
+        await nextTick();
         await envoyer();
         expect(cle(2)).not.toBe(cle(0));
     });
@@ -313,6 +317,8 @@ describe('Fiche d’une sortie de stock', () => {
         const annulation = formulaires.find((f) => f.cles.includes('motif'))!;
 
         await page.get('[data-testid="action-annuler"]').trigger('click');
+        annulation.form.motif = 'Pièce trouvée ailleurs';
+        await nextTick();
         await cliquer(page, 'Annuler la sortie');
         await cliquer(page, 'Annuler la sortie');
         expect(annulation.patch).toHaveBeenCalledTimes(2);
@@ -325,6 +331,8 @@ describe('Fiche d’une sortie de stock', () => {
 
         await cliquer(page, 'Fermer');
         await page.get('[data-testid="action-annuler"]').trigger('click');
+        annulation.form.motif = 'Pièce trouvée ailleurs';
+        await nextTick();
         await cliquer(page, 'Annuler la sortie');
         expect(cleDe(annulation.patch.mock.calls[2])).not.toBe(
             cleDe(annulation.patch.mock.calls[0]),

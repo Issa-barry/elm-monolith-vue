@@ -365,8 +365,10 @@ composant partagé, et le champ porte lui-même l'information pour les lecteurs 
   `components/stock/__tests__/ChampsObligatoires.spec.ts`.
 - **Périmètre en place** : fenêtres de chargement et de réception (ventes et transferts,
   `SaisieQuantitesDialog`) ; transferts de stock entre sites (`Stock/Transferts`, formulaire et
-  fenêtres d'expédition, de réception, de clôture et d'annulation). Tout **nouveau** formulaire applique A13 ; un formulaire existant passe
-  au standard lorsqu'il est modifié ou lors des lots de migration.
+  fenêtres d'expédition, de réception, de clôture et d'annulation) ; sorties de stock
+  (`Stock/Sorties`, formulaire de demande et fenêtres de remise, d'annulation et de retour). Tout
+  **nouveau** formulaire applique A13 ; un formulaire existant passe au standard lorsqu'il est
+  modifié ou lors des lots de migration.
 
 ### A14. Formulaires : bouton de soumission
 
