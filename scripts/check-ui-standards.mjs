@@ -353,7 +353,6 @@ const ASTERISQUES_MANUELS_EXISTANTS = {
     'resources/js/pages/ServicesRh/Index.vue': 1,
     'resources/js/pages/Sites/Show.vue': 2,
     'resources/js/pages/Sites/partials/SiteForm.vue': 2,
-    'resources/js/pages/Stock/Sorties/Form.vue': 7,
     'resources/js/pages/TransmissionsPaie/Index.vue': 3,
     'resources/js/pages/TransmissionsPaie/Show.vue': 2,
     'resources/js/pages/TypeVehicules/Create.vue': 1,

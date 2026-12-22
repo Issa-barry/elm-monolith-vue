@@ -725,7 +725,7 @@ function montant(valeur: number | null): string {
                 Le stock du site sera diminué des quantités de la sortie, au
                 coût moyen du moment.
             </p>
-            <Label for="date-remise" class="mb-1.5 block text-sm" required
+            <Label for="date-remise" class="mb-1.5 text-sm" required
                 >Date de remise</Label
             >
             <input
@@ -778,7 +778,7 @@ function montant(valeur: number | null): string {
             :closable="!annulerForm.processing"
             :style="{ width: '480px', maxWidth: '95vw' }"
         >
-            <Label for="motif-annulation" class="mb-1.5 block text-sm" required
+            <Label for="motif-annulation" class="mb-1.5 text-sm" required
                 >Motif d’annulation</Label
             >
             <Textarea
@@ -837,10 +837,7 @@ function montant(valeur: number | null): string {
             </p>
             <div class="space-y-4">
                 <div>
-                    <Label
-                        for="retour-ligne"
-                        class="mb-1.5 block text-sm"
-                        required
+                    <Label for="retour-ligne" class="mb-1.5 text-sm" required
                         >Pièce</Label
                     >
                     <ListeDeroulante
@@ -865,7 +862,7 @@ function montant(valeur: number | null): string {
                     <div>
                         <Label
                             for="retour-quantite"
-                            class="mb-1.5 block text-sm"
+                            class="mb-1.5 text-sm"
                             required
                             >Quantité</Label
                         >
@@ -887,10 +884,7 @@ function montant(valeur: number | null): string {
                         </p>
                     </div>
                     <div>
-                        <Label
-                            for="retour-date"
-                            class="mb-1.5 block text-sm"
-                            required
+                        <Label for="retour-date" class="mb-1.5 text-sm" required
                             >Date</Label
                         >
                         <input
@@ -910,10 +904,7 @@ function montant(valeur: number | null): string {
                     </div>
                 </div>
                 <div>
-                    <Label
-                        for="retour-motif"
-                        class="mb-1.5 block text-sm"
-                        required
+                    <Label for="retour-motif" class="mb-1.5 text-sm" required
                         >Motif</Label
                     >
                     <Textarea

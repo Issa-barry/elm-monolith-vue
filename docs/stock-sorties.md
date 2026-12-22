@@ -108,6 +108,8 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
   « Enregistrer la demande » reste désactivé tant que la saisie est incomplète (standards A14) :
   la liste de ce qui manque est affichée au-dessus du bouton, et une quantité au-delà du
   disponible est signalée sous la ligne. Le serveur recontrôle tout.
+  Les champs obligatoires, Produit et Quantité de chaque ligne compris, portent l'astérisque rouge
+  (standard A13) ; sur ordinateur, les libellés de la première ligne servent d'en-têtes de colonnes.
   Les véhicules (ceux qui ont un propriétaire) sont proposés par nom puis immatriculation
   (« Abarry — AI3462 ») et se recherchent par l'un ou l'autre. En usage interne, le champ
   « Site utilisateur » désigne le site qui consomme la pièce (charge interne) : la pièce n'entre

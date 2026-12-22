@@ -278,10 +278,10 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-site"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Site de sortie
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_id"
@@ -292,6 +292,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_id"
@@ -303,13 +304,14 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-date"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Date d’intervention
-                                <span class="text-destructive">*</span>
                             </Label>
                             <input
                                 id="sortie-date"
+                                required
                                 v-model="form.date_intervention"
                                 type="date"
                                 :max="aujourdhui()"
@@ -325,10 +327,10 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-destination"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Destination
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.destination"
@@ -338,6 +340,7 @@ function submit() {
                                 option-value="value"
                                 class="w-full"
                                 :invalid="!!form.errors.destination"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.destination"
@@ -349,10 +352,10 @@ function submit() {
                         <div v-if="versVehicule">
                             <Label
                                 for="sortie-vehicule"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Véhicule
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.vehicule_id"
@@ -365,6 +368,7 @@ function submit() {
                                 filter-placeholder="Nom ou immatriculation…"
                                 class="w-full"
                                 :invalid="!!form.errors.vehicule_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.vehicule_id"
@@ -383,10 +387,10 @@ function submit() {
                         <div v-else>
                             <Label
                                 for="sortie-site-beneficiaire"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Site utilisateur
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_beneficiaire_id"
@@ -397,6 +401,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_beneficiaire_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_beneficiaire_id"
@@ -416,10 +421,10 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-motif"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Motif
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.motif"
@@ -430,6 +435,7 @@ function submit() {
                                 placeholder="Choisir un motif"
                                 class="w-full"
                                 :invalid="!!form.errors.motif"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.motif"
@@ -441,13 +447,14 @@ function submit() {
                         <div v-if="form.motif === 'autre'">
                             <Label
                                 for="sortie-motif-precision"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Précision du motif
-                                <span class="text-destructive">*</span>
                             </Label>
                             <InputText
                                 id="sortie-motif-precision"
+                                required
                                 v-model="form.motif_precision"
                                 class="w-full"
                                 :invalid="!!form.errors.motif_precision"
@@ -488,6 +495,7 @@ function submit() {
                         {{ form.errors.lignes }}
                     </p>
 
+                    <!-- Sur ordinateur, les libellés de la première ligne servent d'en-têtes de colonnes. -->
                     <div class="space-y-3">
                         <div
                             v-for="(ligne, index) in form.lignes"
@@ -497,7 +505,9 @@ function submit() {
                             <div class="col-span-2 sm:col-span-1">
                                 <Label
                                     :for="`ligne-variante-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
+                                    required
                                     >Produit</Label
                                 >
                                 <ListeDeroulante
@@ -518,6 +528,7 @@ function submit() {
                                     :invalid="
                                         !!erreurLigne(index, 'variante_id')
                                     "
+                                    :pt="{ label: { 'aria-required': 'true' } }"
                                 >
                                     <template #option="{ option }">
                                         <div
@@ -559,11 +570,14 @@ function submit() {
                             <div>
                                 <Label
                                     :for="`ligne-qte-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
+                                    required
                                     >Quantité</Label
                                 >
                                 <input
                                     :id="`ligne-qte-${index}`"
+                                    required
                                     v-model.number="ligne.quantite"
                                     type="number"
                                     min="1"
@@ -593,7 +607,8 @@ function submit() {
                             <div>
                                 <Label
                                     :for="`ligne-serie-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
                                     >N° de série</Label
                                 >
                                 <InputText
@@ -606,7 +621,8 @@ function submit() {
                             <div>
                                 <Label
                                     :for="`ligne-repere-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
                                     >Repère</Label
                                 >
                                 <InputText
@@ -616,7 +632,10 @@ function submit() {
                                     class="w-full"
                                 />
                             </div>
-                            <div class="flex items-center justify-end sm:h-10">
+                            <div
+                                class="flex items-center justify-end sm:h-10"
+                                :class="{ 'sm:mt-5': index === 0 }"
+                            >
                                 <Button
                                     type="button"
                                     variant="ghost"
