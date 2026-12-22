@@ -3,13 +3,20 @@
  * Fenêtre commune de saisie des quantités (ADR 0074, ADR 0081) : chargement et réception, ventes et
  * transferts. Chaque quantité est saisie (0 compris), le sens de l'écart est calculé, tout écart a
  * un seul motif choisi dans la liste de l'étape (D8 révisée le 20/12/2026), sans commentaire par
- * ligne (ECLOG-005 révisée) et, à la réception d'un transfert, un excédent peut être déclaré à part
- * (ECLOG-010). Un commentaire général facultatif, en bas de la fenêtre, est enregistré dans la trace
- * d'activité de l'étape. Chaque étape garde ses références, son plafond, son adresse et son service
- * serveur, seul juge (QualificationEcart) : ces contrôles évitent un aller-retour.
+ * ligne (ECLOG-005 révisée). Un commentaire général facultatif, en bas de la fenêtre, est enregistré
+ * dans la trace d'activité de l'étape. Chaque étape garde ses références, son plafond, son adresse
+ * et son service serveur, seul juge (QualificationEcart) : ces contrôles évitent un aller-retour.
+ *
+ * À la réception (`surplus`), une quantité au-delà du chargé net est un surplus : calculé, qualifié
+ * par son motif sur la ligne, puis traité à une seconde étape qui n'apparaît que s'il y a un surplus
+ * (révision du 20/12/2026). Transfert : conserver, retourner ou classer sans suite, simple
+ * proposition exécutée à l'accord de la réception. Vente : accepté ou refusé par le client
+ * (`consigne-surplus` pour le texte de l'étape).
+ *
  * Champs obligatoires (standard A13) : la quantité de chaque ligne (astérisque dans l'en-tête de sa
- * colonne, et dans le libellé de la carte sur téléphone), le motif d'un écart et la quantité d'un
- * excédent ouvert (astérisque sur la ligne, car ils dépendent de la saisie).
+ * colonne, et dans le libellé de la carte sur téléphone), le motif d'un écart, le traitement d'un
+ * surplus et la justification d'un classement sans suite (astérisque sur la ligne ou le bloc, car
+ * ils dépendent de la saisie).
  */
 import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue';
 import MotifEcartSelect from '@/components/stock/MotifEcartSelect.vue';
@@ -18,24 +25,26 @@ import { Button } from '@/components/ui/button';
 import {
     type CatalogueMotifsEcart,
     type EtapeEcart,
-    type ExcedentSaisi,
     type LigneSaisie,
+    type TraitementSurplus,
+    type TraitementSurplusOption,
     calculerEcart,
     classeEcart,
     commentaireEnvoye,
     ecartsSaisis,
     erreurPlafond,
     erreursSaisie,
-    excedentEnvoye,
+    erreursTraitements,
     formaterEcart,
     motifObligatoire,
     motifsProposes,
+    surplusDeLigne,
+    traitementEnvoye,
 } from '@/lib/saisieQuantites';
 import { router } from '@inertiajs/vue3';
-import { PackageCheck, Plus, X } from 'lucide-vue-next';
+import { ArrowLeft, ArrowRight, PackageCheck } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
-import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
 import { type Component, computed, ref, watch } from 'vue';
@@ -72,7 +81,10 @@ interface LigneEnSaisie {
     quantite: number | null;
     /** Seul motif de l'écart (D8 révisée) ; null tant qu'aucun n'est choisi. */
     motif: string | null;
-    excedent: ExcedentSaisi | null;
+    /** Traitement proposé pour un surplus de réception de transfert. */
+    traitement: TraitementSurplus | null;
+    /** Justification d'un classement sans suite. */
+    justification: string;
 }
 
 const props = withDefaults(
@@ -94,8 +106,13 @@ const props = withDefaults(
         url: string;
         /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
         donnees?: Record<string, unknown>;
-        /** Excédent déclarable à part (réception d'un transfert seulement, ECLOG-010). */
-        excedent?: boolean;
+        /**
+         * Réception d'un transfert : au-delà du plafond, la quantité est un surplus traité à une
+         * seconde étape (révision du 20/12/2026).
+         */
+        surplus?: boolean;
+        /** Traitements proposables pour un surplus, envoyés par le serveur (TraitementSurplus). */
+        traitementsSurplus?: TraitementSurplusOption[];
         libelleValider: string;
         libelleEnCours?: string;
         icone?: Component;
@@ -105,7 +122,8 @@ const props = withDefaults(
     {
         idQuantite: null,
         donnees: () => ({}),
-        excedent: false,
+        surplus: false,
+        traitementsSurplus: () => [],
         libelleEnCours: 'Validation…',
         icone: () => PackageCheck,
         largeur: 'min(1180px, 96vw)',
@@ -125,6 +143,8 @@ const lignesOuvertes = ref<LigneAQualifier[]>([]);
 const saisies = ref<LigneEnSaisie[]>([]);
 /** Commentaire général de l'opération (facultatif), distinct de la qualification des écarts. */
 const commentaire = ref('');
+/** 1 : quantités et motifs ; 2 : traitement des surplus (seulement s'il y en a). */
+const etapeSaisie = ref<1 | 2>(1);
 
 watch(
     () => props.visible,
@@ -136,9 +156,11 @@ watch(
             saisies.value = props.lignes.map(() => ({
                 quantite: null,
                 motif: null,
-                excedent: null,
+                traitement: null,
+                justification: '',
             }));
             commentaire.value = '';
+            etapeSaisie.value = 1;
         }
     },
     { immediate: true },
@@ -151,14 +173,6 @@ function ecart(idx: number): number | null {
         : calculerEcart(saisies.value[idx]?.quantite, reference);
 }
 
-function ouvrirExcedent(idx: number): void {
-    saisies.value[idx].excedent = { quantite: null, commentaire: '' };
-}
-
-function retirerExcedent(idx: number): void {
-    saisies.value[idx].excedent = null;
-}
-
 /**
  * Saisie incomplète ou incohérente, avec les règles du contrôle à l'envoi : le bouton de validation
  * reste désactivé dès l'ouverture, et le premier message explique pourquoi (infobulle).
@@ -166,6 +180,52 @@ function retirerExcedent(idx: number): void {
 const erreursEnCours = computed(() =>
     erreursSaisie(lignesOuvertes.value.map((_, idx) => ligneSaisie(idx))),
 );
+
+/** Lignes en surplus, dans l'ordre du tableau : ce sont elles que traite la seconde étape. */
+const lignesEnSurplus = computed(() =>
+    lignesOuvertes.value
+        .map((_, idx) => idx)
+        .filter((idx) => surplusDeLigne(ligneSaisie(idx)) > 0),
+);
+
+const aDeuxEtapes = computed(
+    () => props.surplus && lignesEnSurplus.value.length > 0,
+);
+
+const erreursTraitementsEnCours = computed(() =>
+    erreursTraitements(lignesOuvertes.value.map((_, idx) => ligneSaisie(idx))),
+);
+
+/** Motifs du bouton désactivé à l'étape en cours. */
+const erreursEtape = computed(() =>
+    etapeSaisie.value === 1
+        ? erreursEnCours.value
+        : [...erreursEnCours.value, ...erreursTraitementsEnCours.value],
+);
+
+// Plus aucun surplus (quantité corrigée) : la seconde étape n'a plus lieu d'être.
+watch(aDeuxEtapes, (deux) => {
+    if (!deux) etapeSaisie.value = 1;
+});
+
+function suivant(): void {
+    dialogErrors.value = erreursEnCours.value;
+    if (dialogErrors.value.length) return;
+    etapeSaisie.value = 2;
+}
+
+function libelleMotif(idx: number): string {
+    const motif = saisies.value[idx]?.motif;
+    return (
+        motifsProposes(props.motifsEcart, props.etape, ecart(idx)).find(
+            (m) => m.value === motif,
+        )?.label ?? '—'
+    );
+}
+
+function quantiteSurplus(idx: number): number {
+    return surplusDeLigne(ligneSaisie(idx));
+}
 
 function ligneSaisie(idx: number): LigneSaisie {
     const l = lignesOuvertes.value[idx];
@@ -176,10 +236,11 @@ function ligneSaisie(idx: number): LigneSaisie {
         ecart: ecart(idx),
         motif: s.motif,
         nonPrepare: l.nonPrepare ?? 0,
-        excedent: s.excedent,
         plafond: l.plafond ?? null,
         detailPlafond: l.detailPlafond ?? null,
-        excedentPossible: props.excedent,
+        surplusATraiter: props.surplus,
+        traitement: s.traitement,
+        justification: s.justification,
     };
 }
 
@@ -191,7 +252,10 @@ function depassementPlafond(idx: number): string | null {
 function submit(): void {
     if (processing.value) return;
 
-    dialogErrors.value = erreursEnCours.value;
+    dialogErrors.value = [
+        ...erreursEnCours.value,
+        ...erreursTraitementsEnCours.value,
+    ];
     if (dialogErrors.value.length) return;
 
     processing.value = true;
@@ -211,7 +275,7 @@ function submit(): void {
                         s.motif,
                         l.nonPrepare ?? 0,
                     ),
-                    ...excedentEnvoye(s.excedent),
+                    ...traitementEnvoye(ligneSaisie(idx)),
                 };
             }),
             ...commentaireEnvoye(commentaire.value),
@@ -237,7 +301,7 @@ function submit(): void {
     );
 }
 
-defineExpose({ submit });
+defineExpose({ submit, suivant });
 </script>
 
 <template>
@@ -252,7 +316,20 @@ defineExpose({ submit });
         @update:visible="emit('update:visible', $event)"
         @hide="dialogErrors = []"
     >
-        <p class="mb-4 text-sm text-muted-foreground">
+        <p
+            v-if="aDeuxEtapes"
+            data-testid="etape-saisie"
+            class="mb-2 text-xs font-medium text-primary"
+        >
+            Étape {{ etapeSaisie }} sur 2 —
+            {{
+                etapeSaisie === 1 ? 'Quantités reçues' : 'Traitement du surplus'
+            }}
+        </p>
+        <p
+            v-show="etapeSaisie === 1"
+            class="mb-4 text-sm text-muted-foreground"
+        >
             <slot name="consigne" />
         </p>
         <div
@@ -269,6 +346,7 @@ defineExpose({ submit });
         </div>
         <!-- Bureau et tablette : en-tête fixe, la liste défile seule ; les boutons restent visibles. -->
         <div
+            v-show="etapeSaisie === 1"
             data-testid="lignes-saisie"
             class="sm:max-h-[min(55vh,max(12rem,calc(100dvh-27rem)))] sm:overflow-y-auto sm:rounded-md sm:border"
         >
@@ -398,74 +476,82 @@ defineExpose({ submit });
                                     )
                                 "
                             />
-                            <template v-if="excedent">
-                                <button
-                                    v-if="!saisies[idx].excedent"
-                                    type="button"
-                                    class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                                    @click="ouvrirExcedent(idx)"
-                                >
-                                    <Plus class="h-3.5 w-3.5" />
-                                    Déclarer un excédent
-                                </button>
-                                <div
-                                    v-else
-                                    data-testid="excedent"
-                                    class="mt-2 space-y-2 rounded-md border border-dashed p-2"
-                                >
-                                    <div
-                                        class="flex flex-wrap items-center gap-2"
-                                    >
-                                        <label
-                                            :for="`excedent-${l.id}`"
-                                            class="text-xs font-medium"
-                                            >Excédent<IndicateurObligatoire
-                                                class="ml-0.5"
-                                        /></label>
-                                        <InputNumber
-                                            v-model="
-                                                saisies[idx].excedent!.quantite
-                                            "
-                                            :input-id="`excedent-${l.id}`"
-                                            :aria-label="`Excédent : ${l.article}`"
-                                            :min="1"
-                                            :use-grouping="false"
-                                            required
-                                            class="w-24 shrink-0"
-                                            input-class="w-full text-center"
-                                        />
-                                        <InputText
-                                            v-model="
-                                                saisies[idx].excedent!
-                                                    .commentaire
-                                            "
-                                            :aria-label="`Commentaire de l'excédent : ${l.article}`"
-                                            placeholder="Commentaire (facultatif)…"
-                                            :maxlength="500"
-                                            class="min-w-40 flex-1"
-                                        />
-                                        <button
-                                            type="button"
-                                            class="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                            :aria-label="`Retirer l'excédent : ${l.article}`"
-                                            title="Retirer l'excédent"
-                                            @click="retirerExcedent(idx)"
-                                        >
-                                            <X class="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                    <p class="text-xs text-muted-foreground">
-                                        Marchandise en trop dans le véhicule :
-                                        elle reste hors stock jusqu'à sa
-                                        décision dans « Écarts à régulariser »
-                                        de la fiche du transfert.
-                                    </p>
-                                </div>
-                            </template>
                         </td>
                     </tr>
                 </tbody>
             </table>
+        </div>
+        <div
+            v-if="etapeSaisie === 2"
+            data-testid="traitements-surplus"
+            class="space-y-3 sm:max-h-[min(55vh,max(12rem,calc(100dvh-27rem)))] sm:overflow-y-auto"
+        >
+            <p class="text-sm text-muted-foreground">
+                <slot name="consigne-surplus">
+                    Indiquez ce qu'il faut faire de chaque surplus. C'est une
+                    proposition : elle n'est exécutée qu'à l'approbation de la
+                    réception, par un responsable habilité. D'ici là, le surplus
+                    reste hors stock.
+                </slot>
+            </p>
+            <fieldset
+                v-for="idx in lignesEnSurplus"
+                :key="lignesOuvertes[idx].id"
+                :data-testid="`traitement-surplus-${lignesOuvertes[idx].id}`"
+                data-champ
+                class="rounded-md border p-3"
+            >
+                <legend class="px-1 text-sm font-medium">
+                    {{ lignesOuvertes[idx].article }} — surplus de
+                    {{ quantiteSurplus(idx)
+                    }}<IndicateurObligatoire class="ml-0.5" />
+                </legend>
+                <p class="text-xs text-muted-foreground">
+                    {{ libelleQuantite }} : {{ saisies[idx].quantite }} ·
+                    Attendu : {{ lignesOuvertes[idx].plafond }} · Motif :
+                    {{ libelleMotif(idx) }}
+                </p>
+                <div
+                    role="radiogroup"
+                    :aria-label="`Traitement du surplus : ${lignesOuvertes[idx].article}`"
+                    class="mt-2 flex flex-wrap gap-x-5 gap-y-2"
+                >
+                    <label
+                        v-for="option in traitementsSurplus"
+                        :key="option.value"
+                        class="inline-flex items-center gap-2 text-sm"
+                    >
+                        <input
+                            v-model="saisies[idx].traitement"
+                            type="radio"
+                            :name="`traitement-${lignesOuvertes[idx].id}`"
+                            :value="option.value"
+                            required
+                        />
+                        {{ option.label }}
+                    </label>
+                </div>
+                <div
+                    v-if="saisies[idx].traitement === 'classer'"
+                    data-champ
+                    class="mt-3"
+                >
+                    <label
+                        :for="`justification-${lignesOuvertes[idx].id}`"
+                        class="mb-1 block text-xs font-medium"
+                        >Justification du classement<IndicateurObligatoire
+                            class="ml-0.5"
+                    /></label>
+                    <Textarea
+                        :id="`justification-${lignesOuvertes[idx].id}`"
+                        v-model="saisies[idx].justification"
+                        rows="2"
+                        :maxlength="500"
+                        required
+                        class="w-full"
+                    />
+                </div>
+            </fieldset>
         </div>
         <div class="mt-4 border-t pt-4">
             <label
@@ -489,6 +575,16 @@ defineExpose({ submit });
         </div>
         <template #footer>
             <Button
+                v-if="etapeSaisie === 2"
+                variant="outline"
+                :disabled="processing"
+                @click="etapeSaisie = 1"
+            >
+                <ArrowLeft class="mr-2 h-4 w-4" />
+                Retour aux quantités
+            </Button>
+            <Button
+                v-else
                 variant="outline"
                 :disabled="processing"
                 @click="emit('update:visible', false)"
@@ -496,8 +592,19 @@ defineExpose({ submit });
                 Annuler
             </Button>
             <Button
-                :disabled="processing || erreursEnCours.length > 0"
+                v-if="aDeuxEtapes && etapeSaisie === 1"
+                data-testid="etape-suivante"
+                :disabled="erreursEnCours.length > 0"
                 :title="erreursEnCours[0]"
+                @click="suivant"
+            >
+                Suivant : traitement du surplus
+                <ArrowRight class="ml-2 h-4 w-4" />
+            </Button>
+            <Button
+                v-else
+                :disabled="processing || erreursEtape.length > 0"
+                :title="erreursEtape[0]"
                 @click="submit"
             >
                 <component

@@ -80,6 +80,7 @@ class TransfertResource extends JsonResource
                 : TransfertLigneResource::collection($this->lignes)),
 
             'motifs_ecart' => $this->when($this->avecEcarts, fn () => EcartsTransfertApi::motifs()),
+            'traitements_surplus' => $this->when($this->avecEcarts, fn () => EcartsTransfertApi::traitementsSurplus()),
 
             'validation_reception' => $this->validation_reception,
             'validation_motif' => $this->validation_motif,

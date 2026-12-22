@@ -38,7 +38,8 @@ Le traitement des anomalies (statuts, régularisation) est un lot ultérieur.
 - **ECART-002 — Écart physique** : `reçu + retourné − chargé` (règle de Stat-Stock,
   `TransfertLigne::ecart`). Négatif = **manquant**, positif = **surplus**. Depuis l'ADR 0081 (D3),
   une réception ne dépasse plus le chargé : les transferts réceptionnés après son déploiement n'ont
-  plus de surplus, l'excédent déclaré à part se lit au journal des écarts. Les manquants et les
+  plus de surplus, l'excédent (déclaré à part, ou depuis le 20/12/2026 saisi dans le reçu) se lit
+  au journal des écarts. Les manquants et les
   surplus sont sommés ligne par ligne, jamais compensés entre lignes : les cartes de Stat-Écarts et
   la carte « Écarts de réception » de Stat-Stock donnent les mêmes chiffres pour le même périmètre.
 - **ECART-003 — Anomalie informatique** : le journal du stock ne correspond pas aux quantités

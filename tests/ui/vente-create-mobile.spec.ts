@@ -3,7 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // Vrai bundle et vrai thème, données fictives : aucun accès à la base ou création de vente.
-async function ouvrirFormulaire(page: Page, precommande = false) {
+async function ouvrirFormulaire(
+    page: Page,
+    precommande = false,
+    vehicules: Record<string, unknown>[] = [],
+) {
     const manifest = JSON.parse(
         await readFile('public/build/manifest.json', 'utf8'),
     );
@@ -52,8 +56,9 @@ async function ouvrirFormulaire(page: Page, precommande = false) {
                     prix_distributeur: 19000,
                 },
             ],
-            vehicules: [],
+            vehicules,
             vehicules_distribution: [],
+            vehicules_grossiste: [],
             clients: [
                 {
                     id: 1,
@@ -408,4 +413,53 @@ test('mobile sombre et hauteur réduite : le total reste au-dessus de la barre f
         path: testInfo.outputPath('formulaire-sombre.png'),
         fullPage: true,
     });
+});
+
+test('véhicule bloqué par un surplus : sélectionnable, raison affichée, création impossible', async ({
+    page,
+}, testInfo) => {
+    const message =
+        "Chargement impossible : ce véhicule possède un surplus provenant du transfert TRF-201226-001 qui n'a pas encore été régularisé. Veuillez régulariser cet écart avant de procéder à un nouveau chargement.";
+    const vehicule = (id: number, blocage_surplus: string | null) => ({
+        id,
+        nom_vehicule: `Camion ${id}`,
+        immatriculation: `RC-000${id}`,
+        type_vehicule_nom: null,
+        capacites: [],
+        capacites_manquantes: [],
+        livreur_nom: null,
+        chauffeur_indisponible_motif: null,
+        livreur_telephone: null,
+        equipe_membres: [],
+        blocage_surplus,
+    });
+    const erreurs: string[] = [];
+    page.on('pageerror', (error) => erreurs.push(error.message));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await ouvrirFormulaire(page, false, [
+        vehicule(1, message),
+        vehicule(2, null),
+    ]);
+    const creer = page.getByRole('button', {
+        name: 'Créer la commande',
+        exact: true,
+    });
+    const champ = page.locator('#vente-form').getByRole('combobox').first();
+    const alerte = page.getByTestId('blocage-surplus-vehicule');
+
+    await champ.fill('Camion 1');
+    await page.getByRole('option').filter({ hasText: 'Camion 1' }).click();
+    await expect(alerte).toContainText(message);
+    await expect(page.getByText('Véhicule à jour')).toHaveCount(0);
+    await expect(creer).toBeDisabled();
+    await page.screenshot({
+        path: testInfo.outputPath('vehicule-bloque-surplus.png'),
+        fullPage: true,
+    });
+
+    await champ.fill('Camion 2');
+    await page.getByRole('option').filter({ hasText: 'Camion 2' }).click();
+    await expect(alerte).toHaveCount(0);
+    await expect(creer).toBeEnabled();
+    expect(erreurs).toEqual([]);
 });

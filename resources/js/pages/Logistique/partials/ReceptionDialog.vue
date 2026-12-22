@@ -1,15 +1,20 @@
 <script setup lang="ts">
 /**
- * Réception d'un transfert (ADR 0074, ADR 0081) : référence et plafond = chargé − revenu au site
- * source (D3, ADR 0029) ; l'excédent physique se déclare à part et reste hors stock jusqu'à sa
- * régularisation (ECLOG-010). La destination vue est toujours envoyée (ADR 0077). Saisie dans la
- * fenêtre commune SaisieQuantitesDialog.
+ * Réception d'un transfert (ADR 0074, ADR 0081) : référence = chargé − revenu au site source (D3,
+ * ADR 0029). Une quantité reçue au-delà est un surplus : calculé, qualifié par son motif, puis
+ * traité à une seconde étape (conserver, retourner, classer sans suite). Il reste hors stock ; le
+ * traitement proposé n'est exécuté qu'à l'accord de la réception (révision du 20/12/2026). La
+ * destination vue est toujours envoyée (ADR 0077). Saisie dans la fenêtre commune
+ * SaisieQuantitesDialog.
  */
 import SaisieQuantitesDialog, {
     type ColonneReference,
     type LigneAQualifier,
 } from '@/components/stock/SaisieQuantitesDialog.vue';
-import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import { computed } from 'vue';
 
 interface LigneProp {
@@ -33,6 +38,7 @@ const props = defineProps<{
     destinationAttendueId: string | number | null;
     lignes: LigneProp[];
     motifsEcart: CatalogueMotifsEcart;
+    traitementsSurplus: TraitementSurplusOption[];
 }>();
 
 const emit = defineEmits<{
@@ -84,7 +90,8 @@ const lignes = computed<LigneAQualifier[]>(() =>
         :lignes="lignes"
         :url="`/backoffice/logistique/${transfertId}/statut/avancer`"
         :donnees="{ destination_attendue_id: destinationAttendueId }"
-        excedent
+        surplus
+        :traitements-surplus="traitementsSurplus"
         libelle-valider="Valider la réception"
         :succes="{
             summary: 'Réception validée',
@@ -97,8 +104,8 @@ const lignes = computed<LigneAQualifier[]>(() =>
             Renseignez les quantités reçues à destination (0 si rien n'a été
             reçu, la marchandise cassée n'est pas comptée). Le type d'écart est
             calculé ; choisissez le motif de tout écart dans la liste (un seul
-            motif par ligne). Une marchandise en trop dans le véhicule se
-            déclare à part, comme excédent.
+            motif par ligne). Une marchandise en trop se saisit dans le reçu :
+            le surplus est calculé et vous indiquerez ensuite son traitement.
             <template v-if="avecRetours">
                 La marchandise déjà revenue au site source est déduite : elle ne
                 peut plus être réceptionnée.

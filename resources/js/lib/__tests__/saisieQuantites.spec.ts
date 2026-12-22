@@ -6,13 +6,15 @@ import {
     ecartsSaisis,
     erreurPlafond,
     erreursSaisie,
-    excedentEnvoye,
+    erreursTraitements,
     formaterEcart,
     libelleSens,
     motifObligatoire,
     motifsProposes,
     qualifierEcart,
     quantiteAQualifier,
+    surplusDeLigne,
+    traitementEnvoye,
 } from '../saisieQuantites';
 
 describe('saisieQuantites', () => {
@@ -122,40 +124,84 @@ describe('saisieQuantites', () => {
         expect(ecartsSaisis(-50, 'casse', 50)).toEqual([]);
     });
 
-    it('n’envoie l’excédent que s’il est déclaré avec une quantité', () => {
-        expect(excedentEnvoye(null)).toEqual({});
-        expect(excedentEnvoye({ quantite: null, commentaire: 'x' })).toEqual(
-            {},
-        );
-        expect(excedentEnvoye({ quantite: 3, commentaire: '  ' })).toEqual({
-            quantite_excedent: 3,
-            commentaire_excedent: null,
+    // Révision du 20/12/2026 : à la réception d'un transfert, le reçu peut dépasser le chargé net ;
+    // le surplus est calculé (jamais ressaisi), qualifié par son motif puis reçoit un traitement.
+    describe('surplus de réception', () => {
+        const surplus = (
+            quantite: number | null,
+            plafond: number,
+            motif: string | null = 'erreur_chargement',
+        ) => ({
+            article: 'Pack 500 ml',
+            quantite,
+            ecart: quantite === null ? null : quantite - plafond,
+            motif,
+            plafond,
+            detailPlafond: 'chargé ' + plafond,
+            surplusATraiter: true,
         });
-        expect(
-            excedentEnvoye({ quantite: 2, commentaire: ' Bidons ' }),
-        ).toEqual({
-            quantite_excedent: 2,
-            commentaire_excedent: 'Bidons',
+
+        it('calcule le surplus sans ressaisie, nul sans dépassement', () => {
+            expect(surplusDeLigne(surplus(8, 5))).toBe(3);
+            expect(surplusDeLigne(surplus(5, 5))).toBe(0);
+            expect(surplusDeLigne(surplus(3, 5))).toBe(0);
+            expect(surplusDeLigne(surplus(null, 5))).toBe(0);
+            expect(
+                surplusDeLigne({ ...surplus(8, 5), surplusATraiter: false }),
+            ).toBe(0);
+        });
+
+        it('ne refuse pas le dépassement mais exige le motif du surplus', () => {
+            expect(erreurPlafond(surplus(8, 5))).toBeNull();
+            expect(erreursSaisie([surplus(8, 5)])).toEqual([]);
+            expect(erreursSaisie([surplus(8, 5, null)])).toHaveLength(1);
+        });
+
+        it('exige un traitement, et une justification pour un classement', () => {
+            expect(erreursTraitements([surplus(8, 5)])).toEqual([
+                '« Pack 500 ml » : choisissez le traitement du surplus (+3).',
+            ]);
+            expect(
+                erreursTraitements([
+                    {
+                        ...surplus(8, 5),
+                        traitement: 'classer',
+                        justification: ' ',
+                    },
+                ]),
+            ).toEqual([
+                '« Pack 500 ml » : justifiez le classement sans suite du surplus.',
+            ]);
+            expect(
+                erreursTraitements([
+                    { ...surplus(8, 5), traitement: 'retourner' },
+                    surplus(5, 5),
+                ]),
+            ).toEqual([]);
+        });
+
+        it('n’envoie le traitement que pour une ligne en surplus', () => {
+            expect(
+                traitementEnvoye({ ...surplus(5, 5), traitement: 'conserver' }),
+            ).toEqual({});
+            expect(traitementEnvoye(surplus(8, 5))).toEqual({});
+            expect(
+                traitementEnvoye({ ...surplus(8, 5), traitement: 'conserver' }),
+            ).toEqual({ traitement_surplus: 'conserver' });
+            expect(
+                traitementEnvoye({
+                    ...surplus(8, 5),
+                    traitement: 'classer',
+                    justification: ' Bidons offerts ',
+                }),
+            ).toEqual({
+                traitement_surplus: 'classer',
+                commentaire_surplus: 'Bidons offerts',
+            });
         });
     });
 
-    it('contrôle l’excédent ouvert', () => {
-        expect(
-            erreursSaisie([
-                {
-                    article: 'Pack',
-                    quantite: 10,
-                    ecart: 0,
-                    motif: null,
-                    excedent: { quantite: null, commentaire: '' },
-                },
-            ]),
-        ).toEqual([
-            "« Pack » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.",
-        ]);
-    });
-    // ECLOG-003 et D3 : à la réception d'un transfert, le reçu est plafonné au chargé net des
-    // retours ; la marchandise en trop se déclare comme excédent (ECLOG-010).
+    // ECLOG-003 : hors surplus de réception, une quantité au-delà du plafond de l'étape est refusée.
     describe('plafond de l’étape', () => {
         const reception = (
             quantite: number | null,
@@ -168,7 +214,6 @@ describe('saisieQuantites', () => {
             motif: null,
             plafond,
             detailPlafond,
-            excedentPossible: true,
         });
 
         it.each([
@@ -177,19 +222,19 @@ describe('saisieQuantites', () => {
                 7,
                 5,
                 'chargé 5',
-                '« Pack 500 ml » : 7 saisis, au plus 5 autorisés (chargé 5). Déclarez la marchandise en trop avec « Déclarer un excédent ».',
+                '« Pack 500 ml » : 7 saisis, au plus 5 autorisés (chargé 5).',
             ],
             [
                 10,
                 5,
                 'chargé 5',
-                '« Pack 500 ml » : 10 saisis, au plus 5 autorisés (chargé 5). Déclarez la marchandise en trop avec « Déclarer un excédent ».',
+                '« Pack 500 ml » : 10 saisis, au plus 5 autorisés (chargé 5).',
             ],
             [
                 8,
                 7,
                 'chargé 10, retourné 3',
-                '« Pack 500 ml » : 8 saisis, au plus 7 autorisés (chargé 10, retourné 3). Déclarez la marchandise en trop avec « Déclarer un excédent ».',
+                '« Pack 500 ml » : 8 saisis, au plus 7 autorisés (chargé 10, retourné 3).',
             ],
             [7, 7, 'chargé 10, retourné 3', null],
         ])(
@@ -204,7 +249,7 @@ describe('saisieQuantites', () => {
             },
         );
 
-        it('sans excédent possible, ne propose pas de le déclarer ; sans plafond, rien', () => {
+        it('nomme le détail du plafond ; sans plafond ou sans quantité, rien', () => {
             expect(
                 erreurPlafond({
                     article: 'Bidon',

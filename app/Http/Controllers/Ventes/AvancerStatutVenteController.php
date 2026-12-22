@@ -44,6 +44,8 @@ class AvancerStatutVenteController extends Controller
             // Motif de l'écart, un seul par ligne (ADR 0081, D8 révisée) ; sans lui, l'ancien type et
             // le motif libre sont convertis, le type n'étant jamais cru.
             ...SaisieEcarts::regles(),
+            // Surplus de réception accepté ou refusé par le client (révision du 20/12/2026).
+            ...SaisieEcarts::reglesTraitementSurplus(),
             ...SaisieEcarts::reglesCommentaireGeneral(),
         ], SaisieEcarts::messages());
 

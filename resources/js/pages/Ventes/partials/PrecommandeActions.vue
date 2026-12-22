@@ -4,6 +4,7 @@ import type {
     MoyenEncaissement,
 } from '@/components/payment/moyensEncaissement';
 import PaymentCard from '@/components/payment/PaymentCard.vue';
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { formatGNF } from '@/lib/utils';
@@ -56,7 +57,11 @@ export interface PrecommandeData {
     /** Retrait ↔ livraison avant le chargement (D16). */
     can_changer_mode_remise: boolean;
     /** Véhicules proposés pour passer en livraison (vide si déjà en livraison). */
-    vehicules_livraison: { id: string; nom: string }[];
+    vehicules_livraison: {
+        id: string;
+        nom: string;
+        blocage_surplus?: string | null;
+    }[];
     annulation_renforcee: boolean;
     annulation_code_requis: boolean;
     decaissement: {
@@ -150,6 +155,12 @@ function confirmerLivraison() {
 // Le prix ne change jamais : le serveur refuse si le nouveau mode le modifierait.
 const dialogueModeRemise = ref(false);
 const vehiculeChoisi = ref<string | null>(null);
+const blocageSurplus = computed(
+    () =>
+        props.precommande.vehicules_livraison.find(
+            (v) => v.id === vehiculeChoisi.value,
+        )?.blocage_surplus ?? null,
+);
 // Véhicule, capacité, impayés, partage de commission, prix ou nature : la première raison du refus.
 const erreurModeRemise = computed(
     () => Object.values(erreurs.value)[0] ?? null,
@@ -662,8 +673,9 @@ function annuler(paiement: EncaissementPayload | null) {
                     filter
                     placeholder="Choisir un véhicule"
                     class="w-full"
-                    :invalid="!!erreurs.vehicule_id"
+                    :invalid="!!erreurs.vehicule_id || !!blocageSurplus"
                 />
+                <AlerteSurplusVehicule :message="blocageSurplus" />
             </div>
             <p
                 v-if="erreurModeRemise"
@@ -682,7 +694,9 @@ function annuler(paiement: EncaissementPayload | null) {
             >
             <Button
                 :disabled="
-                    enCours || (!precommande.livraison && !vehiculeChoisi)
+                    enCours ||
+                    (!precommande.livraison &&
+                        (!vehiculeChoisi || !!blocageSurplus))
                 "
                 @click="changerModeRemise"
             >

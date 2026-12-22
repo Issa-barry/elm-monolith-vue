@@ -8,6 +8,7 @@ use App\Models\Produit;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,6 +76,8 @@ class TransfertsController extends Controller
                 'site_source_id' => 'Le site source doit être une de vos agences.',
             ]);
         }
+
+        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id'] ?? null);
 
         $transfert = TransfertLogistique::create([
             'organization_id' => $orgId,

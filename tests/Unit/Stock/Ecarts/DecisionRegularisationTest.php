@@ -50,10 +50,33 @@ class DecisionRegularisationTest extends TestCase
     public function test_la_fiche_ne_propose_ni_le_retour_ni_la_compensation(): void
     {
         $this->assertSame(
-            [DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE, DecisionRegularisation::PROVENANCE_INCONNUE, DecisionRegularisation::RETROUVE_SITE_SOURCE, DecisionRegularisation::CLASSEE_SANS_SUITE],
+            [DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE, DecisionRegularisation::PROVENANCE_INCONNUE, DecisionRegularisation::RETROUVE_SITE_SOURCE, DecisionRegularisation::RETOUR_SURPLUS, DecisionRegularisation::CLASSEE_SANS_SUITE],
             DecisionRegularisation::deFiche(),
         );
         $this->assertFalse(DecisionRegularisation::RETOUR_SITE_SOURCE->estDeFiche());
         $this->assertFalse(DecisionRegularisation::COMPENSATION->estDeFiche());
+    }
+
+    /**
+     * Révision du 20/12/2026 : un surplus, quel que soit son motif, n'a que les décisions de
+     * l'excédent ; il n'a jamais quitté le site source pour le système, aucun retour ne l'y fait entrer.
+     */
+    public function test_un_surplus_n_a_que_les_decisions_de_l_excedent(): void
+    {
+        $surplus = fn (DecisionRegularisation $d) => $d->applicableA(MotifEcart::ERREUR_CHARGEMENT, true);
+        $manquant = fn (DecisionRegularisation $d) => $d->applicableA(MotifEcart::ERREUR_CHARGEMENT);
+
+        $this->assertTrue($surplus(DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE));
+        $this->assertTrue($surplus(DecisionRegularisation::RETOUR_SURPLUS));
+        $this->assertTrue($surplus(DecisionRegularisation::CLASSEE_SANS_SUITE));
+        $this->assertFalse($surplus(DecisionRegularisation::RETROUVE_SITE_SOURCE));
+        $this->assertFalse($surplus(DecisionRegularisation::RETOUR_SITE_SOURCE));
+
+        $this->assertTrue($manquant(DecisionRegularisation::RETROUVE_SITE_SOURCE));
+        $this->assertFalse($manquant(DecisionRegularisation::RETOUR_SURPLUS));
+        $this->assertFalse($manquant(DecisionRegularisation::PROVENANCE_SOURCE_CONFIRMEE));
+
+        $this->assertSame([], DecisionRegularisation::RETOUR_SURPLUS->mouvements());
+        $this->assertSame(DecisionRegularisation::PERMISSION_REGULARISER, DecisionRegularisation::RETOUR_SURPLUS->permission());
     }
 }

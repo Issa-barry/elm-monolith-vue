@@ -2,7 +2,7 @@
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import { router } from '@inertiajs/vue3';
-import { Scale, Undo2 } from 'lucide-vue-next';
+import { PackageCheck, Scale, Undo2 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
 import Textarea from 'primevue/textarea';
@@ -13,7 +13,9 @@ import { computed, ref } from 'vue';
  * Section « Écarts à régulariser » de la fiche d'un transfert (ADR 0081, REGUL-001 à 006) :
  * parts à régulariser des réceptions actives, décisions prises et compensations. Les actions
  * affichées sont celles que le serveur permet (permission de la décision et sites couverts) ; il
- * revérifie tout à l'envoi.
+ * revérifie tout à l'envoi. Un surplus de réception montre le traitement proposé par le
+ * réceptionnaire et, s'il est renvoyé au site source, la confirmation de son arrivée (révision du
+ * 20/12/2026).
  */
 
 export interface DecisionPossible {
@@ -35,6 +37,9 @@ export interface DecisionPrise {
     compensation_motif: string | null;
     compensation_auteur: string | null;
     peut_compenser: boolean;
+    /** Surplus renvoyé au site source : date de la confirmation de son arrivée. */
+    arrivee_confirmee_at?: string | null;
+    peut_confirmer_arrivee?: boolean;
 }
 
 export interface PartARegulariser {
@@ -52,6 +57,11 @@ export interface PartARegulariser {
     vehicule: string | null;
     /** Équipe du constat : identifiant seulement (traçabilité), aucun nom affichable. */
     equipe_livraison_id: string | null;
+    /** Surplus de réception (hors stock) et traitement proposé à la réception. */
+    est_excedent?: boolean;
+    traitement_propose?: string | null;
+    traitement_propose_label?: string | null;
+    traitement_propose_commentaire?: string | null;
     decisions_possibles: DecisionPossible[];
     decisions: DecisionPrise[];
 }
@@ -94,9 +104,49 @@ function effet(decision: string, quantite: number): string {
             return `Entrée de ${quantite} à ${source.value} : la marchandise n'est jamais partie.`;
         case 'classee_sans_suite':
             return 'Aucun mouvement de stock.';
+        case 'retour_surplus':
+            return `Aucun mouvement de stock : pour le système, le surplus n'a jamais quitté ${source.value}. Son arrivée sera à confirmer.`;
         default:
             return '';
     }
+}
+
+// ── Arrivée d'un surplus retourné ────────────────────────────────────────────
+
+const arriveeEnCours = ref<string | null>(null);
+
+function confirmerArrivee(part: PartARegulariser, d: DecisionPrise): void {
+    if (arriveeEnCours.value !== null) return;
+    arriveeEnCours.value = d.id;
+
+    router.post(
+        `/backoffice/logistique/${props.transfertId}/regularisations/${d.id}/arrivee`,
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                toast.add({
+                    severity: 'success',
+                    summary: 'Arrivée confirmée',
+                    detail: `${part.produit} : le surplus est revenu à ${source.value}.`,
+                    life: 4000,
+                });
+            },
+            onError: (errors) => {
+                toast.add({
+                    severity: 'error',
+                    summary: 'Arrivée non confirmée',
+                    detail: (Object.values(errors).flat() as string[]).join(
+                        ' ',
+                    ),
+                    life: 6000,
+                });
+            },
+            onFinish: () => {
+                arriveeEnCours.value = null;
+            },
+        },
+    );
 }
 
 // ── Décision ─────────────────────────────────────────────────────────────────
@@ -278,7 +328,9 @@ function effetCompensation(d: DecisionPrise): string {
             >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="font-medium"
-                        >{{ part.produit }} · {{ part.motif_label }} ·
+                        >{{ part.produit }} ·
+                        <template v-if="part.est_excedent">Surplus · </template
+                        >{{ part.motif_label }} ·
                         <span class="tabular-nums">{{ part.quantite }}</span>
                     </span>
                     <div class="flex items-center gap-3">
@@ -319,6 +371,20 @@ function effetCompensation(d: DecisionPrise): string {
                 <p v-if="part.commentaire" class="text-xs italic">
                     « {{ part.commentaire }} »
                 </p>
+                <p
+                    v-if="part.traitement_propose_label"
+                    :data-testid="`proposition-${part.id}`"
+                    class="text-xs text-muted-foreground"
+                >
+                    Proposé à la réception :
+                    <span class="font-medium text-foreground">{{
+                        part.traitement_propose_label
+                    }}</span>
+                    <template v-if="part.traitement_propose_commentaire">
+                        · «
+                        {{ part.traitement_propose_commentaire }} »</template
+                    >
+                </p>
 
                 <ul
                     v-if="part.decisions.length"
@@ -344,16 +410,36 @@ function effetCompensation(d: DecisionPrise): string {
                                     d.quantite
                                 }}</span></span
                             >
-                            <Button
-                                v-if="d.peut_compenser"
-                                size="sm"
-                                variant="ghost"
-                                :data-testid="`compenser-${d.id}`"
-                                @click="ouvrirCompensation(part, d)"
-                            >
-                                <Undo2 class="mr-1.5 h-4 w-4" />
-                                Compenser
-                            </Button>
+                            <div class="flex items-center gap-1">
+                                <Button
+                                    v-if="d.peut_confirmer_arrivee"
+                                    size="sm"
+                                    variant="outline"
+                                    :data-testid="`confirmer-arrivee-${d.id}`"
+                                    :disabled="arriveeEnCours !== null"
+                                    @click="confirmerArrivee(part, d)"
+                                >
+                                    <span
+                                        v-if="arriveeEnCours === d.id"
+                                        class="mr-1.5 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                                    />
+                                    <PackageCheck
+                                        v-else
+                                        class="mr-1.5 h-4 w-4"
+                                    />
+                                    Confirmer l'arrivée
+                                </Button>
+                                <Button
+                                    v-if="d.peut_compenser"
+                                    size="sm"
+                                    variant="ghost"
+                                    :data-testid="`compenser-${d.id}`"
+                                    @click="ouvrirCompensation(part, d)"
+                                >
+                                    <Undo2 class="mr-1.5 h-4 w-4" />
+                                    Compenser
+                                </Button>
+                            </div>
                         </div>
                         <p class="text-muted-foreground">
                             <template v-if="d.auteur">{{ d.auteur }}</template>
@@ -363,6 +449,18 @@ function effetCompensation(d: DecisionPrise): string {
                             <template v-if="d.commentaire">
                                 · « {{ d.commentaire }} »</template
                             >
+                        </p>
+                        <p
+                            v-if="
+                                d.decision === 'retour_surplus' && !d.compensee
+                            "
+                            class="text-muted-foreground"
+                        >
+                            {{
+                                d.arrivee_confirmee_at
+                                    ? `Arrivée au site source confirmée le ${d.arrivee_confirmee_at}`
+                                    : 'Arrivée au site source à confirmer'
+                            }}
                         </p>
                         <p
                             v-if="d.compensee"

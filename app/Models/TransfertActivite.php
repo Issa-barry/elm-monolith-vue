@@ -56,6 +56,7 @@ class TransfertActivite extends Model
         'reception_saisie_effacee' => 'a effacé la réception commencée par l\'ancienne destination',
         'regularisation_decidee' => 'a régularisé un écart de réception',
         'regularisation_compensee' => 'a compensé une régularisation d\'écart',
+        'surplus_arrivee_confirmee' => 'a confirmé l\'arrivée au site source d\'un surplus retourné',
     ];
 
     public function getActionLabelAttribute(): string

@@ -59,9 +59,10 @@ Une seule transaction (`TransfertRetourService::enregistrer()`), sous verrou du 
 - **Écart = reçue + retournée − chargée** : négatif = manquant, 0 = conforme. La quantité reçue ne
   compte que la marchandise en bon état ; le sens et les motifs suivent
   [ecarts-logistiques.md](ecarts-logistiques.md) (ADR 0081).
-- **Réception bornée** : la quantité reçue ne peut jamais dépasser chargée − retournée, retour ou non
-  (ADR 0081, D3, qui remplace l'arbitrage A1). L'excédent physique se déclare à part et reste hors
-  stock jusqu'à sa régularisation.
+- **Réception bornée** : la quantité reçue entrée en stock ne dépasse jamais chargée − retournée,
+  retour ou non (ADR 0081, D3, qui remplace l'arbitrage A1). Depuis le 20/12/2026, la marchandise
+  en trop se saisit dans le reçu : le surplus est calculé et reste hors stock jusqu'à sa
+  régularisation (ECLOG-010 révisée) ; elle ne se déclare plus à part.
 - **Invalidation de la réception** (« renvoyer en livraison ») : refusée tant qu'une régularisation
   avec mouvement, **retour après la réception compris**, n'est pas compensée (ADR 0081, REGUL-006,
   18/12/2026 ; remplace l'arbitrage A2 « toujours permise »). Les retours faits pendant la livraison

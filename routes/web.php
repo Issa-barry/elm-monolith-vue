@@ -175,6 +175,7 @@ use App\Http\Controllers\LivreurController;
 use App\Http\Controllers\Livreurs\UpdateLivreurController;
 use App\Http\Controllers\Logistique\ChangerDestinationTransfertController;
 use App\Http\Controllers\Logistique\CompenserRegularisationEcartController;
+use App\Http\Controllers\Logistique\ConfirmerArriveeSurplusController;
 use App\Http\Controllers\Logistique\DeciderRegularisationEcartController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
@@ -392,6 +393,7 @@ use App\Http\Controllers\Ventes\CheckoutPdvController;
 use App\Http\Controllers\Ventes\CheckPartageCommissionCommandeVenteController;
 use App\Http\Controllers\Ventes\CheckSolvabiliteCommandeVenteController;
 use App\Http\Controllers\Ventes\ConfirmerAnnulationExceptionnelleController;
+use App\Http\Controllers\Ventes\ConfirmerArriveeSurplusVenteController;
 use App\Http\Controllers\Ventes\CreateCommandeVenteController;
 use App\Http\Controllers\Ventes\CreatePrecommandeController;
 use App\Http\Controllers\Ventes\DemanderCodeAnnulationExceptionnelleController;
@@ -732,6 +734,8 @@ Route::prefix('backoffice')->group(function () {
             Route::post('ventes/{commande_vente}/statut/avancer', AvancerStatutVenteController::class)->name('ventes.statut.avancer');
             Route::post('ventes/{commande_vente}/statut/annuler', AnnulerStatutVenteController::class)->name('ventes.statut.annuler');
             Route::post('ventes/{commande_vente}/retour', EnregistrerRetourCommandeVenteController::class)->name('ventes.retour.store');
+            // Surplus refusé par le client à la réception : arrivée au site (ADR 0081, révision du 20/12/2026).
+            Route::post('ventes/{commande_vente}/surplus/{regularisation}/arrivee', ConfirmerArriveeSurplusVenteController::class)->name('ventes.surplus.arrivee.store');
             Route::get('ventes/{commande_vente}/annulation-exceptionnelle', ShowAnnulationExceptionnelleController::class)->name('ventes.annulation-exceptionnelle.show');
             Route::post('ventes/{commande_vente}/annulation-exceptionnelle/code', DemanderCodeAnnulationExceptionnelleController::class)->middleware('throttle:10,1')->name('ventes.annulation-exceptionnelle.code');
             Route::post('ventes/{commande_vente}/annulation-exceptionnelle', ConfirmerAnnulationExceptionnelleController::class)->middleware('throttle:10,1')->name('ventes.annulation-exceptionnelle.confirmer');
@@ -1490,6 +1494,7 @@ Route::prefix('backoffice')->group(function () {
             // Régularisation des écarts de réception et compensation (ADR 0081, REGUL-003, REGUL-005)
             Route::post('logistique/{transfert_logistique}/ecarts/{part}/regularisations', DeciderRegularisationEcartController::class)->name('logistique.ecarts.regularisations.store');
             Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/compensation', CompenserRegularisationEcartController::class)->name('logistique.regularisations.compensation.store');
+            Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/arrivee', ConfirmerArriveeSurplusController::class)->name('logistique.regularisations.arrivee.store');
 
             // Changement de destination d'un transfert parti (ADR 0077)
             Route::post('logistique/{transfert_logistique}/destination', ChangerDestinationTransfertController::class)->name('logistique.destination.update');

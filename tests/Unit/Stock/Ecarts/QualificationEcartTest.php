@@ -198,7 +198,7 @@ class QualificationEcartTest extends TestCase
         $this->assertErreur('« Ajout demandé » n\'est pas possible pour un Manquant', EtapeEcart::CHARGEMENT_VENTE, 10, 8, [['motif' => 'ajout_demande', 'quantite' => 2]]);
         $this->assertErreur('« Casse » n\'est pas possible pour un Surplus', EtapeEcart::CHARGEMENT_VENTE, 10, 12, [['motif' => 'casse', 'quantite' => 2]]);
         $this->assertErreur('« Refus du client » n\'est pas possible pour un Surplus', EtapeEcart::RECEPTION_VENTE, 10, 12, [['motif' => 'refus_client', 'quantite' => 2]]);
-        $this->assertErreur('« Erreur de chargement » n\'est pas possible pour un Surplus', EtapeEcart::RECEPTION_TRANSFERT, 10, 12, [['motif' => 'erreur_chargement', 'quantite' => 2]]);
+        $this->assertErreur('« Ajout demandé » n\'est pas possible pour un Surplus', EtapeEcart::RECEPTION_TRANSFERT, 10, 12, [['motif' => 'ajout_demande', 'quantite' => 2]]);
     }
 
     public function test_les_motifs_proposes_suivent_l_etape_et_le_sens(): void
@@ -209,8 +209,8 @@ class QualificationEcartTest extends TestCase
         $this->assertSame(['casse', 'perte', 'deterioration', 'erreur_chargement', 'refus_client', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_VENTE, SensEcart::MANQUANT));
         $this->assertSame(['erreur_preparation', 'ajout_demande', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::CHARGEMENT_VENTE, SensEcart::SURPLUS));
         $this->assertSame(['erreur_chargement', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_VENTE, SensEcart::SURPLUS));
-        // Une erreur de chargement n'explique un surplus qu'à la réception d'une vente.
-        $this->assertNotContains('erreur_chargement', $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::SURPLUS));
+        // Révision du 20/12/2026 : le surplus d'une réception de transfert a la même liste que la vente.
+        $this->assertSame(['erreur_chargement', 'erreur_comptage', 'autre'], $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::SURPLUS));
         $this->assertSame([], $valeurs(EtapeEcart::RECEPTION_TRANSFERT, SensEcart::CONFORME));
     }
 

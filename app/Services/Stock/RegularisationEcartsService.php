@@ -143,7 +143,7 @@ final class RegularisationEcartsService
 
             $part = self::partDuTransfert($transfert, $partId);
 
-            if (! $decision->applicableA($part->motif)) {
+            if (! $decision->applicableA($part->motif, $part->est_excedent)) {
                 self::refuser('decision', "« {$decision->label()} » ne s'applique pas à un écart « {$part->motif->label()} ».");
             }
 
@@ -482,6 +482,8 @@ final class RegularisationEcartsService
 
         return $saisie->repartitions()
             ->where('traitement', TraitementEcart::A_REGULARISER->value)
+            // Un surplus n'a jamais quitté le site source pour le système : il n'y revient pas en stock.
+            ->where('est_excedent', false)
             ->whereIn('motif', array_map(fn ($motif) => $motif->value, $ordre))
             ->get()
             ->sortBy(fn (EcartRepartition $part) => array_search($part->motif, $ordre, true))

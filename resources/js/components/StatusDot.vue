@@ -59,6 +59,8 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     fausse_alerte: 'bg-zinc-400 dark:bg-zinc-500',
     // Monitoring des commissions (CommissionAnomalieStatut) : commission finalement générée.
     regularisee: 'bg-emerald-500',
+    // Surplus de réception renvoyé au site source, arrivée pas encore confirmée.
+    retour_en_cours: 'bg-blue-500',
     // Écart de transfert classé sans suite (ADR 0081) : traité, sans mouvement.
     classee_sans_suite: 'bg-zinc-400 dark:bg-zinc-500',
     // Contrôle des encaissements (StatutAnomalieEncaissement, ADR 0036) : clôturée après disparition

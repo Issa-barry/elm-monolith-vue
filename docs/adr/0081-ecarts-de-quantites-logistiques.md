@@ -17,7 +17,11 @@
   chargé (section 3). **D8 et ECLOG-005 révisées le 20/12/2026** par le propriétaire du produit :
   un seul motif par ligne, sans commentaire par ligne ni commentaire obligatoire pour « Autre », et
   un commentaire général facultatif par opération (section 4) ; codé sur le web, les deux
-  applications et le serveur.
+  applications et le serveur. **Surplus décidé à la réception, révision du 20/12/2026** par le
+  propriétaire du produit (section 12) : ECLOG-010 et ECLOG-013 révisées, REGUL-007 révisée pour
+  les surplus, REGUL-002 conservée ; codé sur le serveur, le web et l'application pro (réception),
+  non déployé. **Révision du 21/12/2026** : un surplus non régularisé bloque le véhicule, jamais
+  l'encaissement (R10 remplacée par R12).
 - **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
   transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
 - **Remplacera en partie, une fois codé** :
@@ -218,6 +222,75 @@ provenance inconnue = nature (d), comme un ajustement ; compensation = contre-mo
 y compris pour un retour au site source (valeur unitaire de l'entrée du retour). Détail :
 [ecarts-logistiques.md](../ecarts-logistiques.md#mise-en-œuvre-de-la-régularisation-18122026).
 
+### 12. Surplus décidé à la réception (révision du 20/12/2026)
+
+Constat : à la réception d'un transfert, la marchandise en trop se déclarait dans un second champ
+(« Déclarer un excédent ») alors que le reçu restait plafonné au chargé. Deux saisies pour une
+même réalité, et une décision prise plus tard, loin du terrain. Décisions du propriétaire du
+produit :
+
+- **R1** — Réception d'un transfert : la quantité reçue peut dépasser le chargé net des retours. Le
+  surplus = reçu − chargé net est calculé, jamais ressaisi. Plus de « Déclarer un excédent ». La
+  quantité de la ligne, l'entrée en stock et les commissions restent sur le chargé net : le
+  surplus est hors stock (ni physique, ni disponible, ni réservations) jusqu'à sa régularisation.
+- **R2** — Motifs d'un surplus de transfert : ceux de la vente (Erreur de chargement, Erreur de
+  comptage, Autre). « Excédent constaté » reste posé par le serveur pour une ancienne application
+  qui envoie encore `quantite_excedent`. Un surplus envoyé deux fois (dans le reçu et en
+  excédent) est refusé.
+- **R3** — Seconde étape, seulement s'il y a un surplus : son traitement. Transfert : Conserver à
+  destination (sortie au site source + entrée à destination), Retourner au site source (aucun
+  mouvement : pour le système, la marchandise n'a jamais quitté la source ; arrivée à confirmer),
+  Classer sans suite (justification obligatoire). Pas de « provenance inconnue » à la réception :
+  elle reste une décision de la fiche.
+- **R4** — Le choix du réceptionnaire n'est qu'une proposition (REGUL-002 conservée : aucune
+  décision avant l'accord). L'approbation de la réception est une seule action : accord, puis
+  exécution des propositions, que le responsable peut modifier, dans la même transaction et sous
+  le même verrou. Avec l'approbation automatique, elles s'exécutent à la réception.
+- **R5** — Permissions inchangées : la proposition n'est exécutée que si l'approbateur a
+  `logistique.regulariser_ecarts` et couvre les sites concernés ; sinon elle reste dans « Écarts à
+  régulariser ».
+- **R6** — Stock du site source insuffisant pour « Conserver » (REGUL-004) : la réception est
+  approuvée, ce surplus reste en attente, avec un message.
+- **R7** — Retour : la part passe « Retour en cours » ; « Confirmer l'arrivée » sur la fiche du
+  transfert (`logistique.enregistrer_retour` et site source couvert) la régularise. Trace seule,
+  aucun mouvement ; une confirmation ne se fait qu'une fois.
+- **R8** — REGUL-007 révisée pour les surplus seulement : la clôture d'un transfert attend que tous
+  ses surplus soient traités (retour en cours compris) ; le versement des commissions n'est pas
+  bloqué ; la clôture se fait d'elle-même au dernier surplus traité si les commissions sont
+  versées.
+- **R9** — Réception d'une vente : un surplus est **accepté** par le client (ECLOG-013 inchangée :
+  facturé, commissionné, sorti du stock) ou **refusé** : ni livré, ni facturé, ni sorti du stock ;
+  son retour au site est décidé à la réception (aucune approbation pour une vente) et son arrivée se
+  confirme sur la fiche de la vente (`ventes.enregistrer_retour`). Sans traitement envoyé (ancienne
+  application), le surplus reste accepté.
+- **R10** (remplacée le 21/12/2026, avant tout déploiement) — L'encaissement devait être refusé tant
+  qu'un surplus n'était pas régularisé. Le propriétaire du produit y renonce : l'encaissement, la
+  facturation et les commissions suivent leur cours normal ; c'est le **véhicule** qui est bloqué
+  (R12).
+- **R11** — L'application pro (réception de transfert) suit les mêmes règles ; le serveur accepte
+  toujours l'ancien format (`quantite_excedent`).
+- **R12** (21/12/2026) — Un véhicule dont un surplus de réception n'est pas régularisé (en attente ou
+  retour en cours) ne prépare aucun nouveau chargement : création et modification d'un transfert,
+  d'une vente ou d'une précommande avec ce véhicule, passage d'une précommande en livraison, vente au
+  comptoir, et démarrage d'un chargement déjà préparé (web et application livreur). Même
+  fonctionnement que les factures impayées : le véhicule reste visible et sélectionnable, le message
+  nomme l'opération à régulariser, le serveur refuse. Le blocage porte sur ce véhicule seulement, vaut
+  aussi pour un surplus de vente refusé par le client, ne dépend d'aucun réglage ni dérogation, et
+  tombe avec le dernier surplus traité. Une marchandise déjà en chargement ou en route n'est pas
+  arrêtée. Aucun indicateur n'est stocké : l'état se lit dans le journal des écarts, il ne peut donc
+  pas rester bloqué par erreur. **Confirmé le 21/12/2026** par le propriétaire du produit : un surplus
+  refusé par le client bloque le véhicule jusqu'à l'arrivée confirmée à l'agence, sans mouvement de
+  stock (la marchandise n'en était jamais sortie) ; un chargement déjà commencé peut partir. Les
+  surplus déjà en attente bloquent dès le déploiement : les identifier avant
+  ([requête](../ecarts-logistiques.md#avant-le-déploiement--véhicules-qui-seront-bloqués)).
+
+Modèle : parts `est_excedent`, `traitement_propose`, `traitement_propose_commentaire` ; décision
+« Surplus retourné au site source » (`retour_surplus`) avec `arrivee_confirmee_at` /
+`arrivee_confirmee_par_id`, seuls champs modifiables une fois ; statut de part `retour_en_cours`
+(migration `2026_12_20_100000_add_surplus_reception_to_ecarts_tables`, non destructive, qui marque
+les anciens excédents). Services : `SurplusReceptionService` (transferts), `SurplusVenteService`
+(ventes) et `BlocageSurplusVehiculeService` (R12).
+
 ## Conséquences
 
 - Les équipes doivent être prévenues : la casse se déduit de la quantité reçue ; un transfert ne
@@ -237,6 +310,11 @@ y compris pour un retour au site source (valeur unitaire de l'entrée du retour)
 
 ## Alternatives écartées
 
+- **Encaissement refusé tant qu'un surplus n'est pas régularisé** (R10, 20/12/2026) : retardait une
+  recette due par le client pour un problème de marchandise ; remplacé le 21/12/2026 par le blocage du
+  véhicule.
+- **Bloquer toute l'agence, ou retirer le véhicule des listes** : les autres véhicules doivent
+  continuer à travailler, et l'agent doit savoir pourquoi celui-ci est refusé.
 - **Type d'écart choisi par l'utilisateur, contrôlé par le serveur** : saisie inutile, le sens se
   déduit des quantités.
 - **Répartition d'un écart entre plusieurs motifs** (D8 du 15/12/2026, codée puis retirée le

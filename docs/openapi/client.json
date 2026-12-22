@@ -8717,6 +8717,10 @@
                             }
                         }
                     },
+                    "traitements_surplus": {
+                        "type": "array",
+                        "items": {}
+                    },
                     "validation_reception": {
                         "type": [
                             "string",
