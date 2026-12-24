@@ -339,7 +339,9 @@ composant partagé, et le champ porte lui-même l'information pour les lecteurs 
 
 - **Composant unique** : `<Label required>` (`components/ui/label/Label.vue`) ou
   `resources/js/components/IndicateurObligatoire.vue`. Rouge (`text-destructive`), masqué aux
-  lecteurs d'écran (`aria-hidden`).
+  lecteurs d'écran (`aria-hidden`). Jamais de classe `block` sur un `<Label required>` : elle
+  annule le `flex` du composant et l'astérisque chevauche la dernière lettre (test
+  `components/__tests__/LabelObligatoireSansBlock.spec.ts`).
 - **Accessibilité** : le champ porte `required` (InputText, InputNumber, champ natif) ou
   `aria-required="true"` (Select PrimeVue : sur l'élément focusable, via
   `:pt="{ label: { 'aria-required': … } }"`). L'astérisque seul ne suffit pas.
