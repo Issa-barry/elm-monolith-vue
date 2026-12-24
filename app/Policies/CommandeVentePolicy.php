@@ -180,6 +180,17 @@ class CommandeVentePolicy
             && $commande->isRetournable();
     }
 
+    /**
+     * Confirmer l'arrivée au site d'un surplus refusé par le client à la réception (ADR 0081, révision
+     * du 20/12/2026) : simple trace, aucun mouvement de stock. Même permission qu'un retour de
+     * livraison ; le service vérifie que le surplus appartient à la vente.
+     */
+    public function confirmerArriveeSurplus(User $user, CommandeVente $commande): bool
+    {
+        return $user->can('ventes.enregistrer_retour')
+            && $this->sameOrganization($user, $commande);
+    }
+
     /** Avancer d'une étape — agrège les quatre transitions ci-dessus */
     public function avancerStatut(User $user, CommandeVente $commande): bool
     {

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { ENTETE_CLE_OPERATION, useCleOperation } from '@/lib/cleOperation';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-vue-next';
@@ -9,7 +11,7 @@ import InputText from 'primevue/inputtext';
 // Importé sous ce nom : l'analyse HTML de SonarCloud prend <Select> pour un <select> natif sans id
 // (le libellé est relié par input-id).
 import ListeDeroulante from 'primevue/select';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 
 interface Option {
     value: string;
@@ -19,6 +21,10 @@ interface VarianteOption extends Option {
     reference: string | null;
     vehicule: boolean;
     interne: boolean;
+}
+interface VarianteProposee extends VarianteOption {
+    disponible: number;
+    indisponible: boolean;
 }
 interface Ligne {
     variante_id: string | null;
@@ -47,7 +53,7 @@ const props = defineProps<{
         sites_beneficiaires: Option[];
         vehicules: Option[];
         variantes: VarianteOption[];
-        // Disponible (stock − réservé) par variante puis par site, à titre indicatif.
+        // Disponible (stock − réservé) par variante puis par site ; le serveur le recontrôle.
         disponibles: Record<string, Record<string, number>>;
         motifs: Option[];
         destinations: Option[];
@@ -100,34 +106,102 @@ const form = useForm({
     lignes: props.sortie?.lignes.map((l) => ({ ...l })) ?? [ligneVide()],
 });
 
+useEffacerErreursALaSaisie(form);
+
 const versVehicule = computed(() => form.destination === 'vehicule');
-
-// Seuls les produits dont la catégorie autorise la destination choisie (le serveur revérifie).
-const variantesPermises = computed(() =>
-    props.options.variantes.filter((v) =>
-        versVehicule.value ? v.vehicule : v.interne,
-    ),
-);
-
-function optionsPour(index: number): VarianteOption[] {
-    const prises = new Set(
-        form.lignes
-            .filter((_, i) => i !== index)
-            .map((l) => l.variante_id)
-            .filter(Boolean),
-    );
-    return variantesPermises.value.filter((v) => !prises.has(v.value));
-}
 
 function disponible(varianteId: string | null): number | null {
     if (!varianteId || !form.site_id) return null;
     return props.options.disponibles[varianteId]?.[form.site_id] ?? 0;
 }
 
-// Refus du serveur sans champ du formulaire (circuit non activé).
-const erreurGenerale = computed(
-    () => (form.errors as Record<string, string>).circuit,
+// Produits dont la catégorie autorise la destination, avec leur disponible au site choisi : sans
+// stock disponible, un produit reste visible mais grisé (le serveur recontrôle tout).
+const variantesProposees = computed<VarianteProposee[]>(() => {
+    if (!form.site_id) return [];
+    return props.options.variantes
+        .filter((v) => (versVehicule.value ? v.vehicule : v.interne))
+        .map((v) => {
+            const d = disponible(v.value) ?? 0;
+            return { ...v, disponible: d, indisponible: d <= 0 };
+        })
+        .sort((a, b) => Number(a.indisponible) - Number(b.indisponible));
+});
+const variantesSelectionnables = computed(() =>
+    variantesProposees.value.filter((v) => !v.indisponible),
 );
+const aucunProduitPermis = computed(
+    () =>
+        !props.options.variantes.some((v) =>
+            versVehicule.value ? v.vehicule : v.interne,
+        ),
+);
+const nomSiteSortie = computed(
+    () => props.options.sites.find((s) => s.value === form.site_id)?.label,
+);
+
+function optionsPour(index: number): VarianteProposee[] {
+    const prises = new Set(
+        form.lignes
+            .filter((_, i) => i !== index)
+            .map((l) => l.variante_id)
+            .filter(Boolean),
+    );
+    return variantesProposees.value.filter((v) => !prises.has(v.value));
+}
+
+// Un changement de site ou de destination vide les lignes dont le produit n'y est plus proposé.
+watch([() => form.site_id, () => form.destination], () => {
+    const ids = new Set(variantesSelectionnables.value.map((v) => v.value));
+    for (const ligne of form.lignes) {
+        if (ligne.variante_id && !ids.has(ligne.variante_id)) {
+            ligne.variante_id = null;
+        }
+    }
+});
+
+const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+function depasseDisponible(ligne: Ligne): boolean {
+    const d = disponible(ligne.variante_id);
+    return d !== null && (ligne.quantite ?? 0) > d;
+}
+
+const quantiteValide = (q: number | null) =>
+    q !== null && Number.isInteger(q) && q >= 1;
+
+// Ce qui manque pour enregistrer (standards A14) : le bouton reste désactivé tant que la liste
+// n'est pas vide, et la liste est affichée à côté.
+const aCompleter = computed<string[]>(() => {
+    const manques: string[] = [];
+    if (!form.site_id) manques.push('site de sortie');
+    if (!form.date_intervention || form.date_intervention > aujourdhui())
+        manques.push("date d'intervention (aujourd'hui au plus tard)");
+    if (versVehicule.value && !form.vehicule_id) manques.push('véhicule');
+    if (!versVehicule.value && !form.site_beneficiaire_id)
+        manques.push('site utilisateur');
+    if (!form.motif) manques.push('motif');
+    if (form.motif === 'autre' && !form.motif_precision?.trim())
+        manques.push('précision du motif');
+    if (form.lignes.length === 0 || form.lignes.some((l) => !l.variante_id))
+        manques.push('produit de chaque ligne');
+    if (form.lignes.some((l) => !quantiteValide(l.quantite)))
+        manques.push('quantité de chaque ligne (au moins 1)');
+    if (form.lignes.some(depasseDisponible))
+        manques.push('quantité au plus égale au disponible');
+    return manques;
+});
+const peutEnregistrer = computed(() => aCompleter.value.length === 0);
+
+// Refus du serveur sans champ du formulaire : circuit non activé, demande validée entre-temps
+// (« sortie »), clé d'opération absente ou déjà utilisée (« operation », ADR 0069).
+const erreurGenerale = computed(() => {
+    const erreurs = form.errors as Record<string, string>;
+    return erreurs.circuit ?? erreurs.sortie ?? erreurs.operation;
+});
+
+// Clé d'idempotence (ADR 0069) : la même pour un double envoi, une nouvelle dès que la saisie change.
+const cleOperation = useCleOperation();
 
 function erreurLigne(index: number, champ: string): string | undefined {
     return (form.errors as Record<string, string>)[`lignes.${index}.${champ}`];
@@ -142,6 +216,7 @@ function retirerLigne(index: number) {
 }
 
 function submit() {
+    if (!peutEnregistrer.value) return;
     form.transform((data) => ({
         ...data,
         vehicule_id: data.destination === 'vehicule' ? data.vehicule_id : null,
@@ -152,7 +227,9 @@ function submit() {
     if (props.sortie) {
         form.put(`/backoffice/stock/sorties/${props.sortie.id}`);
     } else {
-        form.post('/backoffice/stock/sorties');
+        form.post('/backoffice/stock/sorties', {
+            headers: { [ENTETE_CLE_OPERATION]: cleOperation.pour(form.data()) },
+        });
     }
 }
 </script>
@@ -197,20 +274,14 @@ function submit() {
                     >
                         Demande
                     </h2>
-                    <p
-                        v-if="erreurGenerale"
-                        class="mb-3 text-sm text-destructive"
-                    >
-                        {{ erreurGenerale }}
-                    </p>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <Label
                                 for="sortie-site"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Site de sortie
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_id"
@@ -221,6 +292,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_id"
@@ -232,13 +304,14 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-date"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Date d’intervention
-                                <span class="text-destructive">*</span>
                             </Label>
                             <input
                                 id="sortie-date"
+                                required
                                 v-model="form.date_intervention"
                                 type="date"
                                 :max="aujourdhui()"
@@ -254,10 +327,10 @@ function submit() {
                         <div>
                             <Label
                                 for="sortie-destination"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Destination
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.destination"
@@ -267,6 +340,7 @@ function submit() {
                                 option-value="value"
                                 class="w-full"
                                 :invalid="!!form.errors.destination"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.destination"
@@ -278,10 +352,10 @@ function submit() {
                         <div v-if="versVehicule">
                             <Label
                                 for="sortie-vehicule"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Véhicule
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.vehicule_id"
@@ -291,9 +365,10 @@ function submit() {
                                 option-value="value"
                                 placeholder="Choisir un véhicule"
                                 filter
-                                filter-placeholder="Immatriculation, propriétaire…"
+                                filter-placeholder="Nom ou immatriculation…"
                                 class="w-full"
                                 :invalid="!!form.errors.vehicule_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.vehicule_id"
@@ -312,10 +387,10 @@ function submit() {
                         <div v-else>
                             <Label
                                 for="sortie-site-beneficiaire"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
-                                Site bénéficiaire
-                                <span class="text-destructive">*</span>
+                                Site utilisateur
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_beneficiaire_id"
@@ -326,6 +401,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_beneficiaire_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_beneficiaire_id"
@@ -337,16 +413,18 @@ function submit() {
                                 v-else
                                 class="mt-1 text-xs text-muted-foreground"
                             >
-                                La sortie sera une charge interne.
+                                Le site où la pièce sera utilisée. Pour déplacer
+                                du stock entre sites, utilisez Transferts de
+                                stock.
                             </p>
                         </div>
                         <div>
                             <Label
                                 for="sortie-motif"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Motif
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.motif"
@@ -357,6 +435,7 @@ function submit() {
                                 placeholder="Choisir un motif"
                                 class="w-full"
                                 :invalid="!!form.errors.motif"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.motif"
@@ -368,13 +447,14 @@ function submit() {
                         <div v-if="form.motif === 'autre'">
                             <Label
                                 for="sortie-motif-precision"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
+                                required
                             >
                                 Précision du motif
-                                <span class="text-destructive">*</span>
                             </Label>
                             <InputText
                                 id="sortie-motif-precision"
+                                required
                                 v-model="form.motif_precision"
                                 class="w-full"
                                 :invalid="!!form.errors.motif_precision"
@@ -415,6 +495,7 @@ function submit() {
                         {{ form.errors.lignes }}
                     </p>
 
+                    <!-- Sur ordinateur, les libellés de la première ligne servent d'en-têtes de colonnes. -->
                     <div class="space-y-3">
                         <div
                             v-for="(ligne, index) in form.lignes"
@@ -424,7 +505,9 @@ function submit() {
                             <div class="col-span-2 sm:col-span-1">
                                 <Label
                                     :for="`ligne-variante-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
+                                    required
                                     >Produit</Label
                                 >
                                 <ListeDeroulante
@@ -433,13 +516,40 @@ function submit() {
                                     :options="optionsPour(index)"
                                     option-label="label"
                                     option-value="value"
-                                    placeholder="Choisir un produit…"
+                                    option-disabled="indisponible"
+                                    :placeholder="
+                                        form.site_id
+                                            ? 'Choisir un produit…'
+                                            : 'Choisir d’abord le site'
+                                    "
+                                    :disabled="!form.site_id"
                                     filter
                                     class="w-full"
                                     :invalid="
                                         !!erreurLigne(index, 'variante_id')
                                     "
-                                />
+                                    :pt="{ label: { 'aria-required': 'true' } }"
+                                >
+                                    <template #option="{ option }">
+                                        <div
+                                            class="flex w-full items-center justify-between gap-3"
+                                        >
+                                            <span>{{ option.label }}</span>
+                                            <span
+                                                class="shrink-0 text-xs text-muted-foreground"
+                                            >
+                                                {{
+                                                    option.indisponible
+                                                        ? 'Stock indisponible'
+                                                        : pluriel(
+                                                              option.disponible,
+                                                              'disponible',
+                                                          )
+                                                }}
+                                            </span>
+                                        </div>
+                                    </template>
+                                </ListeDeroulante>
                                 <p
                                     v-if="erreurLigne(index, 'variante_id')"
                                     class="mt-1 text-xs text-destructive"
@@ -460,11 +570,14 @@ function submit() {
                             <div>
                                 <Label
                                     :for="`ligne-qte-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
+                                    required
                                     >Quantité</Label
                                 >
                                 <input
                                     :id="`ligne-qte-${index}`"
+                                    required
                                     v-model.number="ligne.quantite"
                                     type="number"
                                     min="1"
@@ -477,11 +590,25 @@ function submit() {
                                 >
                                     {{ erreurLigne(index, 'quantite') }}
                                 </p>
+                                <p
+                                    v-else-if="depasseDisponible(ligne)"
+                                    class="mt-1 text-xs text-destructive"
+                                    data-testid="quantite-depasse"
+                                >
+                                    Au plus
+                                    {{
+                                        pluriel(
+                                            disponible(ligne.variante_id) ?? 0,
+                                            'disponible',
+                                        )
+                                    }}.
+                                </p>
                             </div>
                             <div>
                                 <Label
                                     :for="`ligne-serie-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
                                     >N° de série</Label
                                 >
                                 <InputText
@@ -494,7 +621,8 @@ function submit() {
                             <div>
                                 <Label
                                     :for="`ligne-repere-${index}`"
-                                    class="mb-1 block text-xs text-muted-foreground sm:sr-only"
+                                    class="mb-1 text-xs text-muted-foreground"
+                                    :class="{ 'sm:sr-only': index > 0 }"
                                     >Repère</Label
                                 >
                                 <InputText
@@ -504,7 +632,10 @@ function submit() {
                                     class="w-full"
                                 />
                             </div>
-                            <div class="flex items-center justify-end sm:h-10">
+                            <div
+                                class="flex items-center justify-end sm:h-10"
+                                :class="{ 'sm:mt-5': index === 0 }"
+                            >
                                 <Button
                                     type="button"
                                     variant="ghost"
@@ -521,12 +652,23 @@ function submit() {
                     </div>
 
                     <p
-                        v-if="variantesPermises.length === 0"
+                        v-if="aucunProduitPermis"
                         class="mt-3 text-sm text-muted-foreground"
                     >
                         Aucun produit ne peut sortir vers cette destination :
                         réglez les sorties autorisées sur les catégories de
                         produits.
+                    </p>
+                    <p
+                        v-else-if="
+                            form.site_id &&
+                            variantesSelectionnables.length === 0
+                        "
+                        class="mt-3 text-sm text-muted-foreground"
+                        data-testid="aucun-stock-au-site"
+                    >
+                        Aucun produit n’a de stock disponible à
+                        {{ nomSiteSortie }} pour cette destination.
                     </p>
 
                     <div class="mt-4">
@@ -535,7 +677,8 @@ function submit() {
                             variant="outline"
                             size="sm"
                             :disabled="
-                                form.lignes.length >= variantesPermises.length
+                                form.lignes.length >=
+                                variantesSelectionnables.length
                             "
                             @click="ajouterLigne"
                         >
@@ -545,11 +688,29 @@ function submit() {
                     </div>
                 </div>
 
+                <p
+                    v-if="erreurGenerale"
+                    class="text-right text-sm text-destructive"
+                    data-testid="sortie-erreur-generale"
+                >
+                    {{ erreurGenerale }}
+                </p>
+                <p
+                    v-if="!peutEnregistrer"
+                    class="text-right text-xs text-muted-foreground"
+                    data-testid="sortie-a-completer"
+                >
+                    À compléter pour enregistrer : {{ aCompleter.join(', ') }}.
+                </p>
                 <div class="flex justify-end gap-3">
                     <Link :href="retourHref">
                         <Button type="button" variant="outline">Annuler</Button>
                     </Link>
-                    <Button type="submit" :disabled="form.processing">
+                    <Button
+                        type="submit"
+                        :disabled="form.processing || !peutEnregistrer"
+                        data-testid="sortie-enregistrer"
+                    >
                         <span
                             v-if="form.processing"
                             class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"

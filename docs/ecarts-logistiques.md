@@ -1,9 +1,10 @@
 # Écarts de quantités logistiques
 
 > **Statut** : en partie développé, pas encore déployé (voir « Mise en œuvre ») · **Dernière
-> vérification** : 18/12/2026 (régularisation des transferts, compensation, REGUL-006), d'après
-> `App\Support\Stock\Ecarts`, `JournalEcartsService`, `RegularisationEcartsService` et
-> `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert,RegularisationEcartsTransfert}Test.php`
+> vérification** : 21/12/2026 (véhicule bloqué par un surplus), d'après
+> `App\Support\Stock\Ecarts`, `JournalEcartsService`, `RegularisationEcartsService`,
+> `SurplusReceptionService`, `SurplusVenteService`, `BlocageSurplusVehiculeService` et
+> `tests/Feature/Stock/{JournalEcarts,EcartsVente,EcartsTransfert,RegularisationEcartsTransfert,SurplusReceptionTransfert,SurplusReceptionVente,BlocageSurplusVehicule}Test.php`
 
 Ce document décrit comment un écart de quantité est constaté, qualifié, tracé et régularisé au
 chargement et à la réception. Décision et raisons :
@@ -14,17 +15,19 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 
 | Partie | État au 15/12/2026 |
 |---|---|
-| Sens calculé, plafonds, répartition entre motifs, « Autre » commenté (ECLOG-001 à 007) | en place sur les quatre étapes, web et API |
+| Sens calculé, plafonds, un seul motif par ligne, commentaire général facultatif (ECLOG-001 à 007, D8 et ECLOG-005 révisées le 20/12/2026) | en place sur les quatre étapes, web et API |
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
+| Surplus refusé à la réception d'une vente, arrivée confirmée sur la fiche (ECLOG-013 révisée, 20/12/2026) | codé, non déployé, web |
+| Véhicule bloqué pour tout nouveau chargement tant qu'un surplus n'est pas régularisé ; l'encaissement reste possible (ECLOG-014 révisée, 21/12/2026) | codé, non déployé : web, API et `elm-mobile-pro` (raison affichée dès la sélection du véhicule) ; `elm-mobile-client` affiche le refus du serveur au démarrage du chargement |
 | Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
-| Excédent d'un transfert déclaré à part, hors stock (ECLOG-010) | en place, web (lien « Déclarer un excédent » de chaque ligne de la réception, 18/12/2026) et API |
+| Surplus d'un transfert saisi dans le reçu, traitement proposé à la réception et exécuté à l'approbation (ECLOG-010 révisée, REGUL-011 à 013, 20/12/2026) | codé, non déployé : web, API et `elm-mobile-pro` ; l'excédent déclaré à part reste accepté de l'API (anciennes applications) |
 | Retour après la réception limité aux parts à régulariser, tracé comme décision (REGUL-009, REGUL-010) | en place |
-| Écrans : type affiché en lecture seule, motif choisi dans la liste de l'étape et du sens, répartition entre plusieurs motifs | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, voir « Écran de saisie ») |
+| Écrans : type affiché en lecture seule, un seul motif choisi dans la liste de l'étape et du sens, commentaire général en bas | en place sur les quatre étapes, dans une fenêtre commune (18/12/2026, revue le 20/12/2026, voir « Écran de saisie ») |
 | Sortie automatique des pertes au chargement (ECLOG-008) et leur annulation (D11) | en place (18/12/2026), ventes et transferts, web et API |
 | Décisions de régularisation de la fiche du transfert, compensation, blocage de l'invalidation (REGUL-001 à 008), permissions | en place (18/12/2026), web seulement |
-| Applications mobiles : motifs du serveur, répartition, excédent à la réception (lot 6, 19/12/2026) | codé : `elm-mobile-pro` (réception), `elm-mobile-client` (chargement) ; à publier |
+| Applications mobiles : motifs du serveur, un seul motif par ligne, commentaire général, excédent à la réception (lot 6 du 19/12/2026, alignées le 20/12/2026) | codé : `elm-mobile-pro` (réception), `elm-mobile-client` (chargement) ; à publier |
 | Contrôle strict de l'API activé par un réglage (lot 6, 19/12/2026) | codé, **désactivé** par défaut ; à activer selon « Activer le contrôle strict » |
 
 ## Les quatre étapes
@@ -33,8 +36,8 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 |---|---|---|---|---|
 | Chargement d'une vente ou distribution | demandée | chargée | préparée (précommande) et stock disponible | sortie du chargé ; sortie des pertes |
 | Chargement d'un transfert | demandée | chargée | stock disponible du site source | sortie du chargé ; sortie des pertes |
-| Réception d'un transfert | chargée − revenue au site source | reçue en bon état | chargée − revenue | entrée du reçu à destination |
-| Réception d'une vente | chargée (nette des retours) | acceptée en bon état | aucun | manquant : aucun mouvement (décision du 30/08/2026) ; surplus : sortie au site de la commande (ECLOG-013) |
+| Réception d'un transfert | chargée − revenue au site source | reçue en bon état | aucun refus : au-delà de la référence, surplus hors stock (ECLOG-010) | entrée à destination du reçu, plafonné à la référence |
+| Réception d'une vente | chargée (nette des retours) | reçue en bon état | aucun | manquant : aucun mouvement (décision du 30/08/2026) ; surplus accepté : sortie au site de la commande ; surplus refusé : aucun mouvement (ECLOG-013) |
 
 ## Règles
 
@@ -44,12 +47,20 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 - **ECLOG-002** — Une quantité reçue ou acceptée ne compte que la marchandise en bon état. Une casse
   constatée à la réception est un manquant de motif Casse.
 - **ECLOG-003** — Une quantité au-delà du plafond de l'étape est refusée avec un message qui nomme
-  l'article, la quantité saisie et le plafond.
-- **ECLOG-004** — Tout écart est entièrement réparti entre un ou plusieurs motifs permis pour
-  l'étape et le sens ; la somme des quantités est égale à la valeur absolue de l'écart. Un même
-  motif n'apparaît qu'une fois par ligne. Une ligne conforme n'a aucun motif.
-- **ECLOG-005** — « Autre » exige un commentaire ; les autres motifs acceptent un commentaire
-  facultatif. Un commentaire fait d'espaces n'est pas un commentaire.
+  l'article, la quantité saisie et le plafond. Exception (20/12/2026) : à la réception, une
+  quantité au-delà de la référence n'est jamais refusée, c'est un surplus (ECLOG-010, ECLOG-013).
+- **ECLOG-004** (D8 révisée le 20/12/2026) — Tout écart prend **un seul motif choisi**, permis
+  pour l'étape et le sens, qui couvre toute la valeur absolue de l'écart à qualifier. Ni ajout d'un
+  deuxième motif, ni répartition manuelle : le serveur refuse plusieurs motifs choisis sur une
+  ligne (« Un seul motif par ligne »), y compris venant d'une ancienne application ou d'un client
+  modifié. Les parts posées par le serveur (Non préparé de la précommande, Excédent constaté) ne
+  comptent pas comme motif choisi. Une ligne conforme n'a aucun motif.
+- **ECLOG-005** (révisée le 20/12/2026) — Aucun commentaire par ligne : le motif suffit, « Autre »
+  compris. Un **commentaire général** facultatif par opération (chargement ou réception, 500
+  caractères au plus) est enregistré dans la trace d'activité de l'étape, absent s'il est vide ; il
+  ne remplace jamais la qualification. Le commentaire d'un excédent reste distinct. Un commentaire
+  encore envoyé sur un motif par une ancienne application est accepté et conservé sur sa part.
+  Les répartitions et commentaires enregistrés avant le 20/12/2026 restent tels quels.
 - **ECLOG-006** — Précommande : la part demandée − préparée est créée par le serveur avec le motif
   « Non préparé (précommande) », non modifiable ; l'utilisateur qualifie le reste. Exemple :
   540 demandés, 500 préparés, 490 chargés → 40 Non préparé (précommande) + 10 à qualifier.
@@ -67,9 +78,15 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   stock (500 + 30), la part documentée reste au dépôt.
 - **ECLOG-009** — À la réception, une perte ne crée aucun mouvement : la marchandise est sortie au
   départ.
-- **ECLOG-010** — L'excédent physique d'un transfert se déclare dans un champ séparé de la
-  réception (motif « Excédent constaté »). Il reste hors stock jusqu'à sa régularisation : il ne
-  touche ni le stock physique, ni le disponible, ni les réservations, ni le PDV.
+- **ECLOG-010** (révisée le 20/12/2026) — À la réception d'un transfert, la quantité reçue peut
+  dépasser le chargé net des retours. Le surplus (reçu − chargé net) est calculé, jamais ressaisi :
+  il prend un motif de la liste des surplus (Erreur de chargement, Erreur de comptage, Autre) et un
+  traitement proposé (REGUL-011). La quantité de la ligne, l'entrée en stock et les commissions
+  restent sur le chargé net : le surplus reste hors stock jusqu'à sa régularisation (ni stock
+  physique, ni disponible, ni réservations, ni PDV). Une ancienne application qui déclare encore
+  un excédent à part (`quantite_excedent`) reste acceptée : part « Excédent constaté », sans
+  proposition. Un surplus envoyé à la fois dans le reçu et en excédent est refusé. Exemple : 10
+  chargés, 3 revenus au site source, 8 reçus → 7 en stock à destination, 1 en surplus.
 - **ECLOG-011** — Les écarts sont enregistrés au journal dans la même transaction que la validation
   de l'étape ; si l'étape est refusée, rien n'est enregistré (SAISIE-005).
 - **ECLOG-012** — Par l'API, les quantités peuvent être enregistrées avant la validation (brouillon
@@ -82,7 +99,42 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   de vente (l'annulation exceptionnelle le réintègre avec la sortie du chargement). Même contrôle
   de disponibilité et même politique de vente sans stock qu'au chargement : sans stock suffisant,
   la réception est refusée. Exemple : 500 chargés, 600 acceptés → facture sur 600, 100 de plus
-  sortis du stock, écart +100 au journal.
+  sortis du stock, écart +100 au journal. Révisée le 20/12/2026 : à une seconde étape, le surplus
+  est **accepté** (ce qui précède) ou **refusé** par le client. Refusé : la quantité livrée, la
+  facture et la commission restent sur le chargé net, aucun mouvement de stock ; le surplus entre
+  au journal à part avec son motif, son retour au site est décidé à la réception (« Retour en
+  cours ») et son arrivée se confirme sur la fiche de la vente (`ventes.enregistrer_retour`), trace
+  seule. Sans traitement envoyé (ancienne application), le surplus reste accepté.
+- **ECLOG-014** (révisée le 21/12/2026) — Un véhicule dont un surplus de réception n'est pas régularisé
+  ne prépare aucun nouveau chargement. Le surplus vient d'un transfert (en attente ou retour en
+  cours) ou d'une vente (refusé par le client, arrivée non confirmée). Avant l'approbation de la
+  réception, le véhicule est déjà bloqué, mais rien ne se régularise encore (REGUL-002).
+  - **Refus serveur** (`BlocageSurplusVehiculeService`, appelé sous le verrou du véhicule pour les
+    ventes, au même endroit que le contrôle des impayés) : création et modification d'un transfert (web
+    et application pro), d'une vente ou d'une précommande, passage d'une précommande en livraison,
+    vente au comptoir ; puis de nouveau au démarrage du chargement d'un transfert (web et application
+    livreur) ou d'une vente, car un surplus a pu apparaître depuis la création.
+  - **Écran** : le véhicule reste dans les listes et sélectionnable ; dès sa sélection, la raison
+    s'affiche et le bouton d'enregistrement est désactivé. Exemple : « Chargement impossible : ce
+    véhicule possède un surplus provenant du transfert TRF-… qui n'a pas encore été régularisé.
+    Veuillez régulariser cet écart avant de procéder à un nouveau chargement. » S'il y en a plusieurs,
+    toutes les opérations sont nommées. L'application pro fait de même à la création d'un transfert :
+    `GET /api/v1/backoffice/logistique/ressources` donne `blocage_surplus` (raison ou `null`) pour
+    chaque véhicule. Ce champ informe seulement : la création est contrôlée à nouveau par le serveur.
+  - **Déblocage** : automatique au dernier surplus traité (régularisé, classé sans suite ou arrivée
+    confirmée).
+  - **Non concernés** : les autres véhicules, l'encaissement, la facturation, les commissions, un
+    chargement déjà commencé, le véhicule propre d'un client. Aucun réglage ni dérogation aux impayés
+    ne lève ce blocage.
+  - **Surplus refusé par le client** (confirmé le 21/12/2026) : le véhicule reste bloqué jusqu'à la
+    confirmation d'arrivée à l'agence. Cette confirmation ne crée aucun mouvement : la marchandise
+    refusée n'a jamais quitté le stock du système (le chargement n'a sorti que la quantité chargée),
+    la réintégrer créerait un stock fictif. Le retour de livraison, réservé à la marchandise chargée
+    et avant la réception, est refusé sur une vente réceptionnée : pas de double réintégration.
+  - **Chargement déjà commencé** (confirmé le 21/12/2026) : il part normalement, même si un surplus
+    apparaît entre-temps sur le même véhicule.
+  - **Vente au comptoir** : la page affiche désormais les refus du serveur (elle n'avait aucun
+    composant de message, tout refus y était invisible).
 
 ## Écran de saisie
 
@@ -94,15 +146,38 @@ les contrôles.
 
 - Chaque quantité est saisie (0 compris), jamais reprise d'une saisie antérieure ; l'écart et le
   type sont calculés pendant la saisie.
-- **Motifs** : par défaut, un seul motif couvre tout l'écart à qualifier. « Ajouter un motif »
-  répartit l'écart : chaque motif porte sa quantité, un motif déjà choisi n'est plus proposé et
-  le reste à répartir s'affiche ; l'envoi attend que la somme couvre l'écart (ECLOG-004). Un
-  changement de sens ramène à un seul motif.
-- **Excédent** (réception d'un transfert seulement, ECLOG-010) : lien « Déclarer un excédent » sur
-  chaque ligne, quantité d'au moins 1 et commentaire facultatif. La quantité reçue reste plafonnée
-  au chargé net des retours.
-- Une ligne conforme n'a qu'un champ de quantité : la répartition et l'excédent ne s'ouvrent qu'à
-  la demande.
+- **Colonnes** (20/12/2026) : produit, quantités de référence, quantité saisie, écart, type
+  (calculé, lecture seule) et une seule liste de motifs par ligne, sans commentaire par ligne ni
+  bouton « Ajouter un motif » (ECLOG-004). Le motif choisi couvre tout l'écart ; un changement de
+  sens retire le motif devenu impossible. « Autre » ne demande aucun commentaire (ECLOG-005).
+- **Commentaire général** : un seul champ facultatif, en bas de la fenêtre après les lignes,
+  « Commentaire général (facultatif) », 500 caractères au plus ; envoyé avec la validation
+  (`commentaire`) seulement s'il est renseigné, enregistré dans la trace d'activité de l'étape et
+  affiché sous l'entrée du journal (« Commentaire : … »).
+- **Longues listes** : sur tablette et ordinateur, l'en-tête du tableau reste visible et seule la
+  liste des produits défile ; les boutons Annuler et Valider restent accessibles sans défiler.
+- **Surplus à la réception** (20/12/2026) : la marchandise en trop se saisit dans la quantité
+  reçue, sans champ à part. Le surplus est calculé et qualifié par son motif sur la ligne. S'il y
+  en a un, la fenêtre a deux étapes (« Étape 1 sur 2 — Quantités reçues », puis « Traitement du
+  surplus ») : « Suivant : traitement du surplus » remplace le bouton de validation, puis un bloc
+  par ligne en surplus propose le traitement (boutons radio obligatoires) ; « Retour aux
+  quantités » revient à la saisie. Transfert : Conserver à destination, Retourner au site source,
+  Classer sans suite (justification obligatoire) ; simple proposition, exécutée à l'approbation.
+  Vente : Accepté ou Refusé par le client. Corriger la quantité pour supprimer le surplus supprime
+  la seconde étape et le traitement choisi. Sur l'application pro, le traitement se choisit sous
+  la ligne, sans seconde étape.
+- **Plafond** (ECLOG-003, 19/12/2026) : une quantité au-delà du plafond de l'étape n'est jamais
+  ramenée en silence au plafond. Elle reste affichée, un message sur la ligne nomme le produit, la
+  quantité saisie et le plafond avec son origine, et le bouton de validation reste désactivé.
+  Exemple au chargement d'une précommande : « Bidon » : 510 saisis, au plus 500 autorisés (préparé
+  500). Les réceptions n'ont plus de plafond bloquant (surplus).
+- Une ligne conforme n'a qu'un champ de quantité : la liste des motifs reste fermée (« Aucun
+  écart »).
+- **Bouton de validation** (19/12/2026) : désactivé dès l'ouverture et tant qu'une ligne est
+  incomplète ou incohérente (quantité vide, négative ou invalide ; écart sans motif ; quantité
+  au-delà du plafond ; surplus sans traitement ou classement sans justification). Son infobulle
+  donne la première raison. Une ligne conforme n'exige aucun motif. Ce contrôle reprend les règles
+  du contrôle à l'envoi (`erreursSaisie`, `erreursTraitements`) ; le serveur reste seul juge.
 - Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas
   de l'écran, pour les ventes comme pour les transferts.
 
@@ -117,14 +192,16 @@ les contrôles.
 | Non préparé (précommande) — créé par le serveur | Manquant | Documenté | — | — |
 | Capacité du véhicule | Manquant | Documenté | — | — |
 | Stock physique insuffisant | Manquant | Documenté, inventaire à faire | — | — |
-| Erreur de chargement | Manquant ; Surplus à la réception d'une vente | — | À régulariser | Manquant : documenté, inventaire à faire ; Surplus : documenté, sorti du stock (ECLOG-013) |
+| Erreur de chargement | Manquant ; Surplus à la réception | — | À régulariser (surplus compris) | Manquant : documenté, inventaire à faire ; Surplus accepté : documenté, sorti du stock ; refusé : à régulariser (ECLOG-013) |
 | Ramené au site source | Manquant | — | À régulariser | — |
 | Refus du client | Manquant | — | — | Documenté |
 | Erreur de préparation | Les deux | Documenté | — | — |
 | Ajout demandé | Surplus | Documenté | — | — |
-| Erreur de comptage | Les deux | Documenté | Documenté | Documenté |
-| Excédent constaté | Au-delà du plafond | — | À régulariser | — |
-| Autre (commentaire obligatoire) | Les deux | Documenté | Documenté | Documenté |
+| Erreur de comptage | Les deux | Documenté | Manquant : documenté ; Surplus : à régulariser | Documenté ; surplus refusé : à régulariser |
+| Excédent constaté — posé par le serveur pour une ancienne application | Au-delà du plafond | — | À régulariser | — |
+| Autre | Les deux | Documenté | Manquant : documenté ; Surplus : à régulariser | Documenté ; surplus refusé : à régulariser |
+
+Un surplus de réception de transfert est toujours à régulariser, quel que soit son motif.
 
 - « Inventaire à faire » : la part est marquée dans le journal ; le stock du site est probablement
   faux (marchandise annoncée absente, ou marchandise sortie du système mais restée au dépôt).
@@ -147,7 +224,12 @@ les contrôles.
 | Provenance du site source confirmée | Excédent constaté | sortie au site source + entrée à destination | `logistique.regulariser_ecarts` |
 | Provenance inconnue (commentaire obligatoire) | Excédent constaté | entrée à destination | `logistique.regulariser_ecarts_sans_provenance` |
 | Retrouvé au site source | Erreur de chargement | entrée au site source | `logistique.regulariser_ecarts` |
+| Surplus retourné au site source (20/12/2026) | Surplus de réception | aucun ; arrivée à confirmer (REGUL-013) | `logistique.regulariser_ecarts` |
 | Classer sans suite (commentaire obligatoire) | Toute part à régulariser | aucun | `logistique.regulariser_ecarts` |
+
+Les décisions de l'excédent (provenance confirmée ou inconnue, retour) s'appliquent à tout surplus
+de réception, quel que soit son motif ; « Retrouvé au site source » et le retour au site source
+(REGUL-009) ne s'appliquent jamais à un surplus.
 
 - **REGUL-004** — « Provenance du site source confirmée » est refusée si le stock disponible du site
   source est insuffisant : l'inventaire de la source est à faire d'abord.
@@ -165,10 +247,27 @@ les contrôles.
   retour après la réception ; toute correction passe par une compensation tracée. Un classement
   sans suite, sans mouvement, ne bloque pas l'invalidation. Le refus est relu sous le verrou du
   transfert, sur le web comme par l'API.
-- **REGUL-007** — Une régularisation ne crée ni ne modifie aucune commission et ne bloque pas la
-  clôture du transfert ; une part en attente reste visible après la clôture.
+- **REGUL-007** (révisée le 20/12/2026 pour les surplus) — Une régularisation ne crée ni ne
+  modifie aucune commission. Une part en attente reste visible après la clôture. Un **surplus** non
+  traité (en attente ou retour en cours) bloque la clôture du transfert, pas le versement des
+  commissions : la clôture se fait au dernier surplus traité si les commissions sont versées. Les
+  autres parts ne bloquent pas la clôture.
 - **REGUL-008** — L'utilisateur doit couvrir chaque site dont le stock bouge : affecté au site, ou
   agissant sur toutes les agences.
+- **REGUL-011** (20/12/2026) — Le traitement choisi à la réception pour un surplus est une
+  proposition (REGUL-002 conservée). La fenêtre « Approuver la réception » liste chaque surplus en
+  attente avec sa proposition ; le responsable la garde, la change ou laisse le surplus en attente.
+  L'accord et l'exécution des propositions forment une seule action, dans la même transaction et
+  sous le verrou du transfert ; avec l'approbation automatique, elles s'exécutent à la réception.
+- **REGUL-012** (20/12/2026) — Une proposition n'est exécutée que si l'approbateur a
+  `logistique.regulariser_ecarts` et couvre les sites concernés (REGUL-008) ; sinon elle reste à
+  décider dans « Écarts à régulariser ». Un stock du site source insuffisant pour « Conserver »
+  (REGUL-004) n'empêche pas l'approbation : ce surplus reste en attente et un message l'indique.
+- **REGUL-013** (20/12/2026) — « Retourner au site source » ne crée aucun mouvement : pour le
+  système, la marchandise n'a jamais quitté la source. La part passe « Retour en cours » ;
+  « Confirmer l'arrivée » sur la fiche du transfert (`logistique.enregistrer_retour`, site source
+  couvert) la régularise et trace l'action au journal du transfert. Une arrivée ne se confirme
+  qu'une fois ; un retour compensé ne se confirme plus.
 - **REGUL-009** — Après la réception, un retour au site source ne porte que sur les parts
   « Erreur de chargement » ou « Ramené au site source » en attente, et vaut décision de
   régularisation pour la quantité retournée, tracée au journal. Une part traitée en perte ou
@@ -243,7 +342,8 @@ les contrôles.
   - **Journal d'activité** (`commande_vente_activites`, actions `chargement_valide` et
     `reception_validee`) : auteur, date et heure, quantité totale, et par produit la quantité
     saisie, la référence (demandée au chargement, chargée nette des retours à la réception),
-    l'écart, le sens et chaque motif (quantité, commentaire) ; montant avant et après recalcul.
+    l'écart, le sens et chaque motif (quantité, commentaire) ; montant avant et après recalcul ;
+    le commentaire général de l'opération (`commentaire`, ECLOG-005), affiché sous l'entrée.
     Le détail s'ouvre sous l'entrée (« Détail par produit »).
   - **Historique des modifications** (`audit_logs`, événements `chargement_valide` et
     `reception_validee`) : statut et total avant / après, quantités déclarées par produit
@@ -305,7 +405,8 @@ source des motifs, des sens, des plafonds et des règles ; les applications ne r
 - **Détail d'un transfert** (`GET …/transferts/{id}` du back-office, `GET …/livraisons-transferts/{id}`
   du livreur) :
   - `motifs_ecart` : motifs proposés par étape (`chargement_transfert`, `reception_transfert`) et par
-    sens (`surplus`, `manquant`), avec `commentaire_obligatoire` (« Autre ») ;
+    sens (`surplus`, `manquant`), avec `commentaire_obligatoire`, toujours `false` depuis le
+    20/12/2026 (gardé pour les applications publiées avant ECLOG-005 révisée) ;
   - par ligne, `ecarts.chargement` et `ecarts.reception` : `reference` et `plafond` calculés par le
     serveur (réception : chargé − retourné), et `ecart`, l'écart validé (sens, motifs avec leur
     quantité et leur commentaire, `excedent`), ou `null`.
@@ -313,9 +414,18 @@ source des motifs, des sens, des plafonds et des règles ; les applications ne r
 - **Enregistrements intermédiaires** (`PUT …/quantites-chargees`, `PUT …/reception`) : les quantités
   seulement.
 - **Validation** (`POST …/confirmer-depart`, `POST …/valider-reception`) : par ligne `ecarts[]`
-  (`motif`, `quantite`, `commentaire`), `[]` pour une ligne conforme, et à la réception
-  `quantite_excedent`, `commentaire_excedent`. Le contenu est toujours contrôlé (motifs permis,
-  somme égale à l'écart, « Autre » commenté, plafond), quel que soit le réglage.
+  avec **au plus un élément** (`motif`, `quantite` ; `commentaire` encore accepté des anciennes
+  applications), `[]` pour une ligne conforme, et à la réception `quantite_excedent`,
+  `commentaire_excedent` ; au niveau de la requête, `commentaire` (commentaire général facultatif,
+  500 caractères au plus). Le contenu est toujours contrôlé (un seul motif, motif permis, quantité
+  égale à l'écart, plafond), quel que soit le réglage. Plusieurs motifs sur une ligne : refus 422
+  sur `lignes.N.ecarts` (« Un seul motif par ligne »), sans code de mise à jour.
+- **Compatibilité des applications** : les versions publiées sont antérieures au lot 6 et envoient
+  l'ancien format, converti en une seule part (ci-dessous) ; elles ne sont donc pas touchées par
+  D8. Les versions de test du lot 6 (19/12/2026, jamais publiées) n'envoient qu'un motif tant que
+  l'utilisateur ne répartit pas ; une répartition y est refusée avec un message clair, et « Autre »
+  y reste exigé avec un commentaire côté application (plus contraignant, sans refus serveur). Les
+  versions alignées du 20/12/2026 sont à publier.
 - **Ancien format** (type d'écart choisi, motif en texte libre aux enregistrements intermédiaires,
   écart validé sans `ecarts[]`) :
   - contrôle strict désactivé (défaut) : accepté et tracé dans le journal de l'application
@@ -347,6 +457,41 @@ sans raccourci, comme pour l'ADR 0077 :
    `php artisan config:cache`.
 5. Contrôler les premiers chargements et réceptions par les applications. Retour arrière : repasser
    le réglage à `false`, puis `php artisan config:cache`.
+
+## Avant le déploiement : véhicules qui seront bloqués
+
+Le blocage s'applique dès le déploiement aux surplus déjà en attente. Il faut donc les identifier et
+les régulariser avant. La requête ci-dessous est en **lecture seule** et fonctionne avant comme après la
+migration `2026_12_20_100000` (vérifiée sous MySQL le 21/12/2026). Une ligne = un surplus ; un
+véhicule est débloqué quand il n'a plus aucune ligne. Une ligne sans véhicule ne bloque rien.
+
+```sql
+SELECT o.name AS organisation, v.nom_vehicule AS vehicule, v.immatriculation,
+       COALESCE(t.reference, c.reference) AS operation, si.nom AS agence,
+       p.nom AS produit, r.quantite AS surplus, r.regularisation_statut AS statut,
+       s.constate_at AS constate_le
+FROM ecarts_repartitions r
+JOIN ecarts_saisies s ON s.id = r.ecart_saisie_id
+JOIN organizations o ON o.id = r.organization_id
+JOIN sites si ON si.id = s.site_id
+JOIN produit_variantes pv ON pv.id = s.produit_variante_id
+JOIN produits p ON p.id = pv.produit_id
+LEFT JOIN vehicules v ON v.id = s.vehicule_id
+LEFT JOIN transferts_logistiques t ON t.id = s.operation_id
+LEFT JOIN commandes_ventes c ON c.id = s.operation_id
+WHERE s.statut = 'actif'
+  AND s.etape IN ('reception_transfert', 'reception_vente')
+  AND r.motif = 'excedent_constate'
+  AND r.regularisation_statut = 'en_attente'
+ORDER BY o.name, v.immatriculation, s.constate_at;
+```
+
+- Base **sans** la table `ecarts_saisies` (la branche `production` au 21/12/2026) : aucun surplus
+  ancien, aucun véhicule bloqué au déploiement. Les surplus antérieurs au journal ne bloquent rien.
+- Base **avec** le journal (branche `pre-prod`, Formation) : exécuter la requête, prévenir les
+  agences concernées, régulariser depuis la fiche du transfert, puis relancer la requête.
+- À refaire juste avant chaque déploiement : la liste évolue avec les réceptions.
+
 ## Non couvert
 
 - Remise en stock de la marchandise refusée par le client (D9, chantier ultérieur ; décision du

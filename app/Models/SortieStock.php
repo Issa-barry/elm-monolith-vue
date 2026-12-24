@@ -32,7 +32,7 @@ class SortieStock extends Model
     protected $fillable = [
         'organization_id', 'numero', 'site_id', 'destination', 'vehicule_id', 'site_beneficiaire_id',
         'motif', 'motif_precision', 'date_intervention', 'date_remise', 'observations', 'statut',
-        'created_by', 'contenu_modifie_par', 'contenu_modifie_at',
+        'created_by', 'contenu_modifie_par', 'contenu_modifie_at', 'operation_id', 'operation_empreinte',
         'validee_par', 'validee_at', 'montant_estime_validation', 'regle_validation_snapshot',
         'remise_par', 'remise_at', 'annulee_par', 'annulee_at', 'motif_annulation',
         'site_nom', 'vehicule_immatriculation', 'vehicule_categorie', 'proprietaire_id', 'proprietaire_nom',

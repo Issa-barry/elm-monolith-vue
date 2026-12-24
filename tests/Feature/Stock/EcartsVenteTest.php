@@ -67,7 +67,7 @@ class EcartsVenteTest extends TestCase
 
     // ── Chargement ────────────────────────────────────────────────────────────
 
-    public function test_le_chargement_repartit_l_ecart_entre_plusieurs_motifs_et_l_ecrit_au_journal(): void
+    public function test_le_chargement_qualifie_l_ecart_par_un_seul_motif_et_l_ecrit_au_journal(): void
     {
         $commande = $this->enChargement(540);
 
@@ -76,15 +76,14 @@ class EcartsVenteTest extends TestCase
             'quantite_chargee' => 530,
             'type_ecart' => 'surplus', // falsifié : jamais cru
             'ecarts' => [
-                ['motif' => 'casse', 'quantite' => 4],
-                ['motif' => 'capacite_vehicule', 'quantite' => 6, 'commentaire' => 'Camion plein'],
+                ['motif' => 'capacite_vehicule', 'quantite' => 10, 'commentaire' => 'Camion plein'],
             ],
         ]])->assertSessionHasNoErrors();
 
         $ligne = $this->ligne($commande);
         $this->assertSame(StatutCommandeVente::LIVRAISON_EN_COURS, $commande->fresh()->statut);
         $this->assertSame(TypeEcartLogistique::MANQUANT, $ligne->type_ecart);
-        $this->assertSame('Casse 4 ; Capacité du véhicule 6 (Camion plein)', $ligne->commentaire_ecart);
+        $this->assertSame('Capacité du véhicule 10 (Camion plein)', $ligne->commentaire_ecart);
 
         $saisie = EcartSaisie::sole();
         $this->assertSame(EtapeEcart::CHARGEMENT_VENTE, $saisie->etape);
@@ -94,8 +93,60 @@ class EcartsVenteTest extends TestCase
         $this->assertSame($commande->vehicule_id, $saisie->vehicule_id);
         $this->assertSame($this->user->id, $saisie->auteur_id);
         $this->assertSame(
-            [[MotifEcart::CASSE, 4, TraitementEcart::PERTE], [MotifEcart::CAPACITE_VEHICULE, 6, TraitementEcart::DOCUMENTE]],
+            [[MotifEcart::CAPACITE_VEHICULE, 10, TraitementEcart::DOCUMENTE]],
             $saisie->repartitions->map(fn ($p) => [$p->motif, $p->quantite, $p->traitement])->all(),
+        );
+    }
+
+    /** D8 révisée le 20/12/2026 : un seul motif choisi par ligne, refusé même s'il couvre l'écart. */
+    public function test_le_chargement_refuse_plusieurs_motifs_sur_une_ligne(): void
+    {
+        $commande = $this->enChargement(540);
+
+        $this->poster($commande, [[
+            'id' => $this->ligne($commande)->id,
+            'quantite_chargee' => 530,
+            'ecarts' => [
+                ['motif' => 'casse', 'quantite' => 4],
+                ['motif' => 'capacite_vehicule', 'quantite' => 6, 'commentaire' => 'Camion plein'],
+            ],
+        ]])->assertSessionHasErrors(['lignes.0.ecarts' => 'Un seul motif par ligne : choisissez le motif de l\'écart dans la liste.']);
+
+        $this->assertSame(StatutCommandeVente::CHARGEMENT_EN_COURS, $commande->fresh()->statut);
+        $this->assertSame(0, EcartSaisie::count());
+    }
+
+    /** Le service refuse aussi plusieurs motifs : aucun appelant ne contourne la règle D8. */
+    public function test_le_service_refuse_plusieurs_motifs_meme_sans_la_validation_http(): void
+    {
+        $commande = $this->enChargement(540);
+
+        $this->assertRefus(
+            fn () => CommandeVenteService::validerChargement($commande, [[
+                'id' => $this->ligne($commande)->id,
+                'quantite_chargee' => 530,
+                'ecarts' => [['motif' => 'casse', 'quantite' => 4], ['motif' => 'perte', 'quantite' => 6]],
+            ]]),
+            '« Pack » : un seul motif par ligne ; choisissez le motif de l\'écart dans la liste.',
+        );
+        $this->assertSame(0, EcartSaisie::count());
+    }
+
+    /** Précommande : la part « Non préparé » posée par le serveur s'ajoute au seul motif choisi. */
+    public function test_une_precommande_garde_la_part_non_preparee_avec_le_motif_choisi(): void
+    {
+        $commande = $this->enChargement(540, ['est_precommande' => true]);
+        $this->ligne($commande)->update(['quantite_preparee' => 500]);
+
+        $this->poster($commande->fresh(), [[
+            'id' => $this->ligne($commande)->id,
+            'quantite_chargee' => 490,
+            'ecarts' => [['motif' => 'casse', 'quantite' => 10]],
+        ]])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [[MotifEcart::NON_PREPARE_PRECOMMANDE, 40], [MotifEcart::CASSE, 10]],
+            EcartSaisie::sole()->repartitions->map(fn ($p) => [$p->motif, $p->quantite])->all(),
         );
     }
 
@@ -116,7 +167,6 @@ class EcartsVenteTest extends TestCase
     {
         return [
             'motifs qui ne couvrent pas l\'écart' => [530, [['motif' => 'casse', 'quantite' => 4]], '« Pack » : les motifs couvrent 4 sur un écart de -10.'],
-            'Autre sans commentaire' => [530, [['motif' => 'autre', 'quantite' => 10, 'commentaire' => '  ']], '« Pack » : précisez le motif « Autre » par un commentaire.'],
             'motif d\'une autre étape' => [530, [['motif' => 'refus_client', 'quantite' => 10]], '« Pack » : le motif « Refus du client » n\'est pas possible pour un Manquant (Chargement d\'une vente).'],
             'motif d\'un autre sens' => [545, [['motif' => 'casse', 'quantite' => 5]], '« Pack » : le motif « Casse » n\'est pas possible pour un Surplus (Chargement d\'une vente).'],
             'motif posé par le serveur' => [530, [['motif' => 'non_prepare_precommande', 'quantite' => 10]], '« Pack » : le motif « Non préparé (précommande) » est fixé par le serveur.'],
@@ -191,17 +241,14 @@ class EcartsVenteTest extends TestCase
 
     // ── Réception ─────────────────────────────────────────────────────────────
 
-    public function test_la_reception_est_journalisee_avec_sa_repartition(): void
+    public function test_la_reception_est_journalisee_avec_son_motif(): void
     {
         $commande = $this->enLivraison(100);
 
         $this->poster($commande, [[
             'id' => $this->ligne($commande)->id,
             'quantite_livree' => 92,
-            'ecarts' => [
-                ['motif' => 'refus_client', 'quantite' => 5],
-                ['motif' => 'casse', 'quantite' => 3],
-            ],
+            'ecarts' => [['motif' => 'refus_client', 'quantite' => 8]],
         ]])->assertSessionHasNoErrors();
 
         $this->assertSame(StatutCommandeVente::LIVREE, $commande->fresh()->statut);
@@ -211,7 +258,7 @@ class EcartsVenteTest extends TestCase
 
         $reception = EcartSaisie::where('etape', EtapeEcart::RECEPTION_VENTE->value)->sole();
         $this->assertSame([100, 92, -8], [$reception->quantite_reference, $reception->quantite_saisie, $reception->ecart]);
-        $this->assertSame([MotifEcart::REFUS_CLIENT, MotifEcart::CASSE], $reception->repartitions->pluck('motif')->all());
+        $this->assertSame([MotifEcart::REFUS_CLIENT], $reception->repartitions->pluck('motif')->all());
         $this->assertSame(2, EcartSaisie::count());
     }
 

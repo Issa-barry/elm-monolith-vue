@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -30,6 +31,8 @@ interface VehiculeOption {
     equipe_livraison_id: number | null;
     equipe_nom: string | null;
     capacites: CapaciteCategorie[];
+    /** Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081). */
+    blocage_surplus?: string | null;
 }
 
 interface EquipeOption {
@@ -325,6 +328,7 @@ const canSubmit = computed(
         ) &&
         capaciteVehiculeConforme.value &&
         lignesDansLaLimiteDuStock.value &&
+        !vehiculeSelectionne.value?.blocage_surplus &&
         !form.processing,
 );
 
@@ -591,6 +595,9 @@ function submit() {
                             >
                                 {{ form.errors.vehicule_id }}
                             </p>
+                            <AlerteSurplusVehicule
+                                :message="vehiculeSelectionne?.blocage_surplus"
+                            />
                             <!-- Équipe masquée — alimentée automatiquement par le véhicule -->
                         </div>
 

@@ -51,6 +51,7 @@ remise plus tard au client, soit par **retrait sur site**, soit par **livraison*
 | Prix figé | `prix_vente_snapshot` / `prix_usine_snapshot` / `total_ligne` sur `commande_vente_lignes` | `CommandeVenteLigne` |
 | Nature, tarif, mode Grossiste | `NatureOperation::deriverParDefaut()`, `VehiculeCommandeContextResolver`, `deriverModeRemiseGrossiste()` (véhicule ⇒ Livraison, sans véhicule ⇒ Enlèvement) | `StoreCommandeVenteController` |
 | Contrôle des impayés à la création | `SolvabiliteService::enforcerOuEchouer()` (client prioritaire, véhicule en repli) | `SolvabiliteService.php` |
+| Véhicule bloqué par un surplus non régularisé (21/12/2026) | `BlocageSurplusVehiculeService::exigerChargeable()` : création, passage en livraison, démarrage du chargement | [ecarts-logistiques.md](ecarts-logistiques.md) (ECLOG-014) |
 | Encaissement | `StoreEncaissementVenteController` + `PaymentCard` + `MoyensEncaissementResolver` + caisse dédiée obligatoire pour les espèces + référence Mobile Money unique (ADR 0014) | `docs/encaissements.md` |
 | Décaissement depuis un support | ADR 0009 : `PaymentCard` en mode `decaissement`, `TresorerieDisponibiliteService::garantirSoldeSuffisant()` sous verrou | `docs/adr/0009-*` |
 | Confirmation forte d'une action sensible | `OtpService` (code e-mail) + empreinte du récapitulatif (ADR 0004) | `AnnulationExceptionnelleService` |

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -19,7 +20,9 @@ class ValiderSortieStockController extends Controller
         abort_unless($sortie->organization_id === $request->user()->organization_id, 404);
         $this->authorize('valider', $sortie);
 
-        $service->valider($sortie, $request->user());
+        // Idempotence (ADR 0069) : un double envoi ou un rejeu rend la validation d'origine.
+        $operation = OperationSortieStock::depuisRequete($request, ['type' => 'validation_sortie_stock', 'sortie_stock_id' => $sortie->id]);
+        $service->valider($sortie, $request->user(), $operation);
 
         return back()->with('success', 'Sortie validée : les quantités sont réservées au site jusqu’à la remise.');
     }

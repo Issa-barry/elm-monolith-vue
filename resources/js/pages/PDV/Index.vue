@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import QrCodeTicket from '@/components/print/QrCodeTicket.vue';
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import AutoComplete from 'primevue/autocomplete';
@@ -7,6 +8,7 @@ import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
+import Toast from 'primevue/toast';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { useToast } from 'primevue/usetoast';
 import {
@@ -41,6 +43,8 @@ interface VehiculeOption {
     immatriculation: string;
     livreur_nom: string | null;
     livreur_telephone: string | null;
+    /** Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081). */
+    blocage_surplus?: string | null;
     display?: string;
 }
 
@@ -189,6 +193,10 @@ function onVehiculeSelect(v: VehiculeOption | null) {
     vehiculeSelected.value = normalized;
     selectedVehiculeId.value = normalized?.id ?? null;
 }
+
+const blocageSurplus = computed(
+    () => vehiculeSelected.value?.blocage_surplus ?? null,
+);
 
 function onVehiculeClear() {
     selectedVehiculeId.value = null;
@@ -431,6 +439,16 @@ function ensureModeSelection(): boolean {
             summary: 'Véhicule requis',
             detail: 'Veuillez sélectionner un véhicule.',
             life: 4000,
+        });
+        return false;
+    }
+
+    if (selectedMode.value === 'Livreur' && blocageSurplus.value) {
+        toast.add({
+            severity: 'error',
+            summary: 'Véhicule bloqué',
+            detail: blocageSurplus.value,
+            life: 6000,
         });
         return false;
     }
@@ -754,6 +772,9 @@ function submit(action: 'encaisser' | 'commande'): void {
 <template>
     <Head title="PDV" />
 
+    <!-- Page plein écran sans layout : sans ce composant, aucun refus ne serait affiché. -->
+    <Toast position="top-right" />
+
     <div
         class="bg-surface-100 dark:bg-surface-950 fixed inset-0 z-[120] overflow-hidden"
     >
@@ -963,6 +984,11 @@ function submit(action: 'encaisser' | 'commande'): void {
                                 </div>
                             </div>
                         </div>
+
+                        <AlerteSurplusVehicule
+                            v-if="selectedMode === 'Livreur'"
+                            :message="blocageSurplus"
+                        />
 
                         <div
                             class="mt-1 flex flex-wrap items-center justify-between gap-2"

@@ -93,7 +93,8 @@ class EcartsTransfertApiTest extends TestCase
         $reponse = $this->getJson(route('api.backoffice.logistique.transferts.show', $transfert))->assertOk();
 
         $this->assertSame(
-            ['value' => 'autre', 'label' => 'Autre', 'commentaire_obligatoire' => true],
+            // Gardé pour les anciennes applications, toujours faux (ECLOG-005 révisée le 20/12/2026).
+            ['value' => 'autre', 'label' => 'Autre', 'commentaire_obligatoire' => false],
             collect($reponse->json('motifs_ecart.reception_transfert.manquant'))->firstWhere('value', 'autre'),
         );
         $this->assertContains('casse', array_column($reponse->json('motifs_ecart.chargement_transfert.manquant'), 'value'));
@@ -108,15 +109,14 @@ class EcartsTransfertApiTest extends TestCase
         $this->assertNull($ecarts['reception']['ecart']);
     }
 
-    public function test_le_detail_renvoie_la_repartition_et_l_excedent_de_la_reception(): void
+    public function test_le_detail_renvoie_le_motif_et_l_excedent_de_la_reception(): void
     {
         $transfert = $this->enTransit(100);
         $this->saisirReception($transfert, 95)->assertOk();
         $this->validerReception($transfert, [[
             'id' => $this->ligne($transfert)->id,
             'ecarts' => [
-                ['motif' => 'casse', 'quantite' => 3],
-                ['motif' => 'autre', 'quantite' => 2, 'commentaire' => 'Comptés deux fois'],
+                ['motif' => 'autre', 'quantite' => 5, 'commentaire' => 'Comptés deux fois'],
             ],
             'quantite_excedent' => 4,
             'commentaire_excedent' => 'Lot voisin',
@@ -125,8 +125,65 @@ class EcartsTransfertApiTest extends TestCase
         $ecart = $this->getJson(route('api.backoffice.logistique.transferts.show', $transfert))->assertOk()->json('lignes.0.ecarts.reception.ecart');
 
         $this->assertSame(['manquant', 95, -5], [$ecart['sens'], $ecart['quantite_saisie'], $ecart['ecart']]);
-        $this->assertSame([['casse', 3, null], ['autre', 2, 'Comptés deux fois']], array_map(fn ($m) => [$m['motif'], $m['quantite'], $m['commentaire']], $ecart['motifs']));
-        $this->assertSame(['quantite' => 4, 'commentaire' => 'Lot voisin'], $ecart['excedent']);
+        $this->assertSame([['autre', 5, 'Comptés deux fois']], array_map(fn ($m) => [$m['motif'], $m['quantite'], $m['commentaire']], $ecart['motifs']));
+        $this->assertSame([
+            'quantite' => 4,
+            'commentaire' => 'Lot voisin',
+            'motif' => 'excedent_constate',
+            'motif_label' => 'Excédent constaté',
+            'traitement_propose' => null,
+            'traitement_propose_label' => null,
+        ], $ecart['excedent']);
+    }
+
+    // ── Surplus saisi dans le reçu (révision du 20/12/2026) ───────────────────
+
+    public function test_le_detail_expose_les_traitements_du_surplus(): void
+    {
+        $reponse = $this->getJson(route('api.backoffice.logistique.transferts.show', $this->enTransit(10)))->assertOk();
+
+        $this->assertSame(['erreur_chargement', 'erreur_comptage', 'autre'], array_column($reponse->json('motifs_ecart.reception_transfert.surplus'), 'value'));
+        $this->assertSame([
+            ['value' => 'conserver', 'label' => 'Conserver à destination', 'commentaire_obligatoire' => false],
+            ['value' => 'retourner', 'label' => 'Retourner au site source', 'commentaire_obligatoire' => false],
+            ['value' => 'classer', 'label' => 'Classer sans suite', 'commentaire_obligatoire' => true],
+        ], $reponse->json('traitements_surplus'));
+    }
+
+    public function test_un_surplus_saisi_dans_le_recu_par_l_application_reste_hors_stock(): void
+    {
+        $transfert = $this->enTransit(10);
+        // Le reçu brut est enregistré tel quel, puis plafonné à la validation : le surplus est calculé.
+        $this->saisirReception($transfert, 12)->assertOk();
+        $this->validerReception($transfert, [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [['motif' => 'erreur_chargement', 'quantite' => 2]],
+            'traitement_surplus' => 'retourner',
+        ]])->assertOk();
+
+        $this->assertSame(10, $this->ligne($transfert)->quantite_recue);
+        $this->assertSame(10, (int) VarianteStock::where('site_id', $this->destination->id)->value('qte_stock'));
+
+        $ecart = $this->getJson(route('api.backoffice.logistique.transferts.show', $transfert))->assertOk()->json('lignes.0.ecarts.reception.ecart');
+        $this->assertSame([], $ecart['motifs']);
+        $this->assertSame(
+            [2, 'erreur_chargement', 'retourner'],
+            [$ecart['excedent']['quantite'], $ecart['excedent']['motif'], $ecart['excedent']['traitement_propose']],
+        );
+    }
+
+    public function test_un_surplus_saisi_par_l_application_sans_traitement_est_refuse(): void
+    {
+        $transfert = $this->enTransit(10);
+        $this->saisirReception($transfert, 12)->assertOk();
+
+        $reponse = $this->validerReception($transfert, [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [['motif' => 'erreur_chargement', 'quantite' => 2]],
+        ]])->assertStatus(422);
+
+        $this->assertStringContainsString('choisissez le traitement du surplus (+2)', (string) $reponse->json('message'));
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
     }
 
     public function test_le_detail_du_livreur_expose_les_motifs_et_la_reference_du_chargement(): void
@@ -240,7 +297,7 @@ class EcartsTransfertApiTest extends TestCase
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
     }
 
-    public function test_le_controle_strict_verifie_toujours_le_contenu_de_la_repartition(): void
+    public function test_le_controle_strict_verifie_toujours_le_contenu_du_motif(): void
     {
         config(['logistique.ecarts_api_stricts' => true]);
         $transfert = $this->enTransit(100);
@@ -248,12 +305,26 @@ class EcartsTransfertApiTest extends TestCase
 
         $reponse = $this->validerReception($transfert, [[
             'id' => $this->ligne($transfert)->id,
-            'ecarts' => [['motif' => 'casse', 'quantite' => 3], ['motif' => 'autre', 'quantite' => 2]],
+            'ecarts' => [['motif' => 'casse', 'quantite' => 3]],
         ]])->assertStatus(422);
 
-        $this->assertStringContainsString('Autre', $reponse->json('message'));
+        $this->assertStringContainsString('les motifs couvrent 3 sur un écart de -5', $reponse->json('message'));
         $this->assertArrayNotHasKey('code', $reponse->json());
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+    }
+
+    public function test_le_controle_strict_accepte_autre_sans_commentaire(): void
+    {
+        config(['logistique.ecarts_api_stricts' => true]);
+        $transfert = $this->enTransit(100);
+        $this->saisirReception($transfert, 95)->assertOk();
+
+        $this->validerReception($transfert, [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [['motif' => 'autre', 'quantite' => 5]],
+        ]])->assertOk();
+
+        $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
     }
 
     public function test_le_controle_strict_accepte_le_nouveau_format_complet(): void

@@ -121,8 +121,9 @@ class RegleValidationRole extends Model
 
     /**
      * Règle de départ du domaine sorties de stock (P-DEF) : le super administrateur valide pour toutes
-     * les agences, sans limite de montant et sans valider sa propre demande. Aucune règle pour les
-     * autres rôles. Une règle déjà configurée n’est jamais écrasée.
+     * les agences, sans limite de montant. Aucune règle pour les autres rôles. Une règle déjà
+     * configurée n’est jamais écrasée. `peut_valider_ses_propres_sorties` n’est plus lu depuis le
+     * 20/12/2026 : le demandeur valide sa propre demande s’il en a la permission.
      */
     public static function provisionnerSortiesStockParDefaut(string $organizationId): void
     {

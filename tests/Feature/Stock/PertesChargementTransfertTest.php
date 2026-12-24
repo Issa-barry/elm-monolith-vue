@@ -90,15 +90,12 @@ class PertesChargementTransfertTest extends TestCase
         $this->poster($transfert, [[
             'id' => $this->ligne($transfert)->id,
             'quantite_chargee' => 535,
-            'ecarts' => [
-                ['motif' => 'non_prepare', 'quantite' => 3],
-                ['motif' => 'deterioration', 'quantite' => 2],
-            ],
+            'ecarts' => [['motif' => 'deterioration', 'quantite' => 5]],
         ]])->assertSessionHasNoErrors();
 
-        $this->assertSame(1000 - 535 - 2, $this->qte($this->source));
+        $this->assertSame(1000 - 535 - 5, $this->qte($this->source));
         $perte = MouvementStock::where('source_type', EcartRepartition::class)->sole();
-        $this->assertSame(['sortie', 2, 'Casse', $this->source->id], [$perte->type, $perte->quantite, $perte->notes, $perte->site_id]);
+        $this->assertSame(['sortie', 5, 'Casse', $this->source->id], [$perte->type, $perte->quantite, $perte->notes, $perte->site_id]);
         $this->assertSame(535, (int) MouvementStock::where('source_type', TransfertLigne::class)->sole()->quantite);
     }
 

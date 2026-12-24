@@ -22,6 +22,7 @@ use App\Services\Rh\Paie\TransmissionPaieService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\Feature\Concerns\HasAdminSetup;
 use Tests\Feature\Concerns\HasOrgAndUser;
 use Tests\Feature\Concerns\HasPaieSalaries;
@@ -38,6 +39,7 @@ use Tests\TestCase;
 class RetenuesPaieConcurrenceTest extends TestCase
 {
     use HasAdminSetup, HasOrgAndUser, HasPaieSalaries;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const CONNECTION = 'mysql_testing';
 
@@ -57,6 +59,7 @@ class RetenuesPaieConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         if (! $this->baseDisponible()) {
             $this->markTestSkipped('Base mysql_testing indisponible ou non migrée (php artisan migrate --database=mysql_testing).');

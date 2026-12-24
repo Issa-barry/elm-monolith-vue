@@ -12,10 +12,10 @@ class TraceSaisieTest extends TestCase
 {
     public function test_une_ligne_garde_la_reference_la_saisie_l_ecart_et_chaque_motif(): void
     {
+        // Précommande : la part non préparée posée par le serveur, puis le seul motif choisi.
         $ecart = QualificationEcart::qualifier(EtapeEcart::CHARGEMENT_VENTE, 'Pack', 540, 500, [
-            ['motif' => 'casse', 'quantite' => 30],
             ['motif' => 'autre', 'quantite' => 10, 'commentaire' => ' Rupture '],
-        ]);
+        ], 510, nonPrepare: 30);
 
         $this->assertSame([
             'produit' => 'Pack',
@@ -25,7 +25,7 @@ class TraceSaisieTest extends TestCase
             'sens' => 'manquant',
             'excedent' => 0,
             'motifs' => [
-                ['code' => 'casse', 'motif' => 'Casse', 'quantite' => 30, 'commentaire' => null],
+                ['code' => 'non_prepare_precommande', 'motif' => 'Non préparé (précommande)', 'quantite' => 30, 'commentaire' => null],
                 ['code' => 'autre', 'motif' => 'Autre', 'quantite' => 10, 'commentaire' => 'Rupture'],
             ],
         ], TraceSaisie::ligne('Pack', $ecart));

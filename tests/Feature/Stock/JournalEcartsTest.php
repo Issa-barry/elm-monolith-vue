@@ -64,11 +64,10 @@ class JournalEcartsTest extends TestCase
         ]);
     }
 
-    public function test_une_saisie_et_sa_repartition_sont_journalisees(): void
+    public function test_une_saisie_et_son_motif_sont_journalises(): void
     {
         $saisie = $this->enregistrer($this->reception(95, [
-            ['motif' => 'casse', 'quantite' => 3],
-            ['motif' => 'refus_client', 'quantite' => 2, 'commentaire' => 'Client absent du dépôt'],
+            ['motif' => 'refus_client', 'quantite' => 5, 'commentaire' => 'Client absent du dépôt'],
         ]));
 
         $this->assertSame(1, $saisie->passage);
@@ -76,7 +75,8 @@ class JournalEcartsTest extends TestCase
         $this->assertSame([100, 95, -5], [$saisie->quantite_reference, $saisie->quantite_saisie, $saisie->ecart]);
         $this->assertSame($this->org->id, $saisie->organization_id);
         $this->assertSame($this->user->id, $saisie->auteur_id);
-        $this->assertSame([TraitementEcart::PERTE, TraitementEcart::DOCUMENTE], $saisie->repartitions->pluck('traitement')->all());
+        $this->assertSame([TraitementEcart::DOCUMENTE], $saisie->repartitions->pluck('traitement')->all());
+        $this->assertSame('Client absent du dépôt', $saisie->repartitions[0]->commentaire);
         $this->assertNull($saisie->repartitions[0]->regularisation_statut);
     }
 

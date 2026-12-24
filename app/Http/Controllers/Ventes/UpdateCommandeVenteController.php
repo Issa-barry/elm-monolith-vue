@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CommandeVente;
 use App\Services\AuditLogService;
 use App\Services\VehiculeCommandeContextResolver;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +35,7 @@ class UpdateCommandeVenteController extends Controller
         );
 
         $this->formBuilder->ensureVehiculeOrClientSelected($data);
+        BlocageSurplusVehiculeService::exigerChargeable($vente->organization_id, $data['vehicule_id'] ?? null);
         // nature_operation est figée à la création (jamais recalculée ici, cf. NatureOperation) —
         // mais si la commande est déjà une distribution client, un changement de véhicule sur ce
         // brouillon doit continuer à respecter exactement les mêmes règles qu'à la création

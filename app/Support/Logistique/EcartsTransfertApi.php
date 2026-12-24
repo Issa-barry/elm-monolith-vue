@@ -9,6 +9,7 @@ use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\MotifEcart;
 use App\Support\Stock\Ecarts\ReferenceEcart;
 use App\Support\Stock\Ecarts\SensEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 
 /**
  * Écarts d'un transfert exposés aux applications dans le détail (ADR 0081, lot 6) : le serveur reste
@@ -23,7 +24,9 @@ final class EcartsTransfertApi
     ];
 
     /**
-     * Motifs proposés par étape et par sens, comme sur le web, avec le commentaire obligatoire.
+     * Motifs proposés par étape et par sens, comme sur le web. `commentaire_obligatoire` reste dans
+     * le contrat pour les applications déjà installées, toujours faux : aucun motif n'exige de
+     * commentaire (ECLOG-005 révisée le 20/12/2026).
      *
      * @return array<string, array<string, list<array{value: string, label: string, commentaire_obligatoire: bool}>>>
      */
@@ -35,7 +38,7 @@ final class EcartsTransfertApi
                 $motifs[$etape->value][$sens->value] = array_map(fn (MotifEcart $motif) => [
                     'value' => $motif->value,
                     'label' => $motif->label(),
-                    'commentaire_obligatoire' => $motif->commentaireObligatoire(),
+                    'commentaire_obligatoire' => false,
                 ], MotifEcart::proposes($etape, $sens));
             }
         }
@@ -44,8 +47,23 @@ final class EcartsTransfertApi
     }
 
     /**
+     * Traitements proposés pour un surplus à la réception (révision du 20/12/2026) : choisis par le
+     * réceptionnaire, exécutés à l'approbation de la réception.
+     *
+     * @return list<array{value: string, label: string, commentaire_obligatoire: bool}>
+     */
+    public static function traitementsSurplus(): array
+    {
+        return array_map(fn (TraitementSurplus $traitement) => [
+            'value' => $traitement->value,
+            'label' => $traitement->label(),
+            'commentaire_obligatoire' => $traitement->commentaireObligatoire(),
+        ], TraitementSurplus::pour(EtapeEcart::RECEPTION_TRANSFERT));
+    }
+
+    /**
      * Par ligne et par étape : référence et plafond calculés par le serveur, puis l'écart validé
-     * (saisie active du journal) avec ses motifs et son excédent.
+     * (saisie active du journal) avec ses motifs et son surplus (ou excédent d'une ancienne application).
      *
      * @return array<string, array<string, array<string, mixed>>> indexés par ligne
      */
@@ -87,7 +105,8 @@ final class EcartsTransfertApi
     /** @return array<string, mixed> */
     private static function saisie(EcartSaisie $saisie): array
     {
-        $excedent = $saisie->repartitions->first(fn (EcartRepartition $part) => $part->motif === MotifEcart::EXCEDENT_CONSTATE);
+        // Surplus saisi dans le reçu (motif choisi) ou excédent déclaré à part par une ancienne application.
+        $excedent = $saisie->repartitions->first(fn (EcartRepartition $part) => $part->est_excedent);
 
         return [
             'sens' => $saisie->sens->value,
@@ -95,7 +114,7 @@ final class EcartsTransfertApi
             'quantite_saisie' => $saisie->quantite_saisie,
             'ecart' => $saisie->ecart,
             'motifs' => $saisie->repartitions
-                ->reject(fn (EcartRepartition $part) => $part->motif === MotifEcart::EXCEDENT_CONSTATE)
+                ->reject(fn (EcartRepartition $part) => $part->est_excedent)
                 ->map(fn (EcartRepartition $part) => [
                     'motif' => $part->motif->value,
                     'label' => $part->motif->label(),
@@ -105,6 +124,10 @@ final class EcartsTransfertApi
             'excedent' => $excedent === null ? null : [
                 'quantite' => $excedent->quantite,
                 'commentaire' => $excedent->commentaire,
+                'motif' => $excedent->motif->value,
+                'motif_label' => $excedent->motif->label(),
+                'traitement_propose' => $excedent->traitement_propose?->value,
+                'traitement_propose_label' => $excedent->traitement_propose?->label(),
             ],
         ];
     }

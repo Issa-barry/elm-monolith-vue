@@ -14,7 +14,10 @@ import {
 import { useClickableTableRow } from '@/composables/useClickableTableRow';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router } from '@inertiajs/vue3';
@@ -115,6 +118,7 @@ const props = defineProps<{
     can_create: boolean;
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
     is_admin: boolean;
     user_site_ids: string[];
 }>();
@@ -837,6 +841,7 @@ const commStatutDot: Record<string, string> = {
             "
             :lignes="receptionDialogTransfert.lignes_reception"
             :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
     </AppLayout>
 </template>

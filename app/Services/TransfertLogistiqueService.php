@@ -8,10 +8,12 @@ use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Logistique\SurplusReceptionService;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
 use App\Services\Stock\RegularisationEcartsService;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
@@ -37,8 +39,9 @@ class TransfertLogistiqueService
      * @param  ?array<int, array<string, mixed>>  $saisie  quantités saisies à l'écran, exigées pour chaque ligne au chargement et à la réception ; null quand elles ont déjà été enregistrées par l'API
      * @param  ?string  $destinationAttendueId  destination vue par l'appelant : la réception est refusée si elle a changé entre-temps (ADR 0077)
      * @param  ?User  $receptionnaire  auteur de la réception : ses droits sont revérifiés sous verrou, sur la destination en cours (ADR 0077)
-     * @param  ?array<int, array<string, mixed>>  $ecarts  répartition des écarts envoyée par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
+     * @param  ?array<int, array<string, mixed>>  $ecarts  motif des écarts (un seul par ligne) envoyé par l'API avec la validation (ADR 0081, ECLOG-012) : `id`, `ecarts[]`, `quantite_excedent`, `commentaire_excedent` par ligne ; l'écran web l'envoie dans la saisie
      * @param  bool  $viaApi  appel d'une application : un écart sans `ecarts[]` est l'ancien format, tracé ou refusé selon le contrôle strict (ADR 0081, lot 6)
+     * @param  ?string  $commentaire  commentaire général facultatif du chargement ou de la réception, écrit dans sa trace d'activité
      *
      * @throws ValidationException si le statut ou la destination a changé, si la saisie est incomplète ou si les pré-conditions ne sont pas satisfaites
      */
@@ -50,8 +53,9 @@ class TransfertLogistiqueService
         ?User $receptionnaire = null,
         ?array $ecarts = null,
         bool $viaApi = false,
+        ?string $commentaire = null,
     ): TransfertLogistique {
-        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi) {
+        $resultat = DB::transaction(function () use ($transfert, $statutAttendu, $saisie, $destinationAttendueId, $receptionnaire, $ecarts, $viaApi, $commentaire) {
             // Relecture sous verrou (ADR 0029) : un retour concurrent (TransfertRetourService) et
             // une double soumission de la même étape se sérialisent. Le statut, les lignes et les
             // quantités retournées contrôlés ci-dessous sont ceux écrits par l'opération précédente.
@@ -110,7 +114,7 @@ class TransfertLogistiqueService
             if ($etape !== null) {
                 self::journaliserEcarts($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
                 // Historique du transfert : détail figé de l'étape, une seule fois (verrou ci-dessus).
-                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
+                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id(), $commentaire);
             }
 
             // Sortie stock source : marchandises physiquement parties (TRANSIT)
@@ -146,6 +150,10 @@ class TransfertLogistiqueService
                     CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
 
                     TransfertActiviteService::log($transfert, 'validation_admin_auto');
+
+                    // Accord automatique : les traitements de surplus proposés s'exécutent aussitôt,
+                    // avec les droits du réceptionnaire (révision du 20/12/2026).
+                    SurplusReceptionService::executerApresAccord($transfert, $receptionnaire ?? Auth::user());
                 }
 
                 // Signalement seulement (ADR 0032), envoyé après le commit : l'écart reste traité
@@ -218,14 +226,15 @@ class TransfertLogistiqueService
 
     /**
      * Qualifie l'écart de chaque ligne à la validation (ADR 0081), sous le verrou du transfert :
-     * sens calculé, plafond chargé − revenu au site source à la réception (D3), écart réparti entre
-     * motifs, excédent de réception déclaré à part (ECLOG-010). L'ancien motif libre et l'ancien type
-     * déjà enregistrés sur la ligne (écran, brouillon de l'API) sont convertis quand la répartition
-     * n'est pas envoyée. Les colonnes d'écart reçoivent le sens calculé et le motif (JOURNAL-005).
+     * sens calculé, plafond chargé − revenu au site source à la réception (D3), un seul motif choisi
+     * par écart (D8 révisée), surplus de réception saisi dans la quantité reçue ou déclaré à part par
+     * une ancienne application (ECLOG-010), toujours hors stock. L'ancien motif libre
+     * et l'ancien type déjà enregistrés sur la ligne (écran, brouillon de l'API) sont convertis quand
+     * le motif n'est pas envoyé. Les colonnes d'écart reçoivent le sens calculé et le motif (JOURNAL-005).
      * Une quantité absente est laissée aux pré-conditions, qui la refusent avec leur message.
      *
-     * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, répartition de l'API)
-     * @param  bool  $viaApi  un écart sans répartition envoyé par une application est l'ancien format (SaisieEcartsApi)
+     * @param  list<array<string, mixed>>  $envois  lignes envoyées (saisie de l'écran, motif envoyé par l'API)
+     * @param  bool  $viaApi  un écart sans motif `ecarts[]` envoyé par une application est l'ancien format (SaisieEcartsApi)
      * @return array<string, EcartQualifie> indexés par ligne
      *
      * @throws ValidationException
@@ -291,6 +300,9 @@ class TransfertLogistiqueService
 
             $donnees = $parLigne[$ligne->id] ?? [];
             $ligne->update($reception ? [
+                // Surplus saisi dans la quantité reçue : seule la quantité plafonnée entre en stock,
+                // le surplus est au journal comme excédent, hors stock (révision du 20/12/2026).
+                'quantite_recue' => $ecarts[$ligne->id]->saisie,
                 'ecart_type' => SaisieEcarts::type($ecarts[$ligne->id]),
                 'ecart_motif' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $ligne->ecart_motif),
             ] : [
@@ -398,29 +410,6 @@ class TransfertLogistiqueService
     }
 
     /**
-     * Clôturer automatiquement un transfert en RECEPTION une fois toutes les commissions versées.
-     * Ne pas appeler manuellement : déclenché uniquement par VersementCommissionLogistiqueController.
-     *
-     * @throws \LogicException si le transfert n'est pas en RECEPTION ou si la commission est incomplète
-     */
-    public static function cloturerAutomatiquement(TransfertLogistique $transfert): TransfertLogistique
-    {
-        if ($transfert->statut !== StatutTransfert::RECEPTION) {
-            throw new \LogicException('Seul un transfert en RECEPTION peut être clôturé automatiquement.');
-        }
-
-        $transfert->loadMissing('commission');
-
-        if ($transfert->commission && ! $transfert->commission->isVersee()) {
-            throw new \LogicException('La commission logistique n\'est pas encore entièrement versée.');
-        }
-
-        $transfert->update(['statut' => StatutTransfert::CLOTURE->value]);
-
-        return $transfert->fresh();
-    }
-
-    /**
      * Annuler un transfert — autorisé uniquement en BROUILLON ou CHARGEMENT.
      * Silently no-op si le statut n'est pas éligible (la policy devrait déjà avoir bloqué).
      */
@@ -455,7 +444,8 @@ class TransfertLogistiqueService
     }
 
     /**
-     * BROUILLON → CHARGEMENT : véhicule + au moins une ligne requise.
+     * BROUILLON → CHARGEMENT : véhicule + au moins une ligne requise, et aucun surplus de réception
+     * non régularisé sur ce véhicule (ADR 0081) — recontrôlé ici, il a pu apparaître depuis la création.
      */
     private static function checkChargement(TransfertLogistique $t, array &$errors): void
     {
@@ -467,6 +457,8 @@ class TransfertLogistiqueService
 
         if (! $t->vehicule_id) {
             $errors[] = 'Un véhicule doit être assigné avant de démarrer le chargement.';
+        } elseif ($blocage = BlocageSurplusVehiculeService::message($t->organization_id, $t->vehicule_id)) {
+            $errors[] = $blocage;
         }
     }
 

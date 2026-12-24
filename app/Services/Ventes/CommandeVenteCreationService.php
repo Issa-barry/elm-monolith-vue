@@ -11,6 +11,7 @@ use App\Models\Vehicule;
 use App\Services\AuditLogService;
 use App\Services\SolvabiliteService;
 use App\Services\VehiculeCommandeContextResolver;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Support\Facades\DB;
 
@@ -71,6 +72,9 @@ final class CommandeVenteCreationService
             if (! empty($data['vehicule_id'])) {
                 Vehicule::whereKey($data['vehicule_id'])->lockForUpdate()->first();
             }
+
+            // Surplus de réception non régularisé (ADR 0081) : bloque le véhicule, client ou non.
+            BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id'] ?? null);
 
             // Seul appel à SolvabiliteService::enforcerOuEchouer() côté back-office — voir
             // PdvCheckoutService::checkout() pour l'appelant équivalent côté PDV.

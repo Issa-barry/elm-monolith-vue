@@ -79,6 +79,7 @@ const sidebarNavGroups = computed((): SidebarNavGroup[] => {
     if (can('parametres.update')) {
         gestionItems.push(
             { title: 'Produits', href: '/settings/produits' },
+            { title: 'Sorties de stock', href: '/settings/sorties-stock' },
             { title: 'Dépenses', href: '/settings/depenses' },
             ...(((page.props as any).module_flags?.achats as
                 | boolean

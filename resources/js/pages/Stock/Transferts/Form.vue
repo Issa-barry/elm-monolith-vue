@@ -169,9 +169,9 @@ function submit() {
                             <Label
                                 for="transfert-source"
                                 class="mb-1.5 block text-sm"
+                                required
                             >
                                 Site de départ
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_source_id"
@@ -182,6 +182,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_source_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_source_id"
@@ -200,9 +201,9 @@ function submit() {
                             <Label
                                 for="transfert-destination"
                                 class="mb-1.5 block text-sm"
+                                required
                             >
                                 Site destinataire
-                                <span class="text-destructive">*</span>
                             </Label>
                             <ListeDeroulante
                                 v-model="form.site_destination_id"
@@ -213,6 +214,7 @@ function submit() {
                                 placeholder="Choisir un site"
                                 class="w-full"
                                 :invalid="!!form.errors.site_destination_id"
+                                :pt="{ label: { 'aria-required': 'true' } }"
                             />
                             <p
                                 v-if="form.errors.site_destination_id"

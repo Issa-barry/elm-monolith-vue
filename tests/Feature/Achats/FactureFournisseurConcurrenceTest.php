@@ -22,6 +22,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\HasProduitVariante;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\Feature\Concerns\HasCaissesDediees;
 use Tests\TestCase;
 
@@ -39,6 +40,7 @@ use Tests\TestCase;
 class FactureFournisseurConcurrenceTest extends TestCase
 {
     use HasCaissesDediees, HasProduitVariante;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private Organization $org;
 
@@ -51,6 +53,7 @@ class FactureFournisseurConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         try {
             DB::connection(self::CONNECTION)->getPdo();

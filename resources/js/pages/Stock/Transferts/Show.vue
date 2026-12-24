@@ -554,12 +554,15 @@ function quantite(valeur: number | null): string {
                 {{ expedierForm.errors.quantites }}
             </p>
             <div v-if="reliquat" class="mt-4">
-                <Label for="motif-reliquat" class="mb-1.5 block text-sm"
-                    >Motif du reliquat
-                    <span class="text-destructive">*</span></Label
+                <Label
+                    for="motif-reliquat"
+                    class="mb-1.5 block text-sm"
+                    required
+                    >Motif du reliquat</Label
                 >
                 <InputText
                     id="motif-reliquat"
+                    required
                     v-model="expedierForm.motif_reliquat"
                     class="w-full"
                     :invalid="!!expedierForm.errors.motif_reliquat"
@@ -666,11 +669,12 @@ function quantite(valeur: number | null): string {
                         <Label
                             :for="`motif-ecart-${ligne.id}`"
                             class="mb-1 block text-xs text-muted-foreground"
-                            >Motif de l’écart
-                            <span class="text-destructive">*</span></Label
+                            required
+                            >Motif de l’écart</Label
                         >
                         <InputText
                             :id="`motif-ecart-${ligne.id}`"
+                            required
                             v-model="receptionForm.motifs[ligne.id]"
                             class="w-full"
                             :invalid="
@@ -736,11 +740,12 @@ function quantite(valeur: number | null): string {
                 Toute la quantité en transit sera constatée en perte. Cette
                 action est définitive.
             </p>
-            <Label for="motif-cloture" class="mb-1.5 block text-sm"
-                >Motif <span class="text-destructive">*</span></Label
+            <Label for="motif-cloture" class="mb-1.5 block text-sm" required
+                >Motif</Label
             >
             <Textarea
                 id="motif-cloture"
+                required
                 v-model="cloturerForm.motif"
                 rows="3"
                 class="w-full"
@@ -780,12 +785,12 @@ function quantite(valeur: number | null): string {
             :closable="!annulerForm.processing"
             :style="{ width: '480px', maxWidth: '95vw' }"
         >
-            <Label for="motif-annulation" class="mb-1.5 block text-sm"
-                >Motif d’annulation
-                <span class="text-destructive">*</span></Label
+            <Label for="motif-annulation" class="mb-1.5 block text-sm" required
+                >Motif d’annulation</Label
             >
             <Textarea
                 id="motif-annulation"
+                required
                 v-model="annulerForm.motif"
                 rows="3"
                 class="w-full"

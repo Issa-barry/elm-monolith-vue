@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\CommissionEnveloppe;
 use App\Models\TransfertLogistique;
 use App\Services\CommissionTriggerService;
+use App\Services\Logistique\SurplusReceptionService;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +31,10 @@ class ReceptionValidationAdminController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:accord,refus,invalider'],
             'motif' => ['required_if:decision,refus', 'nullable', 'string', 'max:1000'],
+            // Traitement des surplus retenu à l'accord, par part ; à défaut, celui proposé à la réception.
+            'traitements' => ['sometimes', 'array'],
+            'traitements.*.traitement' => ['nullable', 'string', 'in:'.implode(',', array_column(TraitementSurplus::pour(EtapeEcart::RECEPTION_TRANSFERT), 'value'))],
+            'traitements.*.commentaire' => ['nullable', 'string', 'max:500'],
         ], [
             'decision.required' => 'La décision est obligatoire.',
             'decision.in' => 'Décision invalide.',
@@ -39,7 +46,7 @@ class ReceptionValidationAdminController extends Controller
             // (ValidationAdminController::handleAccord()) : un accord n'est jamais enregistré sans
             // que sa génération ait laissé une trace (incident TRF-271026-016) — sinon le bouton
             // « Approuver » disparaît et le monitoring ne voit rien.
-            DB::transaction(function () use ($transfert_logistique) {
+            $restes = DB::transaction(function () use ($transfert_logistique, $data) {
                 $transfert_logistique->update([
                     'validation_reception' => 'accord',
                     'validated_by' => auth()->id(),
@@ -54,6 +61,9 @@ class ReceptionValidationAdminController extends Controller
                 // toujours résolu par CommissionRegle (Paramètres > Commissions > Transferts
                 // logistiques), plus aucune saisie manuelle par transfert depuis le 03/09/2026.
                 CommissionTriggerService::onTransfertReceptionEffectuee($transfert_logistique);
+
+                // Même action : les traitements de surplus sont exécutés après l'accord (REGUL-002).
+                return SurplusReceptionService::executerApresAccord($transfert_logistique, auth()->user(), $data['traitements'] ?? []);
             });
 
             $enveloppe = CommissionEnveloppe::where('source_type', TransfertLogistique::class)
@@ -69,8 +79,10 @@ class ReceptionValidationAdminController extends Controller
                 TransfertActiviteService::log($transfert_logistique, 'validation_admin_accord');
             }
 
-            return redirect()->route('logistique.show', $transfert_logistique)
+            $redirection = redirect()->route('logistique.show', $transfert_logistique)
                 ->with('success', 'Réception approuvée. Commission générée automatiquement.');
+
+            return $restes === [] ? $redirection : $redirection->with('warning', implode(' ', $restes));
         }
 
         if ($data['decision'] === 'refus') {

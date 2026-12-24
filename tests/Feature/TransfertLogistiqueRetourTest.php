@@ -27,6 +27,7 @@ use App\Services\TransfertRetourService;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\MotifEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -343,36 +344,121 @@ class TransfertLogistiqueRetourTest extends TestCase
     }
 
     /**
-     * ADR 0081, D3 (remplace A1 de l'ADR 0029) : plus de surplus à la réception, même sans retour.
-     * L'excédent physique se déclare à part et reste hors stock jusqu'à sa régularisation (D16).
+     * Révision du 20/12/2026 (remplace ECLOG-010 pour les écrans à jour) : le surplus se saisit dans la
+     * quantité reçue. Sans motif ni traitement proposé, la réception est refusée ; avec, seul le
+     * chargé entre en stock et le surplus reste hors stock, à régulariser, avec la proposition.
      */
-    public function test_un_surplus_de_reception_est_refuse_et_l_excedent_reste_hors_stock(): void
+    public function test_un_surplus_saisi_dans_le_recu_exige_motif_et_traitement_et_reste_hors_stock(): void
     {
         $transfert = $this->makeTransfertEnTransit(30);
 
         try {
             $this->receptionner($transfert, 32, TypeEcartLogistique::SURPLUS);
-            $this->fail('Une réception au-delà du chargé aurait dû être refusée.');
+            $this->fail('Un surplus sans motif ni traitement aurait dû être refusé.');
         } catch (ValidationException $e) {
-            $this->assertSame(['« Eau 19L » : 32 saisis, mais au plus 30 sont possibles.'], $e->errors()['statut']);
+            $this->assertSame([
+                '« Eau 19L » : indiquez le motif du surplus (+2).',
+                '« Eau 19L » : choisissez le traitement du surplus (+2) : conserver à destination, retourner au site source ou classer sans suite.',
+            ], $e->errors()['statut']);
         }
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertSame(0, $this->stock($this->destination));
 
-        $this->ligne($transfert)->update(['quantite_recue' => 30, 'ecart_type' => null, 'ecart_motif' => null]);
+        $this->receptionnerSurplus($transfert, 32, 2, 'erreur_chargement', 'retourner');
+
+        $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
+        // Seul le chargé entre à destination ; la quantité reçue enregistrée reste plafonnée.
+        $this->assertSame(30, $this->ligne($transfert)->quantite_recue);
+        $this->assertSame(30, $this->stock($this->destination));
+        $this->assertSame(70, $this->stock($this->source));
+
+        $saisie = EcartSaisie::where('ligne_id', $this->ligne($transfert)->id)->where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->sole();
+        $this->assertSame([30, 30, 0, 2], [$saisie->quantite_reference, $saisie->quantite_saisie, $saisie->ecart, $saisie->quantite_excedent]);
+        $part = $saisie->repartitions->sole();
+        $this->assertSame(
+            [MotifEcart::ERREUR_CHARGEMENT, 2, true, TraitementSurplus::RETOURNER, EcartRepartition::REGULARISATION_EN_ATTENTE],
+            [$part->motif, $part->quantite, $part->est_excedent, $part->traitement_propose, $part->regularisation_statut],
+        );
+    }
+
+    /**
+     * Ancien format (applications publiées, ECLOG-010) : reçu plafonné et excédent déclaré à part,
+     * toujours accepté comme « Excédent constaté », sans proposition. Recette Formation du 19/12/2026
+     * (TRF-191226-001) : 5 chargés, 10 physiquement reçus.
+     */
+    public function test_l_excedent_declare_a_part_par_une_ancienne_application_reste_accepte(): void
+    {
+        $transfert = $this->makeTransfertEnTransit(5);
+
+        $this->ligne($transfert)->update(['quantite_recue' => 5, 'ecart_type' => null, 'ecart_motif' => null]);
         TransfertLogistiqueService::avancerStatut($transfert->fresh(), ecarts: [[
             'id' => $this->ligne($transfert)->id,
-            'quantite_excedent' => 2,
-            'commentaire_excedent' => 'Deux bidons en trop dans le camion',
+            'quantite_excedent' => 5,
+            'commentaire_excedent' => 'Cinq bidons en trop dans le camion',
         ]]);
 
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
         $this->assertSame(TypeEcartLogistique::CONFORME, $this->ligne($transfert)->ecart_type);
-        $this->assertSame(30, $this->stock($this->destination));
+        $this->assertSame(5, $this->stock($this->destination));
+        $this->assertSame(95, $this->stock($this->source));
 
         $saisie = EcartSaisie::where('ligne_id', $this->ligne($transfert)->id)->where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->sole();
-        $this->assertSame(2, $saisie->quantite_excedent);
-        $this->assertSame(MotifEcart::EXCEDENT_CONSTATE, $saisie->repartitions->sole()->motif);
-        $this->assertSame(EcartRepartition::REGULARISATION_EN_ATTENTE, $saisie->repartitions->sole()->regularisation_statut);
+        $this->assertSame([5, 5, 0, 5], [$saisie->quantite_reference, $saisie->quantite_saisie, $saisie->ecart, $saisie->quantite_excedent]);
+        $part = $saisie->repartitions->sole();
+        $this->assertSame(
+            [MotifEcart::EXCEDENT_CONSTATE, 5, true, null, EcartRepartition::REGULARISATION_EN_ATTENTE],
+            [$part->motif, $part->quantite, $part->est_excedent, $part->traitement_propose, $part->regularisation_statut],
+        );
+    }
+
+    /** Un surplus compris dans le reçu et déclaré en plus comme excédent serait compté deux fois. */
+    public function test_un_surplus_declare_deux_fois_est_refuse(): void
+    {
+        $transfert = $this->makeTransfertEnTransit(5);
+
+        try {
+            $this->receptionnerSurplus($transfert, 10, 5, 'erreur_chargement', 'conserver', ['quantite_excedent' => 5]);
+            $this->fail('Le surplus déclaré deux fois aurait dû être refusé.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['« Eau 19L » : le surplus est déjà compris dans la quantité reçue ; ne le déclarez pas une seconde fois comme excédent.'], $e->errors()['statut']);
+        }
+
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertSame(0, EcartSaisie::where('etape', EtapeEcart::RECEPTION_TRANSFERT->value)->count());
+    }
+
+    /** Plafond = chargé − retourné (D3) : 10 chargés, 3 revenus au site source, 8 reçus = 7 en stock et 1 en surplus. */
+    public function test_charge_10_retour_3_recu_8_donne_7_en_stock_et_1_en_surplus(): void
+    {
+        $transfert = $this->makeTransfertEnTransit(10);
+        $this->retourner($transfert, 3);
+
+        $this->receptionnerSurplus($transfert, 8, 1, 'erreur_comptage', 'classer', ['commentaire_surplus' => 'Bidon compté deux fois']);
+
+        $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
+        $this->assertSame(7, $this->ligne($transfert)->quantite_recue);
+        $this->assertSame(7, $this->stock($this->destination));
+        $this->assertSame(93, $this->stock($this->source));
+        $this->assertSame(0, $this->ligne($transfert)->ecart);
+
+        $part = EcartRepartition::sole();
+        $this->assertSame(
+            [MotifEcart::ERREUR_COMPTAGE, 1, TraitementSurplus::CLASSER, 'Bidon compté deux fois'],
+            [$part->motif, $part->quantite, $part->traitement_propose, $part->traitement_propose_commentaire],
+        );
+    }
+
+    /** @param  array<string, mixed>  $enPlus */
+    private function receptionnerSurplus(TransfertLogistique $transfert, int $recue, int $surplus, string $motif, string $traitement, array $enPlus = []): TransfertLogistique
+    {
+        $this->ligne($transfert)->update(['quantite_recue' => $recue, 'ecart_type' => null, 'ecart_motif' => null]);
+
+        return TransfertLogistiqueService::avancerStatut($transfert->fresh(), ecarts: [[
+            'id' => $this->ligne($transfert)->id,
+            'ecarts' => [['motif' => $motif, 'quantite' => $surplus]],
+            'traitement_surplus' => $traitement,
+            ...$enPlus,
+        ]]);
     }
 
     /** ADR 0081, D18 : après la réception, seule une part « Ramené au site source » ou « Erreur de chargement » revient. */
@@ -405,14 +491,21 @@ class TransfertLogistiqueRetourTest extends TestCase
         $this->assertSame($retour->lignes->sole()->id, $decision->source_id);
     }
 
+    /** @return array<string, array{0: array<string, mixed>}> */
+    public static function ecartsSansRetour(): array
+    {
+        return [
+            'casse' => [['motif' => 'casse', 'quantite' => 6]],
+            'écart documenté' => [['motif' => 'autre', 'quantite' => 6, 'commentaire' => 'Compté deux fois au départ']],
+        ];
+    }
+
     /** ADR 0081, D18 : une casse ou un écart documenté ne revient jamais en stock par un retour. */
-    public function test_une_casse_ou_un_ecart_documente_ne_revient_pas_apres_la_reception(): void
+    #[DataProvider('ecartsSansRetour')]
+    public function test_une_casse_ou_un_ecart_documente_ne_revient_pas_apres_la_reception(array $motif): void
     {
         $transfert = $this->makeTransfertEnTransit(30);
-        $this->receptionnerAvecEcarts($transfert, 24, [
-            ['motif' => 'casse', 'quantite' => 4],
-            ['motif' => 'autre', 'quantite' => 2, 'commentaire' => 'Compté deux fois au départ'],
-        ]);
+        $this->receptionnerAvecEcarts($transfert, 24, [$motif]);
 
         $transfert = $transfert->fresh();
         $this->assertFalse($transfert->isRetournable());
@@ -430,9 +523,8 @@ class TransfertLogistiqueRetourTest extends TestCase
     public function test_une_meme_quantite_n_est_jamais_regularisee_deux_fois(): void
     {
         $transfert = $this->makeTransfertEnTransit(30);
-        $this->receptionnerAvecEcarts($transfert, 26, [
+        $this->receptionnerAvecEcarts($transfert, 27, [
             ['motif' => 'ramene_site_source', 'quantite' => 3],
-            ['motif' => 'casse', 'quantite' => 1],
         ]);
         $premier = $transfert->fresh();
         $second = $transfert->fresh();
@@ -448,7 +540,8 @@ class TransfertLogistiqueRetourTest extends TestCase
     }
 
     /**
-     * Réception validée avec sa répartition des écarts, envoyée comme le fait l'API (ADR 0081, ECLOG-012).
+     * Réception validée avec le motif de l'écart (un seul, D8 révisée), envoyé comme le fait l'API
+     * (ADR 0081, ECLOG-012).
      *
      * @param  list<array<string, mixed>>  $ecarts
      */

@@ -58,6 +58,7 @@ final class FicheRegularisations
             'parts' => $parts->map(fn (EcartRepartition $part) => self::part($part, $transfert, $user, $produits, $vehicules, $decisionsPermises))->all(),
             'raison_decision_impossible' => $raisonDecision,
             'raison_invalidation_impossible' => RegularisationEcartsService::raisonInvalidationImpossible($transfert),
+            'traitements_surplus' => TraitementSurplus::options(),
         ];
     }
 
@@ -75,6 +76,11 @@ final class FicheRegularisations
             'quantite' => $part->quantite,
             'quantite_en_attente' => $enAttente,
             'commentaire' => $part->commentaire,
+            // Surplus de réception : traitement proposé par le réceptionnaire, exécuté à l'accord.
+            'est_excedent' => $part->est_excedent,
+            'traitement_propose' => $part->traitement_propose?->value,
+            'traitement_propose_label' => $part->traitement_propose?->label(),
+            'traitement_propose_commentaire' => $part->traitement_propose_commentaire,
             'statut' => $part->regularisation_statut,
             'statut_label' => $part->statutRegularisationLabel(),
             'constate_par' => self::nom($saisie->auteur),
@@ -89,7 +95,7 @@ final class FicheRegularisations
                         'label' => $d->label(),
                         'commentaire_obligatoire' => $d->commentaireObligatoire(),
                     ],
-                    array_filter($decisionsPermises, fn (DecisionRegularisation $d) => $d->applicableA($part->motif)),
+                    array_filter($decisionsPermises, fn (DecisionRegularisation $d) => $d->applicableA($part->motif, $part->est_excedent)),
                 ))
                 : [],
             'decisions' => $part->regularisations
@@ -120,6 +126,11 @@ final class FicheRegularisations
             'peut_compenser' => $r->decision !== DecisionRegularisation::COMPENSATION
                 && ! $r->estCompensee()
                 && $user->can('compenserRegularisation', [$transfert, $r]),
+            'arrivee_confirmee_at' => $r->arrivee_confirmee_at?->format('d/m/Y H:i'),
+            'peut_confirmer_arrivee' => $r->decision === DecisionRegularisation::RETOUR_SURPLUS
+                && ! $r->estCompensee()
+                && $r->arrivee_confirmee_at === null
+                && $user->can('confirmerArriveeSurplus', $transfert),
         ];
     }
 

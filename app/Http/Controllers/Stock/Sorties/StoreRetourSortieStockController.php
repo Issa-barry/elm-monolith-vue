@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -31,7 +32,16 @@ class StoreRetourSortieStockController extends Controller
                 'motif.required' => 'Le motif du retour est obligatoire.',
             ],
         );
-        $service->retourner($sortie, $request->user(), $data['ligne_id'], (int) $data['quantite'], $data['date'], $data['motif']);
+        // Idempotence (ADR 0069) : un double envoi rend le retour d'origine, sans second mouvement.
+        $operation = OperationSortieStock::depuisRequete($request, [
+            'type' => 'retour_sortie_stock',
+            'sortie_stock_id' => $sortie->id,
+            'ligne_id' => $data['ligne_id'],
+            'quantite' => (int) $data['quantite'],
+            'date' => $data['date'],
+            'motif' => $data['motif'],
+        ]);
+        $service->retourner($sortie, $request->user(), $data['ligne_id'], (int) $data['quantite'], $data['date'], $data['motif'], $operation);
 
         return back()->with('success', 'Retour enregistré : la quantité est revenue dans le stock du site.');
     }

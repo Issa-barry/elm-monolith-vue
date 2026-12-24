@@ -22,7 +22,10 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useTicketPrint } from '@/composables/useTicketPrint';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { resumeActivite, texteEtape } from '@/lib/activiteVente';
-import { type CatalogueMotifsEcart } from '@/lib/saisieQuantites';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
@@ -61,6 +64,9 @@ import PrecommandeActions, {
 import ReceptionDialog from './partials/ReceptionDialog.vue';
 import RegularisationDialog from './partials/RegularisationDialog.vue';
 import RetourDialog from './partials/RetourDialog.vue';
+import SurplusRefuses, {
+    type SurplusRefuse,
+} from './partials/SurplusRefuses.vue';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface AuditEntry {
@@ -368,6 +374,8 @@ const props = defineProps<{
     motifs_retour: MotifRetour[];
     /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
     motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
+    surplus_refuses: SurplusRefuse[];
     /** Données de la précommande (ADR 0019) — null pour une vente ordinaire. */
     precommande: PrecommandeData | null;
     /** Régularisations après encaissement (ADR 0043), la plus récente d'abord. */
@@ -2326,6 +2334,12 @@ function stepLabel(idx: number, defaultLabel: string): string {
                         Rembourser le trop-perçu
                     </Button>
                 </div>
+                <SurplusRefuses
+                    v-if="surplus_refuses?.length"
+                    class="mb-4"
+                    :commande-id="commande.id"
+                    :surplus="surplus_refuses"
+                />
                 <div
                     v-if="facture"
                     class="rounded-xl border bg-card p-4 shadow-sm sm:p-5"
@@ -3153,6 +3167,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
             :commande-id="commande.id"
             :lignes="commande.lignes"
             :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
 
         <!-- Dialog Retour de livraison (vente standard en livraison, avant tout encaissement) -->

@@ -55,7 +55,11 @@
     }
 
     .logistique-detail [data-mobile-cards] tbody td:first-child::before,
-    .logistique-dialog [data-mobile-cards] tbody td:first-child::before {
+    .logistique-dialog [data-mobile-cards] tbody td:first-child::before,
+    .logistique-dialog
+        [data-mobile-cards]
+        tbody
+        td[data-libelle-visible]::before {
         display: none;
     }
 
@@ -128,15 +132,6 @@
     .logistique-dialog .p-select {
         min-width: 0;
         width: 100%;
-    }
-
-    .logistique-dialog .repartition-part-quantite.p-inputnumber {
-        width: 4.5rem;
-        flex-shrink: 0;
-    }
-
-    .logistique-dialog .repartition-part .p-select {
-        flex-basis: 100%;
     }
 
     .logistique-dialog input,

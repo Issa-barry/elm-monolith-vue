@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -19,7 +20,11 @@ class AnnulerSortieStockController extends Controller
             ['motif' => ['required', 'string', 'max:500']],
             ['motif.required' => 'Le motif d’annulation est obligatoire.'],
         );
-        $service->annuler($sortie, $request->user(), $data['motif']);
+        // Idempotence (ADR 0069) : un double envoi ou un rejeu rend l'annulation d'origine.
+        $operation = OperationSortieStock::depuisRequete($request, [
+            'type' => 'annulation_sortie_stock', 'sortie_stock_id' => $sortie->id, 'motif' => $data['motif'],
+        ]);
+        $service->annuler($sortie, $request->user(), $data['motif'], $operation);
 
         return back()->with('success', 'Sortie annulée : les quantités réservées sont libérées.');
     }

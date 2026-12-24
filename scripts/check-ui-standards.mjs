@@ -28,6 +28,11 @@
  *     d'importer celle de `resources/js/lib/utils.ts`. Les copies existantes
  *     au 28/11/2026 sont listées dans `FORMAT_GNF_LOCAUX_EXISTANTS` (liste qui
  *     ne fait que rétrécir) ; `ui-standard-ignore-file` ne la désactive pas.
+ *  7. Astérisque de champ obligatoire écrit à la main (`<span class="text-destructive">*</span>`,
+ *     `Nom *</label>`…) au lieu de `<Label required>` ou du composant `IndicateurObligatoire.vue`
+ *     (standard A13). Les astérisques existants au 19/12/2026 sont comptés fichier par fichier dans
+ *     `ASTERISQUES_MANUELS_EXISTANTS` (liste qui ne fait que rétrécir : un fichier n'en gagne
+ *     aucun) ; `ui-standard-ignore-file` ne la désactive pas.
  *
  * Pourquoi un script dédié plutôt qu'une règle ESLint custom : ESLint analyse
  * du JS/TS, pas des classes Tailwind dans un template Vue. Une règle AST
@@ -278,6 +283,135 @@ function checkFormatGnfLocal(relPath, content) {
     return [];
 }
 
+// Astérisques écrits à la main au 19/12/2026 (standard A13), nombre par fichier. Un fichier mis au
+// standard (Label required, IndicateurObligatoire) voit son nombre baisser puis disparaît de la
+// liste ; aucun fichier n'y est ajouté et aucun nombre n'y augmente.
+const ASTERISQUES_MANUELS_EXISTANTS = {
+    'resources/js/components/Depenses/CommandeCarburantField.vue': 1,
+    'resources/js/components/PhoneOtpRegistrationSteps.vue': 4,
+    'resources/js/components/commission/PaiementGroupeDialog.vue': 2,
+    'resources/js/components/contacts/RattachementEntreprise.vue': 1,
+    'resources/js/components/fournisseurs/CreateFournisseurModal.vue': 3,
+    'resources/js/components/payment/PaymentCard.vue': 4,
+    'resources/js/components/rh/CreateFonctionRhModal.vue': 1,
+    'resources/js/components/rh/EmployeDossierFields.vue': 1,
+    'resources/js/components/rh/absences/AbsenceFormDialog.vue': 4,
+    'resources/js/components/users/ValidateAccountModal.vue': 5,
+    'resources/js/pages/Achats/Factures/Show.vue': 1,
+    'resources/js/pages/Achats/Form.vue': 4,
+    'resources/js/pages/Achats/Index.vue': 1,
+    'resources/js/pages/Achats/Show.vue': 2,
+    'resources/js/pages/Cashback/Index.vue': 3,
+    'resources/js/pages/Clients/Show.vue': 1,
+    'resources/js/pages/Clients/partials/ClientForm.vue': 4,
+    'resources/js/pages/Comptabilite/CommissionVente/partials/AjusterCommissionDialog.vue': 1,
+    'resources/js/pages/Comptabilite/Tresorerie/Remises/Show.vue': 1,
+    'resources/js/pages/Comptabilite/Tresorerie/Supports/Index.vue': 16,
+    'resources/js/pages/Contacts/Categories/Index.vue': 1,
+    'resources/js/pages/Contacts/Creer.vue': 2,
+    'resources/js/pages/Contacts/partials/ChampsFonction.vue': 2,
+    'resources/js/pages/Contacts/partials/ModifierIdentiteDialog.vue': 1,
+    'resources/js/pages/Contrats/Create.vue': 4,
+    'resources/js/pages/Contrats/Edit.vue': 4,
+    'resources/js/pages/Contrats/partials/ConditionsContrat.vue': 3,
+    'resources/js/pages/Contrats/partials/PrimesContrat.vue': 5,
+    'resources/js/pages/Depenses/Create.vue': 11,
+    'resources/js/pages/Depenses/Edit.vue': 11,
+    'resources/js/pages/Depenses/Index.vue': 2,
+    'resources/js/pages/Depenses/Show.vue': 2,
+    'resources/js/pages/Depenses/Types/Index.vue': 2,
+    'resources/js/pages/Distributions/Show.vue': 2,
+    'resources/js/pages/Employes/Create.vue': 5,
+    'resources/js/pages/Employes/Edit.vue': 4,
+    'resources/js/pages/Employes/partials/PrimesSalarie.vue': 13,
+    'resources/js/pages/FonctionsRh/Index.vue': 1,
+    'resources/js/pages/Fournisseurs/partials/FournisseurForm.vue': 6,
+    'resources/js/pages/Install/Wizard.vue': 9,
+    'resources/js/pages/Invitations/Accept.vue': 5,
+    'resources/js/pages/Livreurs/partials/EditLivreurDialog.vue': 2,
+    'resources/js/pages/Logistique/Create.vue': 3,
+    'resources/js/pages/Logistique/partials/ChangerDestinationDialog.vue': 2,
+    'resources/js/pages/Logistique/partials/EcartsARegulariser.vue': 2,
+    'resources/js/pages/Logistique/partials/RetourTransfertDialog.vue': 1,
+    'resources/js/pages/MotifsAbsence/Index.vue': 1,
+    'resources/js/pages/Onboarding/Site.vue': 3,
+    'resources/js/pages/Packings/Show.vue': 2,
+    'resources/js/pages/Packings/partials/PackingForm.vue': 5,
+    'resources/js/pages/Prestataires/partials/PrestataireForm.vue': 7,
+    'resources/js/pages/Produits/Categories/Index.vue': 1,
+    'resources/js/pages/Produits/Options/Index.vue': 1,
+    'resources/js/pages/Produits/Types/Index.vue': 1,
+    'resources/js/pages/Produits/partials/AjusterStockModal.vue': 5,
+    'resources/js/pages/Produits/partials/CreateCategorieModal.vue': 1,
+    'resources/js/pages/Produits/partials/CreateOptionCatalogueModal.vue': 1,
+    'resources/js/pages/Produits/partials/OuvrirValorisationModal.vue': 3,
+    'resources/js/pages/Produits/partials/ProduitForm.vue': 10,
+    'resources/js/pages/Produits/partials/VarianteEditModal.vue': 2,
+    'resources/js/pages/Proprietaires/partials/PieceIdentiteSection.vue': 3,
+    'resources/js/pages/Proprietaires/partials/ProprietaireForm.vue': 5,
+    'resources/js/pages/Roles/Create.vue': 1,
+    'resources/js/pages/ServicesRh/Index.vue': 1,
+    'resources/js/pages/Sites/Show.vue': 2,
+    'resources/js/pages/Sites/partials/SiteForm.vue': 2,
+    'resources/js/pages/TransmissionsPaie/Index.vue': 3,
+    'resources/js/pages/TransmissionsPaie/Show.vue': 2,
+    'resources/js/pages/TypeVehicules/Create.vue': 1,
+    'resources/js/pages/TypeVehicules/Edit.vue': 1,
+    'resources/js/pages/TypesRemuneration/Index.vue': 5,
+    'resources/js/pages/Users/Create.vue': 2,
+    'resources/js/pages/Users/partials/UserForm.vue': 7,
+    'resources/js/pages/Vehicules/Propositions/Show.vue': 1,
+    'resources/js/pages/Vehicules/partials/ParrainDialog.vue': 6,
+    'resources/js/pages/Vehicules/partials/VehiculeForm.vue': 6,
+    'resources/js/pages/Ventes/Create.vue': 2,
+    'resources/js/pages/Ventes/Index.vue': 2,
+    'resources/js/pages/Ventes/Show.vue': 3,
+    'resources/js/pages/Ventes/partials/AnnulationExceptionnelleDialog.vue': 1,
+    'resources/js/pages/Ventes/partials/PrecommandeActions.vue': 2,
+    'resources/js/pages/Ventes/partials/RegularisationDialog.vue': 2,
+    'resources/js/pages/Ventes/partials/RetourDialog.vue': 1,
+    'resources/js/pages/auth/Login.vue': 2,
+    'resources/js/pages/client/VehicleProposals.vue': 3,
+    'resources/js/pages/client/Vehicles.vue': 3,
+    'resources/js/pages/settings/CommissionRegles/Index.vue': 2,
+    'resources/js/pages/settings/Organisation.vue': 2,
+    'resources/js/pages/settings/Profile.vue': 2,
+};
+const INDICATEUR_OBLIGATOIRE_PATH =
+    'resources/js/components/IndicateurObligatoire.vue';
+// Balise qui ne contient qu'un astérisque, ou astérisque écrit à la fin d'un libellé.
+const ASTERISQUE_MANUEL_RE =
+    /<(span|sup|strong|b|small|em|i)\b[^>]*>\s*\*\s*<\/\1\s*>|[^\s>*]\s*\*\s*<\/label\s*>/gi;
+
+/** @returns {{line: number, detail: string}[]} */
+function checkAsterisquesManuels(relPath, content) {
+    if (relPath === INDICATEUR_OBLIGATOIRE_PATH) return [];
+
+    const matches = [...content.matchAll(ASTERISQUE_MANUEL_RE)];
+    const tolere = ASTERISQUES_MANUELS_EXISTANTS[relPath] ?? 0;
+
+    if (matches.length > tolere) {
+        return [
+            {
+                line: lineOf(content, matches[tolere].index),
+                detail: `Astérisque de champ obligatoire écrit à la main (${matches.length} dans ce fichier, ${tolere} toléré(s)). Utilise <Label required> ou <IndicateurObligatoire /> (standard A13, docs/developpement/standards.md).`,
+            },
+        ];
+    }
+    if (matches.length < tolere) {
+        return [
+            {
+                line: 1,
+                detail:
+                    matches.length === 0
+                        ? "Ce fichier n'écrit plus d'astérisque à la main : retire son chemin de ASTERISQUES_MANUELS_EXISTANTS dans scripts/check-ui-standards.mjs."
+                        : `Ce fichier n'écrit plus que ${matches.length} astérisque(s) à la main : abaisse son nombre (${tolere}) dans ASTERISQUES_MANUELS_EXISTANTS de scripts/check-ui-standards.mjs.`,
+            },
+        ];
+    }
+    return [];
+}
+
 /** @returns {string[]} absolute paths of .vue files under dir */
 function walkVueFiles(dir) {
     const out = [];
@@ -460,6 +594,15 @@ function main() {
                 });
             }
 
+            for (const hit of checkAsterisquesManuels(relPath, content)) {
+                violations.push({
+                    file: relPath,
+                    line: hit.line,
+                    type: 'required-indicator',
+                    detail: hit.detail,
+                });
+            }
+
             if (IGNORE_FILE_RE.test(content)) continue;
 
             const lines = content.split('\n');
@@ -524,9 +667,19 @@ function main() {
         });
     }
 
+    for (const listed of Object.keys(ASTERISQUES_MANUELS_EXISTANTS)) {
+        if (scannedFiles.has(listed)) continue;
+        violations.push({
+            file: listed,
+            line: 1,
+            type: 'required-indicator',
+            detail: 'Fichier déplacé ou supprimé : retire son chemin de ASTERISQUES_MANUELS_EXISTANTS dans scripts/check-ui-standards.mjs.',
+        });
+    }
+
     if (violations.length === 0) {
         console.log(
-            '✓ Standards UI (StatusDot / DataFilters / ListPageActions / Toast top-right / icône de copie / filtre de période / formatGNF partagé) respectés.',
+            '✓ Standards UI (StatusDot / DataFilters / ListPageActions / Toast top-right / icône de copie / filtre de période / formatGNF partagé / astérisque obligatoire) respectés.',
         );
         return;
     }
@@ -539,7 +692,7 @@ function main() {
     }
     console.error(
         "Si le badge/filtre n'est volontairement PAS un statut/filtre (ex: catégorie, rôle, type), " +
-            'ajoute un commentaire `ui-standard-ignore-file` en haut du fichier. La règle Toast top-right ne peut pas être ignorée.',
+            'ajoute un commentaire `ui-standard-ignore-file` en haut du fichier. Les règles Toast top-right, formatGNF et astérisque obligatoire ne peuvent pas être ignorées.',
     );
     process.exitCode = 1;
 }

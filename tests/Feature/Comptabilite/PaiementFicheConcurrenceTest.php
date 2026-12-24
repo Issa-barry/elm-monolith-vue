@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Pennant\Feature;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\Feature\Concerns\AmorceNumerotationComptable;
 use Tests\Feature\Concerns\HasAdminSetup;
 use Tests\Feature\Concerns\HasCaissesDediees;
@@ -40,6 +41,7 @@ use Tests\TestCase;
 class PaiementFicheConcurrenceTest extends TestCase
 {
     use AmorceNumerotationComptable, HasAdminSetup, HasCaissesDediees, HasOrgAndUser;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const CONNECTION = 'mysql_testing';
 
@@ -66,6 +68,7 @@ class PaiementFicheConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         if (! $this->baseDisponible()) {
             $this->markTestSkipped(

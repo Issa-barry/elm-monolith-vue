@@ -7,9 +7,13 @@ use LogicException;
 
 /**
  * Qualification d'un écart de quantité, commune au chargement et à la réception des ventes et des
- * transferts (ADR 0081) : sens calculé, plafond, répartition entre motifs, traitement. Ne lit ni
- * n'écrit rien en base et ne décide d'aucun mouvement de stock, d'aucune facture ni commission :
- * chaque service d'étape applique ses propres conséquences.
+ * transferts (ADR 0081) : sens calculé, plafond, motif, traitement. Ne lit ni n'écrit rien en base
+ * et ne décide d'aucun mouvement de stock, d'aucune facture ni commission : chaque service d'étape
+ * applique ses propres conséquences.
+ *
+ * Un seul motif choisi par ligne (D8 révisée le 20/12/2026). Les parts posées par le serveur
+ * s'ajoutent à ce motif sans en être : « Non préparé (précommande) » d'une précommande et
+ * « Excédent constaté » d'une réception de transfert.
  */
 final class QualificationEcart
 {
@@ -17,9 +21,10 @@ final class QualificationEcart
     private const TYPES_HERITES_CAUSE = ['casse' => MotifEcart::CASSE, 'perte' => MotifEcart::PERTE];
 
     /**
-     * @param  list<array<string, mixed>>  $parts  parts saisies : motif, quantite, commentaire
+     * @param  list<array<string, mixed>>  $parts  motif choisi (une part au plus) : motif, quantite, commentaire
      * @param  ?int  $plafond  quantité saisissable maximale ; null sans plafond
-     * @param  int  $excedent  excédent physique déclaré à part (réception d'un transfert, ECLOG-010)
+     * @param  int  $excedent  excédent physique de la réception d'un transfert : surplus saisi dans la quantité reçue (au-delà du plafond) ou déclaré à part par une ancienne application (ECLOG-010)
+     * @param  ?SurplusSaisi  $surplus  motif choisi et traitement proposé pour ce surplus ; null pour l'ancien format (« Excédent constaté », sans proposition)
      * @param  int  $nonPrepare  part demandée − préparée d'une précommande, créée par le serveur (ECLOG-006)
      *
      * @throws ValidationException si la saisie ne respecte pas les règles ECLOG
@@ -34,8 +39,9 @@ final class QualificationEcart
         int $excedent = 0,
         ?string $commentaireExcedent = null,
         int $nonPrepare = 0,
+        ?SurplusSaisi $surplus = null,
     ): EcartQualifie {
-        [$erreurs, $resultat] = self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare);
+        [$erreurs, $resultat] = self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare, $surplus);
 
         if ($erreurs !== []) {
             throw ValidationException::withMessages(['statut' => $erreurs]);
@@ -60,8 +66,9 @@ final class QualificationEcart
         int $excedent = 0,
         ?string $commentaireExcedent = null,
         int $nonPrepare = 0,
+        ?SurplusSaisi $surplus = null,
     ): array {
-        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare)[0];
+        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare, $surplus)[0];
     }
 
     /**
@@ -81,8 +88,15 @@ final class QualificationEcart
         int $excedent = 0,
         ?string $commentaireExcedent = null,
         int $nonPrepare = 0,
+        ?SurplusSaisi $surplus = null,
     ): array {
-        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare);
+        return self::analyser($etape, $article, $reference, $saisie, $parts, $plafond, $excedent, $commentaireExcedent, $nonPrepare, $surplus);
+    }
+
+    /** Refus d'une ligne qui envoie plusieurs motifs choisis (D8 révisée le 20/12/2026). */
+    public static function messageUnSeulMotif(string $article): string
+    {
+        return "« {$article} » : un seul motif par ligne ; choisissez le motif de l'écart dans la liste.";
     }
 
     /**
@@ -136,6 +150,7 @@ final class QualificationEcart
         int $excedent,
         ?string $commentaireExcedent,
         int $nonPrepare,
+        ?SurplusSaisi $surplus = null,
     ): array {
         if ($reference < 0) {
             throw new LogicException("Quantité de référence négative pour « {$article} ».");
@@ -158,7 +173,7 @@ final class QualificationEcart
 
         if ($excedent < 0) {
             $erreurs[] = "« {$article} » : l'excédent ne peut pas être négatif.";
-        } elseif ($excedent > 0 && $etape !== EtapeEcart::RECEPTION_TRANSFERT) {
+        } elseif ($excedent > 0 && ! self::surplusHorsQuantite($etape, $surplus)) {
             $erreurs[] = "« {$article} » : un excédent ne se déclare qu'à la réception d'un transfert.";
         }
 
@@ -175,6 +190,9 @@ final class QualificationEcart
 
         if ($sens === SensEcart::CONFORME && $parts !== []) {
             $erreurs[] = "« {$article} » : aucun motif n'est attendu sans écart.";
+        } elseif (count($parts) > 1) {
+            // D8 révisée : jamais de répartition manuelle, même envoyée par un client ancien ou modifié.
+            $erreurs[] = self::messageUnSeulMotif($article);
         } else {
             [$erreursParts, $partsSaisies] = self::analyserParts($etape, $sens, $article, $parts);
             $erreurs = [...$erreurs, ...$erreursParts];
@@ -190,13 +208,12 @@ final class QualificationEcart
             }
         }
 
-        if ($excedent > 0 && $etape === EtapeEcart::RECEPTION_TRANSFERT) {
-            $qualifiees[] = new PartEcart(
-                MotifEcart::EXCEDENT_CONSTATE,
-                $excedent,
-                PartEcart::commentaire($commentaireExcedent),
-                TraitementEcart::A_REGULARISER,
-            );
+        if ($excedent > 0 && self::surplusHorsQuantite($etape, $surplus)) {
+            [$erreursSurplus, $partSurplus] = self::partSurplus($etape, $article, $excedent, $commentaireExcedent, $surplus);
+            $erreurs = [...$erreurs, ...$erreursSurplus];
+            if ($partSurplus !== null) {
+                $qualifiees[] = $partSurplus;
+            }
         }
 
         if ($erreurs !== []) {
@@ -207,6 +224,62 @@ final class QualificationEcart
     }
 
     /**
+     * Surplus porté à part de la quantité de la ligne : excédent d'une réception de transfert (saisi
+     * dans le reçu ou déclaré par une ancienne application), ou surplus refusé par le client à la
+     * réception d'une vente (révision du 20/12/2026).
+     */
+    private static function surplusHorsQuantite(EtapeEcart $etape, ?SurplusSaisi $surplus): bool
+    {
+        return $etape === EtapeEcart::RECEPTION_TRANSFERT
+            || ($etape === EtapeEcart::RECEPTION_VENTE && $surplus !== null);
+    }
+
+    /**
+     * Part du surplus d'une réception de transfert : toujours hors stock et à régulariser, quel que
+     * soit son motif (révision du 20/12/2026). Saisi dans la quantité reçue, il porte le motif choisi
+     * dans la liste des surplus et le traitement proposé par le réceptionnaire ; déclaré à part par
+     * une ancienne application, il reste « Excédent constaté », sans proposition.
+     *
+     * @return array{0: list<string>, 1: ?PartEcart}
+     */
+    private static function partSurplus(EtapeEcart $etape, string $article, int $quantite, ?string $commentaireExcedent, ?SurplusSaisi $surplus): array
+    {
+        if ($surplus === null) {
+            return [[], new PartEcart(MotifEcart::EXCEDENT_CONSTATE, $quantite, PartEcart::commentaire($commentaireExcedent), TraitementEcart::A_REGULARISER, excedent: true)];
+        }
+
+        $erreurs = [];
+        $motif = MotifEcart::tryFrom((string) $surplus->motif);
+        if ($motif === null) {
+            $erreurs[] = "« {$article} » : indiquez le motif du surplus (+{$quantite}).";
+        } elseif (! in_array($motif, MotifEcart::proposes($etape, SensEcart::SURPLUS), true)) {
+            $erreurs[] = "« {$article} » : le motif « {$motif->label()} » n'est pas possible pour un surplus (".$etape->label().').';
+        }
+
+        $traitement = TraitementSurplus::tryFrom((string) $surplus->traitement);
+        $commentaireTraitement = PartEcart::commentaire($surplus->commentaireTraitement);
+        if ($traitement === null || ! in_array($traitement, TraitementSurplus::pour($etape), true)) {
+            $erreurs[] = "« {$article} » : choisissez le traitement du surplus (+{$quantite}) : ".TraitementSurplus::choix($etape).'.';
+        } elseif ($traitement->commentaireObligatoire() && $commentaireTraitement === null) {
+            $erreurs[] = "« {$article} » : justifiez le classement sans suite du surplus.";
+        }
+
+        if ($erreurs !== []) {
+            return [$erreurs, null];
+        }
+
+        return [[], new PartEcart(
+            $motif,
+            $quantite,
+            PartEcart::commentaire($commentaireExcedent),
+            TraitementEcart::A_REGULARISER,
+            excedent: true,
+            traitementPropose: $traitement,
+            commentairePropose: $commentaireTraitement,
+        )];
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $parts
      * @return array{0: list<string>, 1: list<PartEcart>}
      */
@@ -214,7 +287,6 @@ final class QualificationEcart
     {
         $erreurs = [];
         $qualifiees = [];
-        $vus = [];
 
         foreach ($parts as $part) {
             $motif = MotifEcart::tryFrom((string) ($part['motif'] ?? ''));
@@ -235,13 +307,6 @@ final class QualificationEcart
 
                 continue;
             }
-            if (isset($vus[$motif->value])) {
-                $erreurs[] = "« {$article} » : le motif « {$motif->label()} » est indiqué deux fois.";
-
-                continue;
-            }
-            $vus[$motif->value] = true;
-
             $quantite = $part['quantite'] ?? null;
             if (! is_int($quantite) && ! (is_string($quantite) && ctype_digit($quantite))) {
                 $quantite = null;
@@ -252,12 +317,9 @@ final class QualificationEcart
                 continue;
             }
 
+            // ECLOG-005 révisée le 20/12/2026 : le motif suffit, « Autre » compris. Un commentaire
+            // encore envoyé par une ancienne application est gardé tel quel.
             $commentaire = PartEcart::commentaire(isset($part['commentaire']) ? (string) $part['commentaire'] : null);
-            if ($motif->commentaireObligatoire() && $commentaire === null) {
-                $erreurs[] = "« {$article} » : précisez le motif « {$motif->label()} » par un commentaire.";
-
-                continue;
-            }
 
             $qualifiees[] = new PartEcart($motif, (int) $quantite, $commentaire, $traitement, $motif->inventaireAFaire($etape, $sens));
         }

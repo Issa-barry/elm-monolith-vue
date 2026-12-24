@@ -76,6 +76,9 @@ final class JournalEcartsService
                 'commentaire' => $part->commentaire,
                 'traitement' => $part->traitement,
                 'inventaire_a_faire' => $part->inventaireAFaire,
+                'est_excedent' => $part->excedent,
+                'traitement_propose' => $part->traitementPropose,
+                'traitement_propose_commentaire' => $part->commentairePropose,
                 'regularisation_statut' => $part->traitement === TraitementEcart::A_REGULARISER
                     ? EcartRepartition::REGULARISATION_EN_ATTENTE
                     : null,

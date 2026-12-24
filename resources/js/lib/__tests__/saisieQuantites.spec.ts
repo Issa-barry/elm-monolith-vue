@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
     type CatalogueMotifsEcart,
     calculerEcart,
-    ecartsRepartis,
+    commentaireEnvoye,
     ecartsSaisis,
+    erreurPlafond,
     erreursSaisie,
-    excedentEnvoye,
+    erreursTraitements,
     formaterEcart,
     libelleSens,
     motifObligatoire,
     motifsProposes,
     qualifierEcart,
     quantiteAQualifier,
-    resteARepartir,
+    surplusDeLigne,
+    traitementEnvoye,
 } from '../saisieQuantites';
 
 describe('saisieQuantites', () => {
@@ -60,33 +62,35 @@ describe('saisieQuantites', () => {
         expect(motifsProposes(catalogue, 'reception_vente', 2)).toEqual([]);
     });
 
-    it("attribue tout l'écart à qualifier au motif choisi", () => {
-        expect(ecartsSaisis(-5, 'casse', '  ')).toEqual([
-            { motif: 'casse', quantite: 5, commentaire: null },
+    it("attribue tout l'écart à qualifier au motif choisi, sans commentaire par ligne", () => {
+        expect(ecartsSaisis(-5, 'casse')).toEqual([
+            { motif: 'casse', quantite: 5 },
         ]);
-        expect(ecartsSaisis(4, 'ajout_demande', ' Dépôt ')).toEqual([
-            { motif: 'ajout_demande', quantite: 4, commentaire: 'Dépôt' },
+        expect(ecartsSaisis(4, 'ajout_demande')).toEqual([
+            { motif: 'ajout_demande', quantite: 4 },
         ]);
-        expect(ecartsSaisis(-50, 'casse', '', 40)).toEqual([
-            { motif: 'casse', quantite: 10, commentaire: null },
+        expect(ecartsSaisis(-5, 'autre')).toEqual([
+            { motif: 'autre', quantite: 5 },
         ]);
-        expect(ecartsSaisis(0, 'casse', '')).toEqual([]);
-        expect(ecartsSaisis(-5, null, '')).toEqual([]);
+        expect(ecartsSaisis(0, 'casse')).toEqual([]);
+        expect(ecartsSaisis(-5, null)).toEqual([]);
     });
 
-    it('signale chaque quantité vide, chaque écart sans motif et « Autre » sans commentaire', () => {
+    it('n’envoie le commentaire général que s’il est renseigné', () => {
+        expect(commentaireEnvoye('')).toEqual({});
+        expect(commentaireEnvoye('   ')).toEqual({});
+        expect(commentaireEnvoye(' Client absent ')).toEqual({
+            commentaire: 'Client absent',
+        });
+    });
+
+    it('signale chaque quantité vide et chaque écart sans motif ; « Autre » suffit (ECLOG-005 révisée)', () => {
         expect(
             erreursSaisie([
                 { article: 'Vide', quantite: null, ecart: null, motif: 'x' },
                 { article: 'Conforme', quantite: 5, ecart: 0, motif: null },
                 { article: 'Sans motif', quantite: 0, ecart: -5, motif: null },
-                {
-                    article: 'Autre',
-                    quantite: 3,
-                    ecart: -2,
-                    motif: 'autre',
-                    commentaire: '  ',
-                },
+                { article: 'Autre', quantite: 3, ecart: -2, motif: 'autre' },
                 {
                     article: 'Motivé',
                     quantite: 6,
@@ -100,120 +104,182 @@ describe('saisieQuantites', () => {
                     motif: null,
                     nonPrepare: 40,
                 },
+                { article: 'Négatif', quantite: -1, ecart: -6, motif: 'x' },
+                { article: 'Invalide', quantite: NaN, ecart: NaN, motif: 'x' },
             ]),
         ).toEqual([
             '« Vide » : saisissez la quantité (0 est accepté).',
             "« Sans motif » : indiquez le motif de l'écart (-5).",
-            '« Autre » : précisez le motif « Autre » par un commentaire.',
+            '« Négatif » : la quantité doit être un nombre positif ou nul.',
+            '« Invalide » : la quantité doit être un nombre positif ou nul.',
         ]);
     });
 
-    const part = (
-        motif: string | null,
-        quantite: number | null,
-        commentaire = '',
-    ) => ({
-        motif,
-        quantite,
-        commentaire,
-    });
-
-    it('répartit l’écart entre plusieurs motifs, un seul motif couvrant tout l’écart', () => {
-        expect(ecartsRepartis(-10, [part('casse', 3, ' x ')])).toEqual([
-            { motif: 'casse', quantite: 10, commentaire: 'x' },
+    it('un seul motif par ligne : il couvre tout l’écart à qualifier (D8 révisée)', () => {
+        expect(ecartsSaisis(-10, 'casse')).toHaveLength(1);
+        // Précommande : la part non préparée reste posée par le serveur, le motif couvre le reste.
+        expect(ecartsSaisis(-50, 'casse', 40)).toEqual([
+            { motif: 'casse', quantite: 10 },
         ]);
-        expect(
-            ecartsRepartis(-10, [part('casse', 7), part('autre', 3, ' Vol ')]),
-        ).toEqual([
-            { motif: 'casse', quantite: 7, commentaire: null },
-            { motif: 'autre', quantite: 3, commentaire: 'Vol' },
-        ]);
-        // Précommande : la part non préparée reste au serveur, la répartition couvre le reste.
-        expect(
-            ecartsRepartis(-50, [part('casse', 6), part('autre', 4, 'x')], 40),
-        ).toHaveLength(2);
-        expect(ecartsRepartis(0, [part('casse', 7), part('autre', 3)])).toEqual(
-            [],
-        );
+        expect(ecartsSaisis(-50, 'casse', 50)).toEqual([]);
     });
 
-    it('calcule le reste à répartir, nul avec un seul motif', () => {
-        expect(resteARepartir(-10, [part('casse', null)])).toBe(0);
-        expect(resteARepartir(-10, [part('casse', 7), part(null, null)])).toBe(
-            3,
-        );
-        expect(resteARepartir(-10, [part('casse', 8), part('autre', 4)])).toBe(
-            -2,
-        );
-        expect(
-            resteARepartir(-50, [part('casse', 6), part('autre', 2)], 40),
-        ).toBe(2);
-    });
-
-    it('n’envoie l’excédent que s’il est déclaré avec une quantité', () => {
-        expect(excedentEnvoye(null)).toEqual({});
-        expect(excedentEnvoye({ quantite: null, commentaire: 'x' })).toEqual(
-            {},
-        );
-        expect(excedentEnvoye({ quantite: 3, commentaire: '  ' })).toEqual({
-            quantite_excedent: 3,
-            commentaire_excedent: null,
-        });
-        expect(
-            excedentEnvoye({ quantite: 2, commentaire: ' Bidons ' }),
-        ).toEqual({
-            quantite_excedent: 2,
-            commentaire_excedent: 'Bidons',
-        });
-    });
-
-    it('contrôle chaque part d’une répartition et l’excédent ouvert', () => {
-        const ligne = (parts: ReturnType<typeof part>[]) => ({
-            article: 'Pack',
-            quantite: 0,
-            ecart: -10,
-            motif: parts[0].motif,
-            commentaire: parts[0].commentaire,
-            parts,
+    // Révision du 20/12/2026 : à la réception d'un transfert, le reçu peut dépasser le chargé net ;
+    // le surplus est calculé (jamais ressaisi), qualifié par son motif puis reçoit un traitement.
+    describe('surplus de réception', () => {
+        const surplus = (
+            quantite: number | null,
+            plafond: number,
+            motif: string | null = 'erreur_chargement',
+        ) => ({
+            article: 'Pack 500 ml',
+            quantite,
+            ecart: quantite === null ? null : quantite - plafond,
+            motif,
+            plafond,
+            detailPlafond: 'chargé ' + plafond,
+            surplusATraiter: true,
         });
 
-        expect(
-            erreursSaisie([ligne([part('casse', 7), part(null, 3)])]),
-        ).toEqual([
-            "« Pack » : indiquez le motif de chaque part de l'écart (-10).",
-        ]);
-        expect(
-            erreursSaisie([
-                ligne([part('casse', 7), part('autre', null, 'x')]),
-            ]),
-        ).toEqual([
-            '« Pack » : indiquez la quantité de chaque motif (au moins 1).',
-        ]);
-        expect(
-            erreursSaisie([ligne([part('casse', 7), part('autre', 3)])]),
-        ).toEqual([
-            '« Pack » : précisez le motif « Autre » par un commentaire.',
-        ]);
-        expect(
-            erreursSaisie([ligne([part('casse', 6), part('autre', 3, 'x')])]),
-        ).toEqual([
-            '« Pack » : les motifs couvrent 9 sur 10 à qualifier (écart -10).',
-        ]);
-        expect(
-            erreursSaisie([ligne([part('casse', 7), part('autre', 3, 'x')])]),
-        ).toEqual([]);
-        expect(
-            erreursSaisie([
-                {
-                    article: 'Pack',
-                    quantite: 10,
-                    ecart: 0,
+        it('calcule le surplus sans ressaisie, nul sans dépassement', () => {
+            expect(surplusDeLigne(surplus(8, 5))).toBe(3);
+            expect(surplusDeLigne(surplus(5, 5))).toBe(0);
+            expect(surplusDeLigne(surplus(3, 5))).toBe(0);
+            expect(surplusDeLigne(surplus(null, 5))).toBe(0);
+            expect(
+                surplusDeLigne({ ...surplus(8, 5), surplusATraiter: false }),
+            ).toBe(0);
+        });
+
+        it('ne refuse pas le dépassement mais exige le motif du surplus', () => {
+            expect(erreurPlafond(surplus(8, 5))).toBeNull();
+            expect(erreursSaisie([surplus(8, 5)])).toEqual([]);
+            expect(erreursSaisie([surplus(8, 5, null)])).toHaveLength(1);
+        });
+
+        it('exige un traitement, et une justification pour un classement', () => {
+            expect(erreursTraitements([surplus(8, 5)])).toEqual([
+                '« Pack 500 ml » : choisissez le traitement du surplus (+3).',
+            ]);
+            expect(
+                erreursTraitements([
+                    {
+                        ...surplus(8, 5),
+                        traitement: 'classer',
+                        justification: ' ',
+                    },
+                ]),
+            ).toEqual([
+                '« Pack 500 ml » : justifiez le classement sans suite du surplus.',
+            ]);
+            expect(
+                erreursTraitements([
+                    { ...surplus(8, 5), traitement: 'retourner' },
+                    surplus(5, 5),
+                ]),
+            ).toEqual([]);
+        });
+
+        it('n’envoie le traitement que pour une ligne en surplus', () => {
+            expect(
+                traitementEnvoye({ ...surplus(5, 5), traitement: 'conserver' }),
+            ).toEqual({});
+            expect(traitementEnvoye(surplus(8, 5))).toEqual({});
+            expect(
+                traitementEnvoye({ ...surplus(8, 5), traitement: 'conserver' }),
+            ).toEqual({ traitement_surplus: 'conserver' });
+            expect(
+                traitementEnvoye({
+                    ...surplus(8, 5),
+                    traitement: 'classer',
+                    justification: ' Bidons offerts ',
+                }),
+            ).toEqual({
+                traitement_surplus: 'classer',
+                commentaire_surplus: 'Bidons offerts',
+            });
+        });
+    });
+
+    // ECLOG-003 : hors surplus de réception, une quantité au-delà du plafond de l'étape est refusée.
+    describe('plafond de l’étape', () => {
+        const reception = (
+            quantite: number | null,
+            plafond: number,
+            detailPlafond: string,
+        ) => ({
+            article: 'Pack 500 ml',
+            quantite,
+            ecart: quantite === null ? null : quantite - plafond,
+            motif: null,
+            plafond,
+            detailPlafond,
+        });
+
+        it.each([
+            [5, 5, 'chargé 5', null],
+            [
+                7,
+                5,
+                'chargé 5',
+                '« Pack 500 ml » : 7 saisis, au plus 5 autorisés (chargé 5).',
+            ],
+            [
+                10,
+                5,
+                'chargé 5',
+                '« Pack 500 ml » : 10 saisis, au plus 5 autorisés (chargé 5).',
+            ],
+            [
+                8,
+                7,
+                'chargé 10, retourné 3',
+                '« Pack 500 ml » : 8 saisis, au plus 7 autorisés (chargé 10, retourné 3).',
+            ],
+            [7, 7, 'chargé 10, retourné 3', null],
+        ])(
+            'reçu %s pour un plafond de %s (%s)',
+            (quantite, plafond, detail, attendu) => {
+                const ligne = reception(quantite, plafond, detail);
+                expect(erreurPlafond(ligne)).toBe(attendu);
+                // Au-delà du plafond, seul ce message est donné : aucun motif n'est demandé.
+                expect(erreursSaisie([ligne])).toEqual(
+                    attendu === null ? [] : [attendu],
+                );
+            },
+        );
+
+        it('nomme le détail du plafond ; sans plafond ou sans quantité, rien', () => {
+            expect(
+                erreurPlafond({
+                    article: 'Bidon',
+                    quantite: 510,
+                    ecart: 10,
                     motif: null,
-                    excedent: { quantite: null, commentaire: '' },
-                },
-            ]),
-        ).toEqual([
-            "« Pack » : indiquez la quantité de l'excédent (au moins 1), ou retirez-le.",
-        ]);
+                    plafond: 500,
+                    detailPlafond: 'préparé 500',
+                }),
+            ).toBe(
+                '« Bidon » : 510 saisis, au plus 500 autorisés (préparé 500).',
+            );
+            expect(
+                erreurPlafond({
+                    article: 'Bidon',
+                    quantite: 510,
+                    ecart: 10,
+                    motif: null,
+                    plafond: null,
+                }),
+            ).toBeNull();
+            expect(
+                erreurPlafond({
+                    article: 'Bidon',
+                    quantite: null,
+                    ecart: null,
+                    motif: null,
+                    plafond: 5,
+                }),
+            ).toBeNull();
+        });
     });
 });

@@ -19,7 +19,10 @@ use App\Services\Tresorerie\DetteInterAgencesService;
 use App\Services\Tresorerie\MoyensEncaissementResolver;
 use App\Services\VehiculeCapaciteService;
 use App\Services\Ventes\Regularisation\RegularisationVenteService;
+use App\Services\Ventes\SurplusVenteService;
+use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\MotifEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use App\Support\Ventes\CommandeVenteCommissionStatus;
 use App\Support\Ventes\PrecommandeEcran;
 use Illuminate\Support\Collection;
@@ -156,6 +159,10 @@ class ShowCommandeVenteController extends Controller
             'motifs_retour' => MotifRetourCommande::options(),
             // Motifs d'écart proposés selon l'étape et le sens calculé (ADR 0081).
             'motifs_ecart' => MotifEcart::catalogue(),
+            // Surplus de réception : accepté ou refusé par le client ; un refus reste à régulariser
+            // jusqu'à l'arrivée au site et bloque le véhicule, jamais l'encaissement (21/12/2026).
+            'traitements_surplus' => TraitementSurplus::options(EtapeEcart::RECEPTION_VENTE),
+            'surplus_refuses' => SurplusVenteService::pourFiche($commande, $user),
             'commande' => [
                 'id' => $commande->id,
                 'reference' => $commande->reference,

@@ -2,8 +2,10 @@
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import { useFlashToast } from '@/composables/useFlashToast';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { ENTETE_CLE_OPERATION, useCleOperation } from '@/lib/cleOperation';
 import { formatGNF } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
@@ -22,7 +24,7 @@ import Dialog from 'primevue/dialog';
 import ListeDeroulante from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 interface Ligne {
     id: string;
@@ -77,6 +79,15 @@ interface Sortie {
         le: string;
         motif?: string;
     }[];
+    historique: {
+        id: string;
+        le: string;
+        par: string | null;
+        action: string;
+        statut_avant: string | null;
+        statut_apres: string | null;
+        detail: string;
+    }[];
     lignes: Ligne[];
     retours: Retour[];
     actions: {
@@ -119,8 +130,31 @@ function refus(errors: Record<string, string>) {
     });
 }
 
+// Ce qui manque pour envoyer une fenêtre (standards A14) : son bouton reste désactivé tant que la
+// liste n'est pas vide, et la liste est affichée. Mêmes bornes que le serveur, qui recontrôle tout.
+const MOTIF_MAX = 500;
+function manquesMotif(motif: string, libelle: string): string[] {
+    const saisi = motif.trim();
+    if (!saisi) return [libelle];
+    return [...saisi].length > MOTIF_MAX
+        ? [`${libelle} (${MOTIF_MAX} caractères au plus)`]
+        : [];
+}
+function manquesDate(date: string, libelle: string): string[] {
+    return !date || date > aujourdhui()
+        ? [`${libelle} (aujourd'hui au plus tard)`]
+        : [];
+}
+
+// Clés d'idempotence (ADR 0069) : une par ouverture de fenêtre, la même pour un double clic ou un
+// rejeu ; le serveur rend alors le résultat d'origine au lieu d'un refus.
+const cleValider = useCleOperation();
+const cleRemettre = useCleOperation();
+const cleAnnuler = useCleOperation();
+
 // ── Valider ─────────────────────────────────────────────────────────────────
 const validerOuvert = ref(false);
+watch(validerOuvert, (ouvert) => ouvert && cleValider.reinitialiser());
 const validationEnCours = ref(false);
 function valider() {
     validationEnCours.value = true;
@@ -128,6 +162,9 @@ function valider() {
         `${url.value}/valider`,
         {},
         {
+            headers: {
+                [ENTETE_CLE_OPERATION]: cleValider.pour({ valider: url.value }),
+            },
             preserveScroll: true,
             onSuccess: () => (validerOuvert.value = false),
             onError: (errors) => {
@@ -141,9 +178,17 @@ function valider() {
 
 // ── Remettre ────────────────────────────────────────────────────────────────
 const remettreOuvert = ref(false);
+watch(remettreOuvert, (ouvert) => ouvert && cleRemettre.reinitialiser());
 const remettreForm = useForm({ date_remise: aujourdhui() });
+useEffacerErreursALaSaisie(remettreForm);
+const remettreACompleter = computed(() =>
+    manquesDate(remettreForm.date_remise, 'date de remise'),
+);
 function remettre() {
     remettreForm.patch(`${url.value}/remettre`, {
+        headers: {
+            [ENTETE_CLE_OPERATION]: cleRemettre.pour(remettreForm.data()),
+        },
         preserveScroll: true,
         onSuccess: () => (remettreOuvert.value = false),
         onError: (errors) => {
@@ -157,9 +202,17 @@ function remettre() {
 
 // ── Annuler ─────────────────────────────────────────────────────────────────
 const annulerOuvert = ref(false);
+watch(annulerOuvert, (ouvert) => ouvert && cleAnnuler.reinitialiser());
 const annulerForm = useForm({ motif: '' });
+useEffacerErreursALaSaisie(annulerForm);
+const annulerACompleter = computed(() =>
+    manquesMotif(annulerForm.motif, 'motif d’annulation'),
+);
 function annuler() {
     annulerForm.patch(`${url.value}/annuler`, {
+        headers: {
+            [ENTETE_CLE_OPERATION]: cleAnnuler.pour(annulerForm.data()),
+        },
         preserveScroll: true,
         onSuccess: () => {
             annulerOuvert.value = false;
@@ -190,7 +243,35 @@ const retourForm = useForm({
     date: aujourdhui(),
     motif: '',
 });
+useEffacerErreursALaSaisie(retourForm);
+const quantiteRetournable = computed(
+    () =>
+        props.sortie.lignes.find((l) => l.id === retourForm.ligne_id)
+            ?.retournable ?? null,
+);
+const retourACompleter = computed<string[]>(() => {
+    const manques: string[] = [];
+    const { ligne_id, quantite, date, motif } = retourForm;
+    if (!ligne_id) manques.push('pièce');
+    if (!Number.isInteger(quantite) || quantite < 1)
+        manques.push('quantité (au moins 1)');
+    else if (
+        quantiteRetournable.value !== null &&
+        quantite > quantiteRetournable.value
+    )
+        manques.push(`quantité (${quantiteRetournable.value} au plus)`);
+
+    return [
+        ...manques,
+        ...manquesDate(date, 'date'),
+        ...manquesMotif(motif, 'motif'),
+    ];
+});
+// Clé d'idempotence du retour (ADR 0069) : un double clic renvoie la même, le serveur n'enregistre
+// qu'un retour ; une nouvelle fenêtre ou une saisie changée donne une nouvelle clé.
+const cleRetour = useCleOperation();
 function ouvrirRetour() {
+    cleRetour.reinitialiser();
     retourForm.reset();
     retourForm.clearErrors();
     if (lignesRetournables.value.length === 1) {
@@ -200,6 +281,7 @@ function ouvrirRetour() {
 }
 function enregistrerRetour() {
     retourForm.post(`${url.value}/retours`, {
+        headers: { [ENTETE_CLE_OPERATION]: cleRetour.pour(retourForm.data()) },
         preserveScroll: true,
         onSuccess: () => (retourOuvert.value = false),
         onError: (errors) => {
@@ -211,6 +293,23 @@ function enregistrerRetour() {
         },
     });
 }
+
+// « Demandée → Validée », ou le seul statut quand l'étape ne le change pas.
+function statutEvenement(e: Sortie['historique'][number]): string {
+    return e.statut_avant && e.statut_avant !== e.statut_apres
+        ? `${e.statut_avant} → ${e.statut_apres}`
+        : (e.statut_apres ?? '');
+}
+
+// Action choisie dans le menu de la liste (« ?action=valider »…) : ouverte si elle est permise.
+onMounted(() => {
+    const action = new URLSearchParams(window.location.search).get('action');
+    const actions = props.sortie.actions;
+    if (action === 'valider' && actions.valider) validerOuvert.value = true;
+    if (action === 'remettre' && actions.remettre) remettreOuvert.value = true;
+    if (action === 'annuler' && actions.annuler) annulerOuvert.value = true;
+    if (action === 'retour' && actions.retour) ouvrirRetour();
+});
 
 function montant(valeur: number | null): string {
     return valeur === null ? '—' : formatGNF(valeur);
@@ -536,6 +635,55 @@ function montant(valeur: number | null): string {
                     </tbody>
                 </table>
             </div>
+
+            <section
+                class="overflow-x-auto rounded-xl border bg-card shadow-sm"
+                data-testid="historique-sortie"
+            >
+                <h2 class="border-b px-4 py-3 text-sm font-semibold">
+                    Historique
+                </h2>
+                <table class="w-full min-w-[720px] text-sm">
+                    <thead
+                        class="border-b bg-muted/40 text-left text-xs text-muted-foreground"
+                    >
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Date et heure</th>
+                            <th class="px-4 py-2 font-medium">Utilisateur</th>
+                            <th class="px-4 py-2 font-medium">Action</th>
+                            <th class="px-4 py-2 font-medium">Statut</th>
+                            <th class="px-4 py-2 font-medium">Détail</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr
+                            v-for="evenement in sortie.historique"
+                            :key="evenement.id"
+                            class="align-top"
+                        >
+                            <td
+                                class="px-4 py-2 whitespace-nowrap tabular-nums"
+                            >
+                                {{ evenement.le }}
+                            </td>
+                            <td class="px-4 py-2">
+                                {{ evenement.par ?? '—' }}
+                            </td>
+                            <td class="px-4 py-2 font-medium">
+                                {{ evenement.action }}
+                            </td>
+                            <td
+                                class="px-4 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                            >
+                                {{ statutEvenement(evenement) }}
+                            </td>
+                            <td class="px-4 py-2 text-muted-foreground">
+                                {{ evenement.detail }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
         </div>
 
         <Dialog
@@ -577,11 +725,12 @@ function montant(valeur: number | null): string {
                 Le stock du site sera diminué des quantités de la sortie, au
                 coût moyen du moment.
             </p>
-            <Label for="date-remise" class="mb-1.5 block text-sm"
+            <Label for="date-remise" class="mb-1.5 text-sm" required
                 >Date de remise</Label
             >
             <input
                 id="date-remise"
+                required
                 v-model="remettreForm.date_remise"
                 type="date"
                 :max="aujourdhui()"
@@ -593,6 +742,13 @@ function montant(valeur: number | null): string {
             >
                 {{ remettreForm.errors.date_remise }}
             </p>
+            <p
+                v-if="remettreACompleter.length > 0"
+                class="mt-4 text-right text-xs text-muted-foreground"
+                data-testid="remettre-a-completer"
+            >
+                À compléter : {{ remettreACompleter.join(', ') }}.
+            </p>
             <template #footer>
                 <Button
                     variant="outline"
@@ -600,7 +756,12 @@ function montant(valeur: number | null): string {
                     @click="remettreOuvert = false"
                     >Fermer</Button
                 >
-                <Button :disabled="remettreForm.processing" @click="remettre">
+                <Button
+                    :disabled="
+                        remettreForm.processing || remettreACompleter.length > 0
+                    "
+                    @click="remettre"
+                >
                     <span
                         v-if="remettreForm.processing"
                         class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
@@ -617,11 +778,12 @@ function montant(valeur: number | null): string {
             :closable="!annulerForm.processing"
             :style="{ width: '480px', maxWidth: '95vw' }"
         >
-            <Label for="motif-annulation" class="mb-1.5 block text-sm"
+            <Label for="motif-annulation" class="mb-1.5 text-sm" required
                 >Motif d’annulation</Label
             >
             <Textarea
                 id="motif-annulation"
+                required
                 v-model="annulerForm.motif"
                 rows="3"
                 class="w-full"
@@ -633,6 +795,13 @@ function montant(valeur: number | null): string {
             >
                 {{ annulerForm.errors.motif }}
             </p>
+            <p
+                v-if="annulerACompleter.length > 0"
+                class="mt-4 text-right text-xs text-muted-foreground"
+                data-testid="annuler-a-completer"
+            >
+                À compléter : {{ annulerACompleter.join(', ') }}.
+            </p>
             <template #footer>
                 <Button
                     variant="outline"
@@ -642,7 +811,9 @@ function montant(valeur: number | null): string {
                 >
                 <Button
                     variant="destructive"
-                    :disabled="annulerForm.processing"
+                    :disabled="
+                        annulerForm.processing || annulerACompleter.length > 0
+                    "
                     @click="annuler"
                 >
                     <span
@@ -666,7 +837,7 @@ function montant(valeur: number | null): string {
             </p>
             <div class="space-y-4">
                 <div>
-                    <Label for="retour-ligne" class="mb-1.5 block text-sm"
+                    <Label for="retour-ligne" class="mb-1.5 text-sm" required
                         >Pièce</Label
                     >
                     <ListeDeroulante
@@ -678,6 +849,7 @@ function montant(valeur: number | null): string {
                         placeholder="Choisir la pièce"
                         class="w-full"
                         :invalid="!!retourForm.errors.ligne_id"
+                        :pt="{ label: { 'aria-required': 'true' } }"
                     />
                     <p
                         v-if="retourForm.errors.ligne_id"
@@ -690,14 +862,17 @@ function montant(valeur: number | null): string {
                     <div>
                         <Label
                             for="retour-quantite"
-                            class="mb-1.5 block text-sm"
+                            class="mb-1.5 text-sm"
+                            required
                             >Quantité</Label
                         >
                         <input
                             id="retour-quantite"
+                            required
                             v-model.number="retourForm.quantite"
                             type="number"
                             min="1"
+                            :max="quantiteRetournable ?? undefined"
                             step="1"
                             class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                         />
@@ -709,11 +884,12 @@ function montant(valeur: number | null): string {
                         </p>
                     </div>
                     <div>
-                        <Label for="retour-date" class="mb-1.5 block text-sm"
+                        <Label for="retour-date" class="mb-1.5 text-sm" required
                             >Date</Label
                         >
                         <input
                             id="retour-date"
+                            required
                             v-model="retourForm.date"
                             type="date"
                             :max="aujourdhui()"
@@ -728,11 +904,12 @@ function montant(valeur: number | null): string {
                     </div>
                 </div>
                 <div>
-                    <Label for="retour-motif" class="mb-1.5 block text-sm"
+                    <Label for="retour-motif" class="mb-1.5 text-sm" required
                         >Motif</Label
                     >
                     <Textarea
                         id="retour-motif"
+                        required
                         v-model="retourForm.motif"
                         rows="2"
                         class="w-full"
@@ -746,6 +923,13 @@ function montant(valeur: number | null): string {
                     </p>
                 </div>
             </div>
+            <p
+                v-if="retourACompleter.length > 0"
+                class="mt-4 text-right text-xs text-muted-foreground"
+                data-testid="retour-a-completer"
+            >
+                À compléter : {{ retourACompleter.join(', ') }}.
+            </p>
             <template #footer>
                 <Button
                     variant="outline"
@@ -754,7 +938,9 @@ function montant(valeur: number | null): string {
                     >Fermer</Button
                 >
                 <Button
-                    :disabled="retourForm.processing"
+                    :disabled="
+                        retourForm.processing || retourACompleter.length > 0
+                    "
                     @click="enregistrerRetour"
                 >
                     <span

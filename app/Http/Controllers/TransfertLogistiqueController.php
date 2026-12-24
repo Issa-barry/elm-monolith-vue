@@ -26,10 +26,12 @@ use App\Services\Commission\CommissionPartageLivraisonCategorieChecker;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\VehiculeCapaciteService;
+use App\Services\Vehicules\BlocageSurplusVehiculeService;
 use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Periodes\Periode;
 use App\Support\Stock\Ecarts\FicheRegularisations;
 use App\Support\Stock\Ecarts\MotifEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -226,6 +228,8 @@ class TransfertLogistiqueController extends Controller
             'can_create' => auth()->user()->can('create', TransfertLogistique::class),
             // Motifs d'écart proposés selon l'étape et le sens calculé (ADR 0081).
             'motifs_ecart' => MotifEcart::catalogue(),
+            // Traitements proposables pour un surplus de réception (révision du 20/12/2026).
+            'traitements_surplus' => TraitementSurplus::options(),
         ]);
     }
 
@@ -301,22 +305,7 @@ class TransfertLogistiqueController extends Controller
                 ->select('id', 'nom')
                 ->orderBy('nom')
                 ->get(),
-            'vehicules' => Vehicule::where('organization_id', $orgId)
-                ->where('is_active', true)
-                ->livraisonLogistique()
-                ->with(['equipe:id,vehicule_id', 'capacites.categorie'])
-                ->select('id', 'nom_vehicule', 'immatriculation', 'type_vehicule_id')
-                ->get()
-                ->map(fn ($v) => [
-                    'id' => $v->id,
-                    'nom_vehicule' => $v->nom_vehicule,
-                    'immatriculation' => $v->immatriculation,
-                    'equipe_livraison_id' => $v->equipe?->id,
-                    'equipe_nom' => $v->equipe ? $v->nom_vehicule : null,
-                    // Plafonds par catégorie de produit, propres à ce véhicule — même calcul que le
-                    // contrôle serveur (VehiculeCapaciteService). Vide = véhicule non limité.
-                    'capacites' => $this->vehiculeCapaciteService->capacitesParCategorieAvecNoms($v),
-                ]),
+            'vehicules' => $this->vehiculesProposes($orgId),
             'equipes' => EquipeLivraison::with('vehicule:id,nom_vehicule')
                 ->where('organization_id', $orgId)
                 ->where('is_active', true)
@@ -326,6 +315,36 @@ class TransfertLogistiqueController extends Controller
                 ->values(),
             'produits' => $this->produitsAvecStock($orgId),
         ]);
+    }
+
+    /**
+     * Véhicules proposés à la création et à la modification d'un transfert. Un véhicule bloqué par un
+     * surplus reste dans la liste, avec la raison du blocage (ADR 0081).
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function vehiculesProposes(string $orgId): Collection
+    {
+        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
+
+        return Vehicule::where('organization_id', $orgId)
+            ->where('is_active', true)
+            ->livraisonLogistique()
+            ->with(['equipe:id,vehicule_id', 'capacites.categorie'])
+            ->select('id', 'nom_vehicule', 'immatriculation', 'type_vehicule_id')
+            ->get()
+            ->toBase()
+            ->map(fn (Vehicule $v) => [
+                'id' => $v->id,
+                'nom_vehicule' => $v->nom_vehicule,
+                'immatriculation' => $v->immatriculation,
+                'equipe_livraison_id' => $v->equipe?->id,
+                'equipe_nom' => $v->equipe ? $v->nom_vehicule : null,
+                // Plafonds par catégorie de produit, propres à ce véhicule — même calcul que le
+                // contrôle serveur (VehiculeCapaciteService). Vide = véhicule non limité.
+                'capacites' => $this->vehiculeCapaciteService->capacitesParCategorieAvecNoms($v),
+                'blocage_surplus' => $blocages->get($v->id),
+            ]);
     }
 
     // ── Store ─────────────────────────────────────────────────────────────────
@@ -389,6 +408,7 @@ class TransfertLogistiqueController extends Controller
             }
         }
 
+        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
         $this->ensureQuantiteMatchesVehiculeCapacity($data);
         $this->ensurePartageLivraisonCategorieConfigure($data, $orgId);
 
@@ -499,6 +519,7 @@ class TransfertLogistiqueController extends Controller
             'contexte' => $contexte,
             'statuts' => StatutTransfert::options(),
             'motifs_ecart' => MotifEcart::catalogue(),
+            'traitements_surplus' => TraitementSurplus::options(),
             // Écarts à régulariser, décisions et compensations (ADR 0081, REGUL-001 à 006).
             'regularisations' => FicheRegularisations::pour($transfert_logistique, $user),
             'can_avancer' => $user->can('avancerStatut', $transfert_logistique),
@@ -547,19 +568,7 @@ class TransfertLogistiqueController extends Controller
             'site_source' => $siteSourceModel ? ['id' => $siteSourceModel->id, 'nom' => $siteSourceModel->nom] : null,
             'is_admin' => false,
             'sites' => Site::where('organization_id', $orgId)->select('id', 'nom')->orderBy('nom')->get(),
-            'vehicules' => Vehicule::where('organization_id', $orgId)->where('is_active', true)
-                ->livraisonLogistique()
-                ->with(['equipe:id,vehicule_id', 'capacites.categorie'])
-                ->select('id', 'nom_vehicule', 'immatriculation', 'type_vehicule_id')
-                ->get()
-                ->map(fn ($v) => [
-                    'id' => $v->id,
-                    'nom_vehicule' => $v->nom_vehicule,
-                    'immatriculation' => $v->immatriculation,
-                    'equipe_livraison_id' => $v->equipe?->id,
-                    'equipe_nom' => $v->equipe ? $v->nom_vehicule : null,
-                    'capacites' => $this->vehiculeCapaciteService->capacitesParCategorieAvecNoms($v),
-                ]),
+            'vehicules' => $this->vehiculesProposes($orgId),
             'equipes' => EquipeLivraison::with('vehicule:id,nom_vehicule')
                 ->where('organization_id', $orgId)
                 ->where('is_active', true)
@@ -605,6 +614,7 @@ class TransfertLogistiqueController extends Controller
             return back()->withErrors(['site_destination_id' => 'Le site destination doit être différent du site source.']);
         }
 
+        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
         $this->ensureQuantiteMatchesVehiculeCapacity($data);
 
         DB::transaction(function () use ($data, $transfert_logistique) {
