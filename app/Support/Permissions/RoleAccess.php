@@ -29,7 +29,13 @@ final class RoleAccess
      */
     public static function isProtected(Role $role): bool
     {
-        return $role->name === 'super_admin';
+        return self::isProtectedName($role->name);
+    }
+
+    /** Même définition, à partir du `name` technique (saisie d'un formulaire, règle par rôle). */
+    public static function isProtectedName(string $roleName): bool
+    {
+        return $roleName === 'super_admin';
     }
 
     /**

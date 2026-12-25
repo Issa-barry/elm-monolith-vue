@@ -70,6 +70,7 @@ type Regle = {
     role_name: string;
     role_label: string;
     a_permission: boolean;
+    verrouille: boolean;
     valide: boolean;
     perimetre: 'son_agence' | 'agences_selectionnees' | 'toutes_agences';
     sites: string[];
@@ -81,6 +82,7 @@ const regle = (surcharges: Partial<Regle> = {}): Regle => ({
     role_name: 'responsable_agence',
     role_label: 'Responsable d’agence',
     a_permission: true,
+    verrouille: false,
     valide: false,
     perimetre: 'son_agence',
     sites: [],
@@ -115,7 +117,9 @@ describe('Paramètres → Sorties de stock', () => {
         expect(effet(wrapper)).toBe('Ne valide aucune sortie.');
 
         await ligne(wrapper).find('input[type="checkbox"]').setValue(true);
-        await ligne(wrapper).find('input[type="number"]').setValue('5000');
+        await ligne(wrapper)
+            .find('[data-testid="plafond-regle"]')
+            .setValue('5000');
 
         expect(
             (ligne(wrapper).find('select').element as HTMLSelectElement).value,
@@ -124,6 +128,45 @@ describe('Paramètres → Sorties de stock', () => {
             'dans les agences de rattachement de chaque utilisateur',
         );
         expect(effet(wrapper)).toContain('y compris ses propres demandes');
+    });
+
+    it('affiche le plafond avec les séparateurs de milliers et garde un nombre dans le formulaire', async () => {
+        const wrapper = monter([regle({ valide: true, plafond: 1000000 })]);
+        const champ = ligne(wrapper).find<HTMLInputElement>(
+            '[data-testid="plafond-regle"]',
+        );
+        expect(champ.element.value).toBe('1 000 000');
+        expect(ligne(wrapper).text()).toContain('GNF');
+
+        await champ.setValue('2500000');
+        expect(champ.element.value).toBe('2 500 000');
+        // formatGNF du texte « 2 500 000 » donnerait « NaN GNF » : la règle porte bien un nombre.
+        expect(effet(wrapper)).toContain('jusqu’à 2 500 000 GNF');
+    });
+
+    it('affiche la règle du super administrateur verrouillée, sans rien à décocher ni à régler', () => {
+        const wrapper = monter([
+            regle(),
+            regle({
+                role_name: 'super_admin',
+                role_label: 'Super administrateur',
+                verrouille: true,
+                valide: true,
+                perimetre: 'toutes_agences',
+                sans_limite: true,
+            }),
+        ]);
+        const superAdmin = ligne(wrapper, 'super_admin');
+
+        expect(
+            superAdmin.find('[data-testid="regle-verrouillee"]').exists(),
+        ).toBe(true);
+        expect(superAdmin.findAll('input')).toHaveLength(0);
+        expect(superAdmin.find('select').exists()).toBe(false);
+        expect(superAdmin.text()).toContain('Toutes les agences');
+        expect(superAdmin.text()).toContain('Sans limite');
+        expect(effet(wrapper, 'super_admin')).toContain('Règle fixe');
+        expect(bouton(wrapper).attributes('disabled')).toBeUndefined();
     });
 
     it('« Toutes les agences » annonce qu’elle couvre aussi les agences sans rattachement', async () => {
@@ -160,6 +203,35 @@ describe('Paramètres → Sorties de stock', () => {
             .setValue(true);
         expect(bouton(wrapper).attributes('disabled')).toBeUndefined();
         expect(effet(wrapper)).toContain('dans 1 agence choisie');
+    });
+
+    it('garde « Enregistrer » désactivé tant qu’un rôle coché n’a ni plafond ni « Sans limite »', async () => {
+        const wrapper = monter();
+        await ligne(wrapper).find('input[type="checkbox"]').setValue(true);
+
+        expect(bouton(wrapper).attributes('disabled')).toBeDefined();
+        expect(
+            wrapper.find('[data-testid="regles-a-completer"]').text(),
+        ).toContain('plafond de « Responsable d’agence » (ou Sans limite)');
+
+        await ligne(wrapper)
+            .find('[data-testid="plafond-regle"]')
+            .setValue('5000');
+        expect(bouton(wrapper).attributes('disabled')).toBeUndefined();
+
+        await ligne(wrapper).find('[data-testid="plafond-regle"]').setValue('');
+        expect(bouton(wrapper).attributes('disabled')).toBeDefined();
+
+        await ligne(wrapper)
+            .findAll('input[type="checkbox"]')
+            .find((c) =>
+                c.element.parentElement?.textContent?.includes('Sans limite'),
+            )!
+            .setValue(true);
+        expect(bouton(wrapper).attributes('disabled')).toBeUndefined();
+        expect(
+            wrapper.find('[data-testid="regles-a-completer"]').exists(),
+        ).toBe(false);
     });
 
     it('enregistre les règles et confirme par un message', async () => {

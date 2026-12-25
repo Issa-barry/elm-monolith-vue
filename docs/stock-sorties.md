@@ -1,8 +1,8 @@
 # Sorties de stock (bons de sortie)
 
 > **Statut** : codé, non déployé (lot 3 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md))
-> · **Dernière vérification** : 18/12/2026, d'après `SortieStockService`, `SortieStockPolicy` et
-> `tests/Feature/Stock/SortiesStockCircuitTest.php`
+> · **Dernière vérification** : 25/12/2026, d'après `SortieStockService`, `SortieStockPolicy`,
+> `tests/Feature/Stock/SortiesStockCircuitTest.php` et `tests/e2e/sorties-stock-plafond.spec.ts`
 
 Un **bon de sortie** fait sortir des pièces du stock d'un site vers un **véhicule** (retenue sur
 son propriétaire) ou vers un **usage interne** (charge d'un site de l'organisation). Il passe par
@@ -30,7 +30,7 @@ Demandée ──valider──► Validée (quantités réservées) ──remettr
 | SOR-003 | **Destination de chaque ligne** (STK-042) : la catégorie du produit doit autoriser la destination de la sortie. Contrôlé à la demande, à la validation et à la remise, sous verrou ; aucune dérogation. |
 | SOR-004 | **Valorisation** (STK-024) : vers un véhicule, une variante sans valorisation ouverte est refusée dès la demande. Vers un usage interne, elle est acceptée ; la valeur reste inconnue et le montant de la sortie vide. |
 | SOR-005 | **Modification** : seule une demande (pas encore validée) se modifie ; l'auteur et la date de la dernière modification sont enregistrés. |
-| SOR-006 | **Validation** (P-DEF V1, validé le 18/12/2026 ; STK-044) : permission `sorties-stock.valider` **et** règle de validation du rôle pour le domaine `sorties_stock`. Par défaut, la seule règle est celle du **super administrateur** : tous les sites, sans limite. Depuis le 20/12/2026, les règles des autres rôles se règlent dans **Paramètres › Sorties de stock** (agences couvertes et plafond par sortie, voir Écrans) ; un rôle sans règle ne valide pas, même avec la permission, et une règle ne donne rien sans la permission. **Validation de sa propre demande** (décision du 20/12/2026, qui remplace « sans auto-validation » du 18/12) : le demandeur et le dernier modificateur valident comme tout autre détenteur de la permission ; l'identité de l'auteur n'est jamais un blocage. Les contrôles de stock, de réservation, de destination et de plafond s'appliquent de la même façon. Le fait qu'il s'agissait de sa propre demande est figé avec la règle (`sa_propre_demande`), et chaque étape garde son auteur et son heure (SOR-012). La règle appliquée (rôle, plafond, sites) et le montant estimé au coût moyen sont figés sur la sortie. |
+| SOR-006 | **Validation** (P-DEF V1, validé le 18/12/2026 ; STK-044) : permission `sorties-stock.valider` **et** règle de validation du rôle pour le domaine `sorties_stock`. Par défaut, la seule règle est celle du **super administrateur** : tous les sites, sans limite. **Cette règle est fixe** (décision du 25/12/2026) : elle ne se décoche ni ne se restreint dans Paramètres › Sorties de stock ; le serveur refuse toute autre valeur (« La règle du super administrateur est fixe… ») et la rétablit à chaque enregistrement de l'écran, et la migration `2026_12_25_120000` la rétablit dans chaque organisation (avec la permission `sorties-stock.valider` du rôle). Le moteur de validation ne fait toujours aucune exception de rôle : c'est cette règle, toujours présente, qui donne le droit. Depuis le 20/12/2026, les règles des autres rôles se règlent dans **Paramètres › Sorties de stock** (agences couvertes et plafond par sortie, voir Écrans) ; un rôle sans règle ne valide pas, même avec la permission, et une règle ne donne rien sans la permission. **Validation de sa propre demande** (décision du 20/12/2026, qui remplace « sans auto-validation » du 18/12) : le demandeur et le dernier modificateur valident comme tout autre détenteur de la permission ; l'identité de l'auteur n'est jamais un blocage. Les contrôles de stock, de réservation, de destination et de plafond s'appliquent de la même façon. Le fait qu'il s'agissait de sa propre demande est figé avec la règle (`sa_propre_demande`), et chaque étape garde son auteur et son heure (SOR-012). La règle appliquée (rôle, plafond, sites) et le montant estimé au coût moyen sont figés sur la sortie. |
 | SOR-007 | **Réservation** (STK-045) : la validation réserve les quantités au site, une réservation par ligne ; la disponibilité (stock − réservé) est relue sous verrou. Stock insuffisant (stock baissé ou réservé par une autre sortie depuis la demande) : validation refusée, la sortie reste « Demandée ». |
 | SOR-008 | **Remise** (STK-046) : sortie validée, site dans le périmètre d'écriture, date de remise jamais dans le futur. Destinations, bénéficiaire et coût moyen sont relus sous verrou. Si la règle figée a un plafond et que le montant du jour le dépasse (ou devient inconnu), la remise est refusée et la sortie **revient à « Demandée »** (réservations libérées, validation effacée) ; la nouvelle validation réactive la réservation. Sinon : mouvement de sortie daté de la remise, valeur au coût moyen, réservation consommée. |
 | SOR-009 | **Données figées à la remise** (STK-012, STK-043) : par ligne, libellé, référence, catégorie, destination résolue, valeur unitaire, montant et mouvement ; sur la sortie, site, immatriculation et catégorie du véhicule, propriétaire (identifiant et nom) ou site bénéficiaire, **imputation** (retenue sur le propriétaire ou charge interne, déduite par le serveur) et montant total. |
@@ -136,15 +136,19 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
   les sorties », agences couvertes (toutes, son agence, agences choisies), plafond par sortie ou
   « Sans limite ». Un rôle coché part sur « Ses agences (rattachement) » ; « Toutes les agences »
   ne vient que d'un choix explicite et couvre chaque agence, même sans y être rattaché ; seule la
-  règle de départ du super administrateur l'a. Hors de ses agences de rattachement, l'utilisateur
+  règle fixe du super administrateur l'a. Hors de ses agences de rattachement, l'utilisateur
   ne voit (et donc n'ouvre pour la valider) une sortie qu'avec le droit « consulter les données de
   toutes les agences » (`sites.lecture_toutes_agences`, ADR 0025) ; la ligne du rôle le rappelle
   pour « Toutes les agences » et « Agences choisies ». La ligne indique en orange
   si le rôle n'a pas la permission
   `sorties-stock.valider` (la règle reste sans effet tant que la permission n'est pas accordée
   dans Rôles et permissions). « Enregistrer » reste désactivé tant qu'une ligne est incomplète
-  (agences choisies sans agence, plafond négatif) ; le serveur refuse aussi ces saisies et les
-  rôles inconnus. Décocher un rôle retire sa règle.
+  (agences choisies sans agence, plafond vide sans « Sans limite » — 25/12/2026, plafond négatif) ;
+  le serveur refuse aussi ces saisies et les
+  rôles inconnus. Décocher un rôle retire sa règle. La ligne du **super administrateur** est
+  verrouillée (cadenas, « Toutes les agences », « Sans limite », sans case ni champ) : sa règle est
+  fixe et le serveur refuse de la modifier (SOR-006, décision du 25/12/2026). Le plafond se saisit
+  avec les séparateurs de milliers (« 1 000 000 », champ montant partagé) et reste un nombre.
 - **Fiche véhicule › onglet « Pièces »** (`?tab=pieces`) : voir SOR-015 ; onglet visible avec
   `sorties-stock.read`.
 

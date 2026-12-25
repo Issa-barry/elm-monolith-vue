@@ -323,7 +323,11 @@ visible une règle du domaine `sorties_stock` : agences couvertes (`toutes_agenc
 La règle seule ne donne aucun droit sans la permission `sorties-stock.valider`, et la permission
 seule ne suffit pas sans règle ; le moteur (`ValidationParPlafondService`), le plafond relu à la
 remise (STK-046) et les contrôles de stock restent inchangés. La règle du super administrateur
-reste celle de départ tant qu'elle n'est pas modifiée. Pas de paliers de montant. Toute décision est
+reste celle de départ tant qu'elle n'est pas modifiée. **25/12/2026** : elle est **fixe** (toutes les
+agences, sans limite) : verrouillée dans l'écran, refusée par le serveur si une autre valeur est
+envoyée, rétablie à chaque enregistrement et par la migration `2026_12_25_120000` pour chaque
+organisation. Le moteur reste sans exception de rôle (décision du 07/10/2026) : le droit vient de
+cette règle toujours présente. Pas de paliers de montant. Toute décision est
 enregistrée sur le document (auteur, date, règle appliquée figée, comme
 `validation_regle_snapshot` des achats).
 
