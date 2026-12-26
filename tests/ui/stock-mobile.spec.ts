@@ -493,19 +493,30 @@ test('filtres et vues enregistrées restent pilotés par les requêtes serveur',
     page,
 }) => {
     await mountStock(page);
-    await page.getByRole('button', { name: /^Filtres/ }).click();
-    await expect(page.getByTestId('agency-filter')).toBeVisible();
-    await page.getByPlaceholder('Nom ou référence…').fill('350ml');
+    // Tableau aligné sur Ventes (25/12/2026) : Produit ou SKU est dans la barre rapide ;
+    // l'Agence y est verrouillée pour un utilisateur limité à ses agences (imposées par le serveur).
+    const barre = page.locator('[data-testid="quick-filters"]:visible');
+    await expect(
+        barre.locator('[data-testid="quick-filter-site_ids"] .p-disabled'),
+    ).toHaveCount(1);
+    const produit = barre.getByTestId('quick-filter-search');
+    await produit.fill('350ml');
     const searchRequest = page.waitForRequest(
         (request) =>
             request.url().includes(stockUrl + '?') &&
             request.headers()['x-inertia'] === 'true',
     );
-    await page.getByTestId('filters-apply').click();
+    await produit.press('Enter');
     const url = new URL((await searchRequest).url());
     expect(url.searchParams.get('search')).toBe('350ml');
-    expect(url.searchParams.getAll('site_ids[]')).toEqual([site.id]);
-    await expect(page.getByTestId('filters-drawer')).toBeHidden();
+    expect(url.searchParams.getAll('site_ids[]')).toEqual([]);
+    await page.getByRole('button', { name: /^Filtres/ }).click();
+    const drawer = page.getByTestId('filters-drawer');
+    await expect(drawer.getByTestId('filter-field-stock_statut')).toBeVisible();
+    await expect(drawer.getByTestId('agency-filter')).toHaveCount(0);
+    await expect(drawer.getByTestId('filter-field-search')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
     await page.getByRole('button', { name: 'Mes vues', exact: true }).click();
     const savedRequest = page.waitForRequest((request) =>
         request.url().includes('saved_view='),

@@ -1164,3 +1164,64 @@ describe('DataFilters — panneau à côté d’une barre rapide (trigger-only +
         );
     });
 });
+
+describe('DataFilters — Agence déclarée comme champ de la barre rapide (Stock)', () => {
+    const sites = [
+        { id: 'site-a', nom: 'Matoto' },
+        { id: 'site-b', nom: 'Cba' },
+    ];
+    const champs: FilterField[] = [
+        {
+            key: 'site_ids',
+            label: 'Agence',
+            type: 'multi-select',
+            inline: true,
+            options: sites.map((s) => ({ value: s.id, label: s.nom })),
+        },
+        {
+            key: 'stock_statut',
+            label: 'État du stock',
+            type: 'select',
+            options: [{ value: 'rupture', label: 'Rupture de stock' }],
+        },
+    ];
+
+    const monterPanneau = (values: Record<string, unknown>) =>
+        shallowMount(DataFilters, {
+            props: {
+                url: '/backoffice/produits/stock',
+                values,
+                sites,
+                fields: champs,
+                resultCount: 3,
+                triggerOnly: true,
+                quickBar: true,
+                hideAgenceSelector: true,
+                savedFilterScope: 'stock',
+            },
+            global: { renderStubDefaultSlot: true },
+        });
+
+    beforeEach(() => routerGet.mockClear());
+
+    it('ne compte pas dans le badge l’agence choisie dans la barre', () => {
+        const wrapper = monterPanneau({
+            site_ids: ['site-b'],
+            stock_statut: 'rupture',
+        });
+
+        expect(wrapper.getComponent(FilterDrawer).props('activeCount')).toBe(1);
+    });
+
+    it('conserve l’agence de la barre en appliquant le panneau', () => {
+        monterPanneau({ site_ids: ['site-b'] })
+            .getComponent(FilterDrawer)
+            .vm.$emit('apply');
+
+        expect(routerGet).toHaveBeenCalledWith(
+            '/backoffice/produits/stock',
+            { site_ids: ['site-b'], all: '1' },
+            expect.anything(),
+        );
+    });
+});

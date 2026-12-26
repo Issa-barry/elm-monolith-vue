@@ -27,6 +27,11 @@ const props = withDefaults(
         // Champ de recherche dans la liste (longues listes : véhicules…), sur le libellé et
         // sur `recherche` quand l'option en porte un.
         filter?: boolean;
+        // Où ouvrir la liste : `self` (panneau) ou `body` quand le parent coupe ce qui dépasse
+        // (barre rapide en tête d'un tableau à bords arrondis).
+        appendTo?: 'self' | 'body';
+        // Barre rapide : marges et flèche réduites pour que le libellé tienne dans la grille mobile.
+        compact?: boolean;
     }>(),
     {
         placeholder: 'Tous',
@@ -34,6 +39,8 @@ const props = withDefaults(
         emptyMeansAll: false,
         singleSelect: false,
         filter: false,
+        appendTo: 'self',
+        compact: false,
     },
 );
 
@@ -100,12 +107,15 @@ function handleChange(newVal: (string | number)[]) {
         filter-placeholder="Rechercher…"
         empty-filter-message="Aucun résultat"
         empty-message="Aucune option"
-        append-to="self"
+        :append-to="appendTo"
         :disabled="disabled"
         :pt="{
             root: { class: 'h-9' },
             labelContainer: { class: 'flex items-center overflow-hidden' },
-            label: { class: 'truncate' },
+            label: {
+                class: compact ? 'truncate px-2.5! sm:px-3!' : 'truncate',
+            },
+            dropdown: { class: compact ? 'w-7! sm:w-9!' : undefined },
         }"
         @update:model-value="handleChange"
     >

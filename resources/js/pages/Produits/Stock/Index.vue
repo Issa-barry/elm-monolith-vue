@@ -2,13 +2,14 @@
 import DataFilters, {
     type FilterField,
 } from '@/components/filters/DataFilters.vue';
+import QuickFilters from '@/components/filters/QuickFilters.vue';
 import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 import type { StockRow } from '@/types/stock';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     ArrowDown,
     ArrowLeft,
@@ -19,6 +20,8 @@ import {
     PackageOpen,
     SlidersHorizontal,
 } from 'lucide-vue-next';
+import Column from 'primevue/column';
+import DataTable from 'primevue/datatable';
 import { useToast } from 'primevue/usetoast';
 import { computed, ref } from 'vue';
 import AjusterStockModal from '../partials/AjusterStockModal.vue';
@@ -36,6 +39,7 @@ interface Paginator {
     links: { url: string | null; label: string; active: boolean }[];
     current_page: number;
     last_page: number;
+    per_page: number;
     from: number | null;
     to: number | null;
     total: number;
@@ -104,7 +108,32 @@ const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Stock', href: STOCK_URL },
 ];
 
+// Barre rapide du tableau, comme Ventes (décision du 25/12/2026) : recherche globale, puis
+// Agence, Produit ou SKU et Catégorie. Ces champs quittent le panneau, qui garde l'état du stock.
+const CLES_BARRE_RAPIDE = ['recherche', 'site_ids', 'search', 'categorie_id'];
+
+const page = usePage();
+// Agence libre seulement si l'utilisateur consulte toutes les agences : sinon le serveur impose
+// ses agences (IndexStockController::siteIdsFiltres), la liste reste verrouillée.
+const agenceLibre = computed(
+    () =>
+        (page.props.auth as { voit_toutes_agences?: boolean } | undefined)
+            ?.voit_toutes_agences === true,
+);
+
 const filterFields = computed<FilterField[]>(() => [
+    {
+        key: 'site_ids',
+        type: 'multi-select',
+        label: 'Agence',
+        placeholder: 'Toutes les agences',
+        inline: true,
+        disabled: !agenceLibre.value,
+        options: props.sites.map((site) => ({
+            value: site.id,
+            label: site.nom,
+        })),
+    },
     {
         key: 'stock_statut',
         type: 'select',
@@ -116,16 +145,25 @@ const filterFields = computed<FilterField[]>(() => [
         })),
     },
     {
+        key: 'recherche',
+        type: 'text',
+        label: 'Rechercher dans le stock',
+        placeholder: 'Rechercher dans le stock…',
+        inline: true,
+    },
+    {
         key: 'search',
         type: 'text',
         label: 'Produit ou SKU',
         placeholder: 'Nom ou référence…',
+        inline: true,
     },
     {
         key: 'categorie_id',
         type: 'select',
         label: 'Catégorie',
         placeholder: 'Toutes les catégories',
+        inline: true,
         options: props.categories.map((categorie) => ({
             value: categorie.id ?? '',
             label: categorie.nom ?? '',
@@ -133,13 +171,51 @@ const filterFields = computed<FilterField[]>(() => [
     },
 ]);
 
+// Le serveur renvoie toutes les agences consultables quand aucune n'est choisie : pour la barre,
+// « toutes » = aucun filtre Agence.
+const agencesFiltrees = computed<string[]>(() => {
+    const ids = Array.isArray(props.filters.site_ids)
+        ? (props.filters.site_ids as unknown[]).map(String)
+        : [];
+    if (!agenceLibre.value) return [];
+    return props.sites.every((site) => ids.includes(site.id)) ? [] : ids;
+});
+
+const filterValues = computed(() => ({
+    ...props.filters,
+    site_ids: agencesFiltrees.value,
+}));
+
+const champsBarreRapide = computed(() =>
+    CLES_BARRE_RAPIDE.map((cle) =>
+        filterFields.value.find((f) => f.key === cle),
+    ).filter((f): f is FilterField => f !== undefined),
+);
+
 const hasActiveFilters = computed(() =>
     Boolean(
         props.filters.search ||
+            props.filters.recherche ||
             props.filters.categorie_id ||
-            props.filters.stock_statut,
+            props.filters.stock_statut ||
+            agencesFiltrees.value.length > 0,
     ),
 );
+
+// Pagination du tableau : celle des Ventes (PrimeVue, côté serveur, filtres de l'URL conservés).
+const tableauServeur = computed(() => ({
+    lazy: true,
+    paginator: props.stocks.total > props.stocks.per_page,
+    rows: props.stocks.per_page,
+    totalRecords: props.stocks.total,
+    first: (props.stocks.current_page - 1) * props.stocks.per_page,
+}));
+
+function changerPage(event: { page: number }): void {
+    router.reload({
+        data: { page: event.page + 1 > 1 ? event.page + 1 : undefined },
+    });
+}
 
 function clearFilters(): void {
     // all=1 : réinitialisation explicite, la vue par défaut ne doit pas se réappliquer.
@@ -302,11 +378,38 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
             </div>
         </header>
 
-        <div
-            class="flex min-w-0 flex-1 flex-col gap-4 bg-muted/20 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:bg-transparent md:gap-5 md:p-6"
+        <!-- ── Mobile : barre rapide des Ventes, « Mes vues » et « Filtres » dessous ── -->
+        <QuickFilters
+            class="sm:hidden"
+            :url="STOCK_URL"
+            :fields="champsBarreRapide"
+            search-key="recherche"
+            :values="filterValues"
+            saved-filter-scope="stock"
         >
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="hidden sm:block">
+            <div
+                class="stock-actions-mobile flex w-full flex-wrap items-center gap-2"
+            >
+                <DataFilters
+                    trigger-only
+                    quick-bar
+                    hide-agence-selector
+                    saved-filter-scope="stock"
+                    :url="STOCK_URL"
+                    :values="filterValues"
+                    :sites="sites"
+                    :fields="filterFields"
+                    :result-count="stocks.total"
+                />
+            </div>
+        </QuickFilters>
+
+        <div
+            class="flex min-w-0 flex-1 flex-col gap-4 bg-muted/20 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:gap-6 sm:bg-transparent sm:p-6"
+        >
+            <!-- En-tête : celui des Ventes (titre à gauche, actions à droite) -->
+            <div class="hidden items-center justify-between gap-3 sm:flex">
+                <div>
                     <h1 class="text-2xl font-semibold tracking-tight">Stock</h1>
                     <p class="mt-1 text-sm text-muted-foreground">
                         {{ formatNombre(stocks.total) }} référence{{
@@ -316,13 +419,15 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
                         et par agence
                     </p>
                 </div>
-                <ListPageActions class="stock-actions w-full sm:w-auto">
+                <ListPageActions>
                     <template #filters>
                         <DataFilters
                             trigger-only
+                            quick-bar
+                            hide-agence-selector
                             saved-filter-scope="stock"
                             :url="STOCK_URL"
-                            :values="filters"
+                            :values="filterValues"
                             :sites="sites"
                             :fields="filterFields"
                             :result-count="stocks.total"
@@ -344,287 +449,304 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
                 </button>
             </div>
 
-            <!-- ── Desktop : tableau complet ─────────────────────────────────── -->
-            <section
-                class="hidden overflow-hidden rounded-xl border bg-card shadow-sm md:block"
+            <!-- ── Desktop : tableau des Ventes (barre rapide + DataTable) ───── -->
+            <div
+                class="hidden max-w-full min-w-0 overflow-hidden rounded-xl border bg-card sm:block"
             >
-                <div class="overflow-x-auto" data-testid="stock-table-scroll">
-                    <table
-                        data-testid="stock-table"
-                        class="text-sm whitespace-nowrap"
-                        style="width: max-content; min-width: 100%"
-                    >
-                        <thead
-                            class="border-b bg-muted/40 text-xs text-muted-foreground"
-                        >
-                            <tr>
-                                <th
-                                    class="min-w-[240px] px-4 py-3 text-left font-medium"
+                <QuickFilters
+                    :url="STOCK_URL"
+                    :fields="champsBarreRapide"
+                    search-key="recherche"
+                    :values="filterValues"
+                    saved-filter-scope="stock"
+                />
+                <DataTable
+                    :value="stocks.data"
+                    v-bind="tableauServeur"
+                    :data-key="
+                        (row: StockRow) => row.variante_id + '-' + row.site_id
+                    "
+                    striped-rows
+                    class="text-sm"
+                    table-style="width: max-content; min-width: 100%"
+                    :pt="{
+                        root: { class: 'w-full min-w-0' },
+                        table: {
+                            class: 'whitespace-nowrap',
+                            'data-testid': 'stock-table',
+                        },
+                        tableContainer: {
+                            class: 'overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                            tabindex: 0,
+                            role: 'region',
+                            'aria-label':
+                                'Stock — tableau à défilement horizontal',
+                            'data-testid': 'stock-table-scroll',
+                        },
+                        tbody: { class: 'divide-y' },
+                    }"
+                    @page="changerPage"
+                >
+                    <!-- Produit -->
+                    <Column header="Produit" style="min-width: 240px">
+                        <template #body="{ data: row }">
+                            <div class="max-w-[280px] whitespace-normal">
+                                <Link
+                                    :href="
+                                        '/backoffice/produits/' + row.produit_id
+                                    "
+                                    class="line-clamp-2 hover:text-primary hover:underline"
+                                    :title="row.produit_nom"
                                 >
-                                    Produit
-                                </th>
-                                <th
-                                    class="min-w-[150px] px-4 py-3 text-left font-medium"
+                                    {{ row.produit_nom }}
+                                </Link>
+                                <div
+                                    class="mt-0.5 text-xs text-muted-foreground"
                                 >
-                                    Agence
-                                </th>
-                                <th
-                                    class="min-w-[96px] px-4 py-3 text-right font-medium"
-                                >
-                                    Physique
-                                </th>
-                                <th
-                                    class="min-w-[96px] px-4 py-3 text-right font-medium"
-                                    title="Commandes confirmées et précommandes, pas encore sorties du stock"
-                                >
-                                    Réservé
-                                </th>
-                                <th
-                                    class="min-w-[96px] px-4 py-3 text-right font-medium"
-                                >
-                                    Bloqué
-                                </th>
-                                <th
-                                    class="min-w-[110px] px-4 py-3 text-right font-medium"
-                                >
-                                    Disponible
-                                </th>
-                                <th
-                                    class="min-w-[96px] px-4 py-3 text-right font-medium"
-                                >
-                                    Entrant
-                                </th>
-                                <th
-                                    class="min-w-[96px] px-4 py-3 text-right font-medium"
-                                >
-                                    Alerte à
-                                </th>
-                                <th
-                                    class="min-w-[170px] px-4 py-3 text-left font-medium"
-                                >
-                                    État
-                                </th>
-                                <th
-                                    class="min-w-[220px] px-4 py-3 text-left font-medium"
-                                >
-                                    Dernier mouvement
-                                </th>
-                                <th
-                                    class="min-w-[130px] px-4 py-3 text-right font-medium"
-                                >
-                                    Actions
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y">
-                            <tr
-                                v-for="row in stocks.data"
-                                :key="row.variante_id + '-' + row.site_id"
-                                class="transition-colors hover:bg-muted/25"
+                                    <span v-if="row.variante_libelle">{{
+                                        row.variante_libelle
+                                    }}</span>
+                                    <span
+                                        v-if="row.variante_libelle && row.sku"
+                                    >
+                                        ·
+                                    </span>
+                                    <span
+                                        v-if="row.sku"
+                                        data-testid="stock-row-sku"
+                                        class="font-mono"
+                                        >SKU {{ row.sku }}</span
+                                    >
+                                </div>
+                            </div>
+                        </template>
+                    </Column>
+
+                    <!-- Agence -->
+                    <Column header="Agence" style="min-width: 150px">
+                        <template #body="{ data: row }">
+                            <div class="font-medium">{{ row.site_nom }}</div>
+                            <div
+                                v-if="row.site_code"
+                                class="font-mono text-xs text-muted-foreground"
                             >
-                                <td
-                                    class="max-w-[280px] px-4 py-3 whitespace-normal"
-                                >
-                                    <Link
-                                        :href="
-                                            '/backoffice/produits/' +
-                                            row.produit_id
-                                        "
-                                        class="line-clamp-2 hover:text-primary hover:underline"
-                                        :title="row.produit_nom"
-                                    >
-                                        {{ row.produit_nom }}
-                                    </Link>
-                                    <div
-                                        class="mt-0.5 text-xs text-muted-foreground"
-                                    >
-                                        <span v-if="row.variante_libelle">{{
-                                            row.variante_libelle
-                                        }}</span>
-                                        <span
-                                            v-if="
-                                                row.variante_libelle && row.sku
-                                            "
-                                        >
-                                            ·
-                                        </span>
-                                        <span
-                                            v-if="row.sku"
-                                            data-testid="stock-row-sku"
-                                            class="font-mono"
-                                            >SKU {{ row.sku }}</span
-                                        >
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div class="font-medium">
-                                        {{ row.site_nom }}
-                                    </div>
-                                    <div
-                                        v-if="row.site_code"
-                                        class="font-mono text-xs text-muted-foreground"
-                                    >
-                                        {{ row.site_code }}
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3 text-right tabular-nums">
-                                    {{ formatNombre(row.qte_physique) }}
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-right tabular-nums"
+                                {{ row.site_code }}
+                            </div>
+                        </template>
+                    </Column>
+
+                    <!-- Physique -->
+                    <Column
+                        header="Physique"
+                        style="min-width: 96px"
+                        body-style="text-align: right"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <span class="tabular-nums">{{
+                                formatNombre(row.qte_physique)
+                            }}</span>
+                        </template>
+                    </Column>
+
+                    <!-- Réservé -->
+                    <Column
+                        header="Réservé"
+                        style="min-width: 96px"
+                        body-style="text-align: right"
+                        :pt="{
+                            headerCell: {
+                                title: 'Commandes confirmées et précommandes, pas encore sorties du stock',
+                            },
+                            columnHeaderContent: { class: 'justify-end' },
+                        }"
+                    >
+                        <template #body="{ data: row }">
+                            <span
+                                class="tabular-nums"
+                                :class="
+                                    row.qte_engagee > 0
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : 'text-muted-foreground'
+                                "
+                                >{{ formatNombre(row.qte_engagee) }}</span
+                            >
+                        </template>
+                    </Column>
+
+                    <!-- Bloqué -->
+                    <Column
+                        header="Bloqué"
+                        style="min-width: 96px"
+                        body-style="text-align: right"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <span class="text-muted-foreground tabular-nums">{{
+                                formatNombre(row.qte_bloquee)
+                            }}</span>
+                        </template>
+                    </Column>
+
+                    <!-- Disponible -->
+                    <Column
+                        header="Disponible"
+                        style="min-width: 110px"
+                        body-style="text-align: right"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <span
+                                class="text-base font-semibold tabular-nums"
+                                >{{ formatNombre(row.qte_disponible) }}</span
+                            >
+                        </template>
+                    </Column>
+
+                    <!-- Entrant -->
+                    <Column
+                        header="Entrant"
+                        style="min-width: 96px"
+                        body-style="text-align: right"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <span class="text-muted-foreground tabular-nums">{{
+                                formatNombre(row.qte_entrante)
+                            }}</span>
+                        </template>
+                    </Column>
+
+                    <!-- Alerte à -->
+                    <Column
+                        header="Alerte à"
+                        style="min-width: 96px"
+                        body-style="text-align: right"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <span class="text-muted-foreground tabular-nums">{{
+                                row.disponible_sur_site
+                                    ? formatNombre(row.seuil_effectif)
+                                    : '—'
+                            }}</span>
+                        </template>
+                    </Column>
+
+                    <!-- État -->
+                    <Column header="État" style="min-width: 170px">
+                        <template #body="{ data: row }">
+                            <StatusDot
+                                v-if="row.disponible_sur_site"
+                                :status="row.statut"
+                                :label="row.statut_label"
+                            />
+                            <StatusDot
+                                v-else
+                                label="Non disponible"
+                                dot-class="bg-zinc-400 dark:bg-zinc-500"
+                            />
+                        </template>
+                    </Column>
+
+                    <!-- Dernier mouvement -->
+                    <Column header="Dernier mouvement" style="min-width: 220px">
+                        <template #body="{ data: row }">
+                            <div
+                                v-if="row.dernier_mouvement"
+                                class="space-y-0.5"
+                            >
+                                <div
+                                    class="flex items-center gap-1 font-medium"
                                     :class="
-                                        row.qte_engagee > 0
-                                            ? 'text-amber-700 dark:text-amber-400'
-                                            : 'text-muted-foreground'
+                                        row.dernier_mouvement.type === 'entree'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-red-700 dark:text-red-400'
                                     "
                                 >
-                                    {{ formatNombre(row.qte_engagee) }}
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-right text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatNombre(row.qte_bloquee) }}
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-right text-base font-semibold tabular-nums"
-                                >
-                                    {{ formatNombre(row.qte_disponible) }}
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-right text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatNombre(row.qte_entrante) }}
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-right text-muted-foreground tabular-nums"
-                                >
+                                    <ArrowUp
+                                        v-if="
+                                            row.dernier_mouvement.type ===
+                                            'entree'
+                                        "
+                                        class="h-3.5 w-3.5"
+                                    />
+                                    <ArrowDown v-else class="h-3.5 w-3.5" />
                                     {{
-                                        row.disponible_sur_site
-                                            ? formatNombre(row.seuil_effectif)
-                                            : '—'
+                                        mouvementSigneLabel(
+                                            row.dernier_mouvement,
+                                        )
                                     }}
-                                </td>
-                                <td class="px-4 py-3">
-                                    <StatusDot
-                                        v-if="row.disponible_sur_site"
-                                        :status="row.statut"
-                                        :label="row.statut_label"
-                                    />
-                                    <StatusDot
-                                        v-else
-                                        label="Non disponible"
-                                        dot-class="bg-zinc-400 dark:bg-zinc-500"
-                                    />
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div
-                                        v-if="row.dernier_mouvement"
-                                        class="space-y-0.5"
-                                    >
-                                        <div
-                                            class="flex items-center gap-1 font-medium"
-                                            :class="
-                                                row.dernier_mouvement.type ===
-                                                'entree'
-                                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                                    : 'text-red-700 dark:text-red-400'
-                                            "
-                                        >
-                                            <ArrowUp
-                                                v-if="
-                                                    row.dernier_mouvement
-                                                        .type === 'entree'
-                                                "
-                                                class="h-3.5 w-3.5"
-                                            />
-                                            <ArrowDown
-                                                v-else
-                                                class="h-3.5 w-3.5"
-                                            />
-                                            {{
-                                                mouvementSigneLabel(
-                                                    row.dernier_mouvement,
-                                                )
-                                            }}
-                                        </div>
-                                        <div
-                                            v-if="
-                                                row.dernier_mouvement
-                                                    .motif_label
-                                            "
-                                            class="max-w-[220px] truncate text-xs text-muted-foreground"
-                                            :title="
-                                                row.dernier_mouvement
-                                                    .motif_label
-                                            "
-                                        >
-                                            {{
-                                                row.dernier_mouvement
-                                                    .motif_label
-                                            }}
-                                        </div>
-                                        <div
-                                            class="text-xs whitespace-nowrap text-muted-foreground"
-                                        >
-                                            {{ row.dernier_mouvement.date }}
-                                        </div>
-                                    </div>
-                                    <span v-else class="text-muted-foreground"
-                                        >Aucun</span
-                                    >
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div class="flex justify-end gap-1">
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            :aria-label="
-                                                'Historique de ' +
-                                                row.produit_nom
-                                            "
-                                            data-testid="stock-history-button"
-                                            @click="ouvrirHistorique(row)"
-                                        >
-                                            <History class="h-4 w-4" />
-                                            <span class="sr-only"
-                                                >Historique</span
-                                            >
-                                        </Button>
-                                        <Button
-                                            v-if="row.can_ajuster"
-                                            variant="outline"
-                                            size="sm"
-                                            data-testid="stock-adjust-button"
-                                            @click="ouvrirAjustement(row)"
-                                        >
-                                            <SlidersHorizontal
-                                                class="mr-1.5 h-4 w-4"
-                                            />
-                                            Ajuster
-                                        </Button>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr v-if="stocks.data.length === 0">
-                                <td colspan="11" class="px-6 py-16 text-center">
-                                    <PackageOpen
-                                        class="mx-auto h-10 w-10 text-muted-foreground/40"
-                                    />
-                                    <p class="mt-3 font-medium">
-                                        Aucun stock à afficher
-                                    </p>
-                                    <p
-                                        class="mt-1 text-sm text-muted-foreground"
-                                    >
-                                        Aucun produit gérant le stock ne
-                                        correspond aux filtres actuels.
-                                    </p>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                                </div>
+                                <div
+                                    v-if="row.dernier_mouvement.motif_label"
+                                    class="max-w-[220px] truncate text-xs text-muted-foreground"
+                                    :title="row.dernier_mouvement.motif_label"
+                                >
+                                    {{ row.dernier_mouvement.motif_label }}
+                                </div>
+                                <div
+                                    class="text-xs whitespace-nowrap text-muted-foreground"
+                                >
+                                    {{ row.dernier_mouvement.date }}
+                                </div>
+                            </div>
+                            <span v-else class="text-muted-foreground"
+                                >Aucun</span
+                            >
+                        </template>
+                    </Column>
+
+                    <!-- Actions -->
+                    <Column
+                        header="Actions"
+                        style="min-width: 130px"
+                        :pt="{ columnHeaderContent: { class: 'justify-end' } }"
+                    >
+                        <template #body="{ data: row }">
+                            <div class="flex justify-end gap-1">
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    :aria-label="
+                                        'Historique de ' + row.produit_nom
+                                    "
+                                    data-testid="stock-history-button"
+                                    @click="ouvrirHistorique(row)"
+                                >
+                                    <History class="h-4 w-4" />
+                                    <span class="sr-only">Historique</span>
+                                </Button>
+                                <Button
+                                    v-if="row.can_ajuster"
+                                    variant="outline"
+                                    size="sm"
+                                    data-testid="stock-adjust-button"
+                                    @click="ouvrirAjustement(row)"
+                                >
+                                    <SlidersHorizontal class="mr-1.5 h-4 w-4" />
+                                    Ajuster
+                                </Button>
+                            </div>
+                        </template>
+                    </Column>
+
+                    <template #empty>
+                        <div
+                            class="flex flex-col items-center gap-3 py-16 whitespace-normal text-muted-foreground"
+                        >
+                            <PackageOpen class="h-12 w-12 opacity-30" />
+                            <p class="text-sm font-medium">
+                                Aucun stock à afficher
+                            </p>
+                            <p class="text-xs">
+                                Aucun produit gérant le stock ne correspond aux
+                                filtres actuels.
+                            </p>
+                        </div>
+                    </template>
+                </DataTable>
+            </div>
 
             <!-- ── Mobile : cartes empilées, jamais de débordement horizontal ──── -->
             <MobileStockList
@@ -634,9 +756,10 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
                 @ajuster="ouvrirAjustement"
             />
 
+            <!-- Pagination des cartes mobiles (le tableau a celle des Ventes) -->
             <div
                 v-if="stocks.last_page > 1"
-                class="flex flex-wrap items-center justify-between gap-3"
+                class="flex flex-wrap items-center justify-between gap-3 sm:hidden"
             >
                 <p class="text-xs text-muted-foreground">
                     Résultats {{ stocks.from }} à {{ stocks.to }} sur
@@ -722,23 +845,23 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
 
 <style scoped>
 @media (max-width: 639px) {
-    /* Vues et filtres sur une ligne, puis la vue active : une seule instance
-       de DataFilters conserve la synchronisation avec l'URL et le serveur. */
-    .stock-actions :deep(> .contents > div:first-of-type) {
+    /* Barre rapide mobile : « Mes vues » et « Filtres » sur une ligne, puis la vue active ;
+       cibles tactiles de 44 px. */
+    .stock-actions-mobile :deep(> .contents > div:first-of-type) {
         display: contents;
     }
 
-    .stock-actions :deep(button) {
+    .stock-actions-mobile :deep(button) {
         min-height: 44px;
     }
 
-    .stock-actions :deep(> .contents > div:first-of-type > span) {
+    .stock-actions-mobile :deep(> .contents > div:first-of-type > span) {
         order: 1;
         width: 100%;
         justify-content: space-between;
     }
 
-    .stock-actions :deep(> .contents > div:first-of-type > span > span) {
+    .stock-actions-mobile :deep(> .contents > div:first-of-type > span > span) {
         max-width: calc(100% - 44px);
     }
 }

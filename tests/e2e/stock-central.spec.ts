@@ -33,18 +33,28 @@ test('Produits vers Stock, filtres, historique et ajustement', async ({
     await expect(page.getByRole('heading', { name: /^stock$/i })).toBeVisible();
     await expect(page.locator('[data-testid="stock-table"]')).toBeVisible();
 
-    // Filtres en mode trigger-only (AGENTS.md §2) : un seul bouton « Filtres » ouvre le
-    // drawer — plus de grosse barre de champs visible directement sur la page.
+    // Tableau aligné sur Ventes (25/12/2026) : Agence, Produit ou SKU, Catégorie et la recherche
+    // globale sont dans la barre rapide du tableau ; le panneau « Filtres » garde l'état du stock.
+    const barre = page.locator('[data-testid="quick-filters"]:visible');
+    for (const cle of ['site_ids', 'search', 'categorie_id', 'recherche']) {
+        await expect(
+            barre.locator(`[data-testid="quick-filter-${cle}"]`),
+        ).toBeVisible();
+    }
     await page.getByRole('button', { name: /^filtres/i }).click();
     const drawer = page.locator('[data-testid="filters-drawer"]');
     await expect(drawer).toBeVisible();
-    await expect(drawer.locator('[data-testid="agency-filter"]')).toBeVisible();
     await expect(
         drawer.locator('[data-testid="filter-field-stock_statut"]'),
     ).toBeVisible();
+    await expect(drawer.locator('[data-testid="agency-filter"]')).toHaveCount(
+        0,
+    );
     await expect(
         drawer.locator('[data-testid="filter-field-search"]'),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
 
     const firstRow = page
         .locator('[data-testid="stock-table"] tbody tr')
@@ -56,9 +66,9 @@ test('Produits vers Stock, filtres, historique et ajustement', async ({
         .replace(/^SKU\s*/i, '')
         .trim();
 
-    await drawer.locator('[data-testid="filter-field-search"] input').fill(sku);
-    await drawer.locator('[data-testid="filters-apply"]').click();
-    await expect(drawer).toBeHidden();
+    const champProduit = barre.locator('[data-testid="quick-filter-search"]');
+    await champProduit.fill(sku);
+    await champProduit.press('Enter');
     await expect(page).toHaveURL(/search=/);
     await expect(
         page

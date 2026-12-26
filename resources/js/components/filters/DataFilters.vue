@@ -156,8 +156,10 @@ function describeSavedFilters(
     values: Record<string, string | string[]>,
 ): string {
     const labels: string[] = [];
+    // Agence déclarée comme champ (barre rapide) : décrite par la boucle des champs ci-dessous.
+    const agenceEnChamp = props.fields.some((f) => f.key === 'site_ids');
     if (values.site_scope === 'mine') labels.push('Mes agences');
-    else if (Array.isArray(values.site_ids)) {
+    else if (!agenceEnChamp && Array.isArray(values.site_ids)) {
         labels.push(
             ...values.site_ids.map(
                 (id) =>
@@ -602,20 +604,29 @@ function countActiveFields(fields: FilterField[]): number {
 
 const drawerFilterCount = computed(() => countActiveFields(drawerFields.value));
 
+// Agence déclarée comme champ (`site_ids`, ex. barre rapide du Stock) : comptée par les champs,
+// jamais une seconde fois par le sélecteur générique.
+const agenceGenerique = computed(
+    () =>
+        selectionAgencesLibre.value &&
+        localSiteIds.value.length > 0 &&
+        !props.fields.some((f) => f.key === 'site_ids'),
+);
+
 const activeFilterCount = computed(
     () =>
         drawerFilterCount.value +
         (separateQuickFields.value
             ? 0
             : countActiveFields(inlineFields.value)) +
-        (selectionAgencesLibre.value && localSiteIds.value.length > 0 ? 1 : 0),
+        (agenceGenerique.value ? 1 : 0),
 );
 
 const hasActiveFilters = computed(
     () =>
         drawerFilterCount.value > 0 ||
         countActiveFields(inlineFields.value) > 0 ||
-        (selectionAgencesLibre.value && localSiteIds.value.length > 0),
+        agenceGenerique.value,
 );
 </script>
 

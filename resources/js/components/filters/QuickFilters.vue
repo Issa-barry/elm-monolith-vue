@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * Barre rapide placée en tête du tableau d'une page de liste (recherche + filtres texte fréquents).
+ * Barre rapide placée en tête du tableau d'une page de liste (recherche + filtres fréquents).
  * Elle complète le panneau de DataFilters (mode `trigger-only` + `quick-bar`) : mêmes champs
  * `inline`, même URL, même serveur. Chaque saisie repart des filtres déjà appliqués renvoyés par
  * le serveur et ne remplace que son propre critère : les filtres du panneau sont conservés.
+ * Champs texte (saisie différée) ou listes `select` / `multi-select` (appliquées au choix).
  */
 import type { FilterField } from '@/components/filters/DataFilters.vue';
+import FilterMultiSelect from '@/components/filters/FilterMultiSelect.vue';
 import { router } from '@inertiajs/vue3';
 import { useDebounceFn } from '@vueuse/core';
 import { Search, X } from 'lucide-vue-next';
@@ -41,20 +43,59 @@ const otherFields = computed(() =>
 );
 const quickKeys = computed(() => props.fields.map((f) => f.key));
 // Grille mobile/tablette : une colonne plus large pour un libellé plus long (« N° commande »).
+// Une liste compte en plus la place de sa flèche.
 const gridColumns = computed(() =>
     otherFields.value
-        .map((f) => `minmax(0, ${Math.max(1, f.label.length / 8)}fr)`)
+        .map((f) => {
+            const largeur =
+                f.label.length +
+                (f.type === 'select' || f.type === 'multi-select' ? 5 : 0);
+            return `minmax(0, ${Math.max(1, largeur / 8)}fr)`;
+        })
         .join(' '),
 );
 
-function applied(key: string): string {
+type Valeur = string | string[];
+
+function estListe(field: FilterField | undefined): boolean {
+    return field?.type === 'select' || field?.type === 'multi-select';
+}
+
+const champsParCle = computed(
+    () => new Map(props.fields.map((f) => [f.key, f])),
+);
+
+function applied(key: string): Valeur {
     const value = props.values[key];
+    if (estListe(champsParCle.value.get(key))) {
+        if (Array.isArray(value)) return value.map(String).filter(Boolean);
+        return typeof value === 'string' || typeof value === 'number'
+            ? [String(value)].filter(Boolean)
+            : [];
+    }
     return typeof value === 'string' || typeof value === 'number'
         ? String(value)
         : '';
 }
 
-const local = reactive<Record<string, string>>({});
+/** Valeur envoyée au serveur : texte sans espaces autour, liste sans entrée vide. */
+function normalise(key: string, value: Valeur | undefined): Valeur {
+    const field = champsParCle.value.get(key);
+    if (estListe(field)) {
+        const liste = (Array.isArray(value) ? value : []).map(String);
+        if (field?.type === 'select') return liste.slice(0, 1);
+        // Toutes les options cochées = aucun filtre (comme le panneau).
+        const total = (field?.options ?? []).length;
+        return total > 1 && liste.length >= total ? [] : liste;
+    }
+    return (typeof value === 'string' ? value : '').trim();
+}
+
+function estVide(value: Valeur): boolean {
+    return Array.isArray(value) ? value.length === 0 : value === '';
+}
+
+const local = reactive<Record<string, Valeur>>({});
 // Dernière requête envoyée (remise à zéro à chaque réponse) : une saisie différée qui arrive
 // juste après un effacement immédiat ne renvoie pas la même requête une seconde fois.
 let lastSent = '';
@@ -77,7 +118,7 @@ watch(
 );
 
 const hasActive = computed(() =>
-    quickKeys.value.some((key) => applied(key).trim() !== ''),
+    quickKeys.value.some((key) => !estVide(normalise(key, applied(key)))),
 );
 
 function serverParams(): Record<string, string | string[]> {
@@ -98,9 +139,18 @@ function submit() {
     const params = serverParams();
     let changed = false;
     for (const key of quickKeys.value) {
-        const value = (local[key] ?? '').trim();
-        if (value) params[key] = value;
-        if (value !== applied(key).trim()) changed = true;
+        const value = normalise(key, local[key]);
+        if (!estVide(value)) {
+            params[key] =
+                champsParCle.value.get(key)?.type === 'select'
+                    ? (value as string[])[0]
+                    : value;
+        }
+        if (
+            JSON.stringify(value) !==
+            JSON.stringify(normalise(key, applied(key)))
+        )
+            changed = true;
     }
     const signature = JSON.stringify(params);
     if (!changed || signature === lastSent) return;
@@ -120,13 +170,23 @@ function onInput(key: string, value: string) {
     void submitDebounced();
 }
 
+function onChoix(key: string, value: (string | number)[]) {
+    local[key] = value.map(String);
+    pending.delete(key);
+    submit();
+}
+
+function vider(key: string): Valeur {
+    return estListe(champsParCle.value.get(key)) ? [] : '';
+}
+
 function clearField(key: string) {
-    local[key] = '';
+    local[key] = vider(key);
     submit();
 }
 
 function clearAll() {
-    for (const key of quickKeys.value) local[key] = '';
+    for (const key of quickKeys.value) local[key] = vider(key);
     submit();
 }
 
@@ -158,7 +218,27 @@ function inputClass(key: string): string[] {
                 :key="field.key"
                 class="relative min-w-0 xl:w-40"
             >
+                <!-- Liste : même hauteur et même largeur que les champs texte -->
+                <div
+                    v-if="estListe(field)"
+                    :data-testid="`quick-filter-${field.key}`"
+                    :aria-label="field.label"
+                    role="group"
+                >
+                    <FilterMultiSelect
+                        :model-value="local[field.key] as string[]"
+                        :options="field.options ?? []"
+                        :placeholder="field.label"
+                        :disabled="field.disabled ?? false"
+                        :single-select="field.type === 'select'"
+                        :filter="field.searchable ?? false"
+                        append-to="body"
+                        compact
+                        @update:model-value="onChoix(field.key, $event)"
+                    />
+                </div>
                 <input
+                    v-else
                     :value="local[field.key]"
                     type="text"
                     :data-testid="`quick-filter-${field.key}`"
@@ -176,7 +256,7 @@ function inputClass(key: string): string[] {
                     @keydown.enter.prevent="submit"
                 />
                 <button
-                    v-if="local[field.key]"
+                    v-if="!estListe(field) && local[field.key]"
                     type="button"
                     :data-testid="`quick-filter-clear-${field.key}`"
                     :aria-label="`Effacer ${field.label}`"

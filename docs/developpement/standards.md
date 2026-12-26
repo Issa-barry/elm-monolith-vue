@@ -117,10 +117,11 @@ Tout **statut d'entité** (commande, facture, dépense, transfert, période, pai
   importer `DataFilters.vue`. **Interdit** (contrôle `duplicate-search`) : un
   `<input v-model="search">` dans la partie bureau d'une page qui utilise `DataFilters`. Un `ref`
   `search`/`mobileSearch` limité au bloc mobile (`sm:hidden`) reste autorisé.
-- **Exception, barre rapide (Ventes seulement, 25/10/2026)** : `recherche` et quelques filtres texte
-  fréquents (`inline: true`) en tête du tableau via `components/filters/QuickFilters.vue`, avec
-  `<DataFilters trigger-only quick-bar>` dans l'en-tête. Aucun champ affiché deux fois, filtrage
-  serveur. Ne pas l'étendre à une autre liste sans demande explicite
+- **Exception, barre rapide (Ventes 25/10/2026, Stock 25/12/2026)** : `recherche` et quelques
+  filtres fréquents (`inline: true`, texte ou liste) en tête du tableau via
+  `components/filters/QuickFilters.vue`, avec `<DataFilters trigger-only quick-bar>` dans l'en-tête.
+  Aucun champ affiché deux fois, filtrage serveur. Le Stock reprend le tableau des Ventes, Agence
+  comprise dans la barre (`site_ids[]`). Ne pas l'étendre à une autre liste sans demande explicite
   ([filters.md](../filters.md#barre-rapide-du-tableau-quickfiltersvue--quick-bar)).
 
 **Pages pas encore migrées.** Au 17/11/2026, sur 58 fichiers qui utilisent `<DataFilters>`, 24 sont
