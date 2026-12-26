@@ -533,6 +533,26 @@ final class SortieStockService
     // ── Lecture ───────────────────────────────────────────────────────────────
 
     /**
+     * Coût moyen courant de chaque variante des lignes (null : variante non valorisée), pour
+     * afficher la valeur estimée ligne par ligne avec la même source que montantEstime().
+     *
+     * @param  Collection<int, SortieStockLigne>  $lignes
+     * @return array<string, float|null>
+     */
+    public function coutsMoyensCourants(Collection $lignes): array
+    {
+        $couts = [];
+        foreach ($lignes as $ligne) {
+            $cump = VarianteValorisation::where('produit_variante_id', $ligne->produit_variante_id)
+                ->where('organization_id', $ligne->organization_id)
+                ->value('cump');
+            $couts[(string) $ligne->produit_variante_id] = $cump === null ? null : (float) $cump;
+        }
+
+        return $couts;
+    }
+
+    /**
      * Montant estimé au CUMP courant (Σ quantité × CUMP) et présence d'une ligne sans valeur connue
      * (variante non valorisée). Avec $verrouiller, chaque valorisation est relue sous verrou.
      *

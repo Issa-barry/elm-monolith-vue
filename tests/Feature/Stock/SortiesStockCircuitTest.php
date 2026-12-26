@@ -32,6 +32,7 @@ use App\Services\Stock\ActivationSortiesStockService;
 use App\Services\Stock\ApercuDestinationsSortieService;
 use App\Services\Stock\RetenuesSortiesStockService;
 use App\Services\Stock\ValorisationStockService;
+use App\Support\Documents\BonSortieStockDocument;
 use App\Support\Documents\DocumentPdf;
 use App\Support\Paiements\OperationPaiement;
 use App\Support\Stock\Sorties\OperationSortieStock;
@@ -815,6 +816,76 @@ class SortiesStockCircuitTest extends TestCase
         $pdf = $this->actingAs($this->magasinier)->get(route('stock.sorties.pdf', $sortie));
         $pdf->assertOk();
         $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+    }
+
+    /**
+     * Cahier de recette DR-05 et DR-06 : un Manager (consulter + demander) imprime le bon d'une
+     * sortie non validée. Le bon porte « NON VALIDÉ » et reprend exactement la demande affichée sur
+     * la fiche : numéro, statut, dates, site, bénéficiaire, propriétaire, motif, demandeur, pièces,
+     * quantités et montants (chaque ligne estimée au coût moyen du jour, total = fiche). Validée, la
+     * mention disparaît et les lignes restent estimées.
+     */
+    public function test_le_bon_pdf_d_une_sortie_non_validee_porte_non_valide_et_reprend_la_demande(): void
+    {
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web'])
+            ->givePermissionTo(['sorties-stock.read', 'sorties-stock.create']);
+        $manager = $this->utilisateur('manager', $this->site);
+        $this->vehicule->update(['nom_vehicule' => 'Abarry', 'immatriculation' => 'AI3462']);
+        $proprietaire = $this->vehicule->fresh()->proprietaire->nom_affichage;
+
+        $this->demander($manager, ['observations' => 'test issa'], quantite: 2)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $fiche = $this->actingAs($manager)->get(route('stock.sorties.show', $sortie))->assertOk()
+            ->viewData('page')['props']['sortie'];
+        $this->assertSame('Demandée', $fiche['statut_label']);
+        $this->assertSame('Abarry — AI3462', $fiche['beneficiaire']);
+        $this->assertEquals(2000, $fiche['montant_estime']);
+
+        $pdf = $this->actingAs($manager)->get(route('stock.sorties.pdf', $sortie));
+        $pdf->assertOk();
+        $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+
+        $document = BonSortieStockDocument::depuis($sortie->fresh(), $this->org);
+        $html = view($document->vue, ['document' => $document])->render();
+
+        // Mention « NON VALIDÉ » (filigrane) et encadré d'attente.
+        $this->assertSame('NON VALIDÉ', $document->filigrane);
+        $this->assertStringContainsString('NON VALIDÉ', $html);
+        $this->assertSame('En attente de validation', $document->encadre['titre']);
+
+        // Numéros, statut, dates et site : ceux de la fiche.
+        $this->assertSame($fiche['numero'], $document->reference);
+        $this->assertSame([
+            ['cle' => 'DATE D’INTERVENTION', 'valeur' => $fiche['date_intervention']],
+            ['cle' => 'DATE DE REMISE', 'valeur' => '—'],
+            ['cle' => 'BON N°', 'valeur' => $fiche['numero']],
+            ['cle' => 'STATUT', 'valeur' => $fiche['statut_label']],
+        ], $document->metadonnees);
+        $this->assertSame(['Site de sortie : '.$fiche['site_nom']], $document->lignesAgence);
+
+        // Interlocuteurs : bénéficiaire, propriétaire, motif et demandeur de la fiche.
+        $this->assertSame([
+            ['titre' => 'BÉNÉFICIAIRE', 'lignes' => ['Véhicule : '.$fiche['beneficiaire'], 'Propriétaire : '.$proprietaire]],
+            ['titre' => 'MOTIF', 'lignes' => [$fiche['motif_label'], 'Demandé par '.$fiche['demandeur']]],
+        ], $document->parties);
+        $this->assertStringContainsString('Demandée le '.$fiche['demandee_le'].' par '.$fiche['demandeur'], $html);
+        $this->assertSame('test issa', $document->notes);
+
+        // Pièces, quantités et montants : chaque ligne estimée au coût moyen, total = fiche.
+        $ligne = $fiche['lignes'][0];
+        $this->assertCount(1, $document->lignes);
+        $this->assertSame([$ligne['libelle'], '2', '1 000 GNF', '2 000 GNF'], $document->lignes[0]['cellules']);
+        $this->assertStringContainsString('Réf. '.$ligne['reference'], (string) $document->lignes[0]['detail']);
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => DocumentPdf::montant($fiche['montant_estime'])]], $document->totaux);
+
+        // Validée : plus de mention « NON VALIDÉ », lignes toujours estimées.
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        $valide = BonSortieStockDocument::depuis($sortie->fresh(), $this->org);
+        $this->assertNull($valide->filigrane);
+        $this->assertStringNotContainsString('NON VALIDÉ', view($valide->vue, ['document' => $valide])->render());
+        $this->assertSame('Sortie validée, à remettre', $valide->encadre['titre']);
+        $this->assertSame([$ligne['libelle'], '2', '1 000 GNF', '2 000 GNF'], $valide->lignes[0]['cellules']);
     }
 
     public function test_la_liste_detaille_produits_beneficiaire_demandeur_valideur_et_heures(): void

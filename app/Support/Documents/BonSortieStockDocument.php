@@ -25,6 +25,11 @@ final class BonSortieStockDocument
     {
         $sortie->loadMissing(['lignes.variante.produit', 'site', 'vehicule.proprietaire', 'siteBeneficiaire', 'demandeur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne', 'retours.ligne', 'retours.auteur.personne']);
         $remise = $sortie->estRemise();
+        // Demandée ou validée : valeur estimée ligne par ligne au coût moyen du jour (SOR-014), même
+        // source que le total estimé et que la fiche. Remise : valeurs figées. Annulée : inchangé.
+        $couts = $sortie->estDemandee() || $sortie->estValidee()
+            ? app(SortieStockService::class)->coutsMoyensCourants($sortie->lignes)
+            : null;
 
         $beneficiaire = $sortie->versVehicule()
             ? array_values(array_filter([
@@ -59,16 +64,20 @@ final class BonSortieStockDocument
                 ],
             ],
             colonnes: $remise ? self::colonnesRemise() : DocumentPdf::colonnesStandard('Désignation', 'Valeur estimée'),
-            lignes: $sortie->lignes->map(fn (SortieStockLigne $ligne) => [
-                'cellules' => array_values(array_filter([
-                    $ligne->libelle_snapshot ?? SortieStockService::libelleVariante($ligne->variante),
-                    (string) $ligne->quantite,
-                    $remise ? (string) $ligne->qte_retournee : null,
-                    $ligne->valeur_unitaire !== null ? DocumentPdf::montant($ligne->valeur_unitaire) : '—',
-                    $ligne->montant !== null ? DocumentPdf::montant($ligne->montant) : '—',
-                ], fn (?string $cellule) => $cellule !== null)),
-                'detail' => self::detailLigne($ligne),
-            ])->values()->all(),
+            lignes: $sortie->lignes->map(function (SortieStockLigne $ligne) use ($remise, $couts) {
+                [$unitaire, $montant] = self::valeursLigne($ligne, $couts);
+
+                return [
+                    'cellules' => array_values(array_filter([
+                        $ligne->libelle_snapshot ?? SortieStockService::libelleVariante($ligne->variante),
+                        (string) $ligne->quantite,
+                        $remise ? (string) $ligne->qte_retournee : null,
+                        $unitaire !== null ? DocumentPdf::montant($unitaire) : '—',
+                        $montant !== null ? DocumentPdf::montant($montant) : '—',
+                    ], fn (?string $cellule) => $cellule !== null)),
+                    'detail' => self::detailLigne($ligne),
+                ];
+            })->values()->all(),
             totaux: [
                 ['cle' => $remise ? 'TOTAL' : 'TOTAL ESTIMÉ', 'valeur' => self::total($sortie)],
             ],
@@ -93,6 +102,23 @@ final class BonSortieStockDocument
             ['libelle' => 'Prix unitaire', 'numerique' => true, 'largeur' => '18%'],
             ['libelle' => 'Valeur', 'numerique' => true, 'largeur' => '19%'],
         ];
+    }
+
+    /**
+     * Prix unitaire et valeur d'une ligne : estimés au coût moyen du jour ($couts, demandée ou
+     * validée), sinon ceux figés sur la ligne (remise).
+     *
+     * @param  array<string, float|null>|null  $couts
+     * @return array{0: float|string|null, 1: float|string|null}
+     */
+    private static function valeursLigne(SortieStockLigne $ligne, ?array $couts): array
+    {
+        if ($couts === null) {
+            return [$ligne->valeur_unitaire, $ligne->montant];
+        }
+        $unitaire = $couts[(string) $ligne->produit_variante_id] ?? null;
+
+        return [$unitaire, $unitaire !== null ? round($ligne->quantite * $unitaire, 2) : null];
     }
 
     private static function detailLigne(SortieStockLigne $ligne): ?string
