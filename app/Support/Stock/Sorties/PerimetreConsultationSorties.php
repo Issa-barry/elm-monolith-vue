@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Périmètre de consultation des bons de sortie (ADR 0079, lot 3) : les sorties des agences visibles
- * par l'utilisateur, plus celles qu'il a demandées ou validées. Partagé par la liste des sorties et
+ * par l'utilisateur, plus celles qu'il a demandées ou validées. Sans la permission de consulter
+ * (permission de demander seule, 25/12/2026) : ses propres demandes, et rien d'autre. Partagé par la liste des sorties et
  * l'onglet « Pièces » de la fiche véhicule (STK-068), pour qu'aucun écran n'en montre davantage.
  */
 class PerimetreConsultationSorties
@@ -21,6 +22,10 @@ class PerimetreConsultationSorties
      */
     public function appliquer(Builder $query, User $user): Builder
     {
+        if (! $user->can('sorties-stock.read')) {
+            return $query->where('organization_id', $user->organization_id)->where('created_by', $user->id);
+        }
+
         $consultables = $this->perimetre->accessibleSiteIds($user);
 
         return $query

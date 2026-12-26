@@ -34,6 +34,7 @@ import {
     MessageSquare,
     Package,
     PackageCheck,
+    PackageMinus,
     Receipt,
     ShoppingCart,
     Truck,
@@ -393,8 +394,9 @@ const mainNavItems = computed((): NavItem[] => {
                     ? stockAlertes.value.total
                     : undefined,
         });
-        // Bons de sortie de pièces vers un véhicule ou un usage interne (ADR 0079).
-        if (can('sorties-stock.read')) {
+        // Bons de sortie de pièces vers un véhicule ou un usage interne (ADR 0079). Demander suffit :
+        // la liste se limite alors à ses propres demandes (serveur, 25/12/2026).
+        if (can('sorties-stock.read') || can('sorties-stock.create')) {
             produitsSousItems.push({
                 title: 'Sorties de stock',
                 href: '/backoffice/stock/sorties',
@@ -435,6 +437,18 @@ const mainNavItems = computed((): NavItem[] => {
                     ? stockAlertes.value.total
                     : undefined,
             items: produitsSousItems.length > 0 ? produitsSousItems : undefined,
+            group: 'Opérations',
+        });
+    } else if (
+        moduleActive('produits') &&
+        (can('sorties-stock.read') || can('sorties-stock.create'))
+    ) {
+        // Sans accès au catalogue (25/12/2026) : « Sorties de stock » seul, en entrée de premier
+        // niveau, pour ne montrer aucun lien vers les produits ou le stock.
+        items.push({
+            title: 'Sorties de stock',
+            href: '/backoffice/stock/sorties',
+            icon: PackageMinus,
             group: 'Opérations',
         });
     }

@@ -224,6 +224,23 @@ Remise ──retour (motif, quantité ≤ remise)──► entrée au site, rete
 - **Périmètre** : demander, modifier, remettre, annuler et retourner exigent d’être rattaché au
   site de la sortie (administrateur et superviseur : tous les sites). La consultation suit les
   agences visibles, plus les sorties qu’on a demandées ou validées.
+- **Bons de sortie, documents sensibles** (décision du 25/12/2026) : ils portent le propriétaire, le
+  demandeur, le véhicule, le motif et les valeurs. Le **demandeur** consulte la fiche et télécharge
+  le PDF de **ses propres bons** avec la seule permission `sorties-stock.create`, et la liste ne lui
+  montre alors que ses demandes ; jamais celles des autres, même dans son agence. La permission
+  `sorties-stock.read` garde son périmètre d’agences. Le menu « Sorties de stock » et le formulaire
+  s’ouvrent avec la permission de demander ; sans accès au catalogue (`produits.read`), le lien est
+  une entrée de premier niveau du menu, sans aucun lien vers les produits ou le stock (fil
+  d’Ariane compris), et le catalogue, le stock et les fiches produit restent refusés par le serveur. L’onglet « Pièces » de la fiche véhicule reste réservé
+  à `sorties-stock.read` (`viewAny`). Contrôle serveur (`SortieStockPolicy::view` et `viewList`,
+  `PerimetreConsultationSorties`), y compris par l’adresse directe du PDF. **Trace** : chaque
+  ouverture de la fiche (évènement `viewed`, action `consultation`) et du PDF (`printed`, action
+  `pdf`, mode aperçu ou téléchargement) est écrite dans le journal d’audit du bon avec
+  l’utilisateur, la date et l’heure et le numéro ; ces entrées ne figurent pas dans l’historique de
+  la fiche, qui ne montre que les étapes du circuit. Seules les consultations **volontaires**
+  comptent : le retour automatique sur la fiche après une action (demande, modification,
+  validation, remise, annulation, retour, réussie ou refusée) et le rechargement partiel ne sont
+  pas des consultations ; les actions restent tracées par leur propre entrée. La valorisation n’est pas concernée : CUMP inchangé (P-VAL, STK-025).
 - **Mouvements** : la sortie a pour source la ligne de sortie, le retour a pour source le retour ;
   l’historique du produit les affiche « Sortie de stock » et « Retour de sortie » avec le numéro du
   bon (`BS-JJMMAA-NNN`).

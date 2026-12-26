@@ -17,6 +17,8 @@ enum AuditEvent: string
     case SUBMITTED = 'submitted';
     case EXPORTED = 'exported';
     case PRINTED = 'printed';
+    // Consultation d'un document sensible (fiche d'un bon de sortie de stock, 25/12/2026).
+    case VIEWED = 'viewed';
     case AUTO_GENERATED = 'auto_generated';
     case AUTO_RECALCULATED = 'auto_recalculated';
     case FRAIS_ADDED = 'frais_added';
@@ -53,6 +55,7 @@ enum AuditEvent: string
             self::SUBMITTED => 'Soumis',
             self::EXPORTED => 'Exporté',
             self::PRINTED => 'Imprimé',
+            self::VIEWED => 'Consulté',
             self::AUTO_GENERATED => 'Génération automatique',
             self::AUTO_RECALCULATED => 'Recalcul automatique',
             self::FRAIS_ADDED => 'Dépense ajoutée',
@@ -88,6 +91,7 @@ enum AuditEvent: string
             self::SUBMITTED => 'blue',
             self::EXPORTED => 'slate',
             self::PRINTED => 'slate',
+            self::VIEWED => 'slate',
             self::AUTO_GENERATED => 'cyan',
             self::AUTO_RECALCULATED => 'cyan',
             self::FRAIS_ADDED => 'orange',
