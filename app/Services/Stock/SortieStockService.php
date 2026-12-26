@@ -275,13 +275,17 @@ final class SortieStockService
      * Remise physique (STK-046), en une transaction : statut, chaîne de catégories et valorisation
      * relus sous verrou ; montant recalculé au CUMP du moment. S'il dépasse le plafond de la règle
      * figée à la validation, la sortie revient à « Demandée » (réservations libérées) et la remise
-     * est refusée. Sinon : sortie de stock datée de la remise, valeur et bénéficiaire figés.
+     * est refusée. Sinon : sortie de stock datée de la remise, valeur et bénéficiaire figés. La date de
+     * remise n'est jamais antérieure au jour de la validation (décision du 25/12/2026).
      */
     public function remettre(SortieStock $sortie, User $user, string $dateRemise, ?OperationSortieStock $operation = null): SortieStock
     {
         return $this->etapeIdempotente($sortie, $user, 'remise', $operation, function (SortieStock $sortie) use ($user, $dateRemise) {
             if (! $sortie->estValidee()) {
                 throw ValidationException::withMessages(['remise' => 'Seule une sortie validée peut être remise.']);
+            }
+            if ($sortie->validee_at !== null && Carbon::parse($dateRemise)->toDateString() < $sortie->validee_at->toDateString()) {
+                throw ValidationException::withMessages(['date_remise' => 'La date de remise ne peut pas précéder la validation du '.$sortie->validee_at->format('d/m/Y').'.']);
             }
             $this->exigerCircuitActif($sortie->organization_id);
             $this->exigerPerimetreEcriture($user, $sortie->site_id);

@@ -5,6 +5,7 @@ namespace App\Support\Documents;
 use App\Models\Organization;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
+use App\Models\SortieStockRetour;
 use App\Models\User;
 use App\Services\Stock\SortieStockService;
 use App\Support\Stock\Sorties\PresentationSortieStock;
@@ -13,7 +14,8 @@ use App\Support\Stock\Sorties\PresentationSortieStock;
  * Bon de sortie de stock (ADR 0079, STK-049), au modèle officiel. Filigrane « NON VALIDÉ » tant que
  * la sortie n'est pas validée, « ANNULÉ » si elle est annulée. Une fois remise, bénéficiaire,
  * propriétaire, catégories et valeurs viennent des données figées à la remise ; avant, les valeurs
- * sont estimées au coût moyen du jour.
+ * sont estimées au coût moyen du jour. Une sortie remise montre la quantité retournée par ligne et
+ * chaque retour enregistré dans la chronologie de l'encadré.
  */
 final class BonSortieStockDocument
 {
@@ -21,12 +23,12 @@ final class BonSortieStockDocument
 
     public static function depuis(SortieStock $sortie, Organization $organisation): DocumentPdf
     {
-        $sortie->loadMissing(['lignes.variante.produit', 'site', 'vehicule.proprietaire', 'siteBeneficiaire', 'demandeur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne']);
+        $sortie->loadMissing(['lignes.variante.produit', 'site', 'vehicule.proprietaire', 'siteBeneficiaire', 'demandeur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne', 'retours.ligne', 'retours.auteur.personne']);
         $remise = $sortie->estRemise();
 
         $beneficiaire = $sortie->versVehicule()
             ? array_values(array_filter([
-                'Véhicule '.($sortie->vehicule_immatriculation ?? $sortie->vehicule?->immatriculation ?? '—'),
+                'Véhicule : '.PresentationSortieStock::libelleVehicule($sortie),
                 'Propriétaire : '.($sortie->proprietaire_nom ?? $sortie->vehicule?->proprietaire?->nom_affichage ?? '—'),
                 $remise ? 'Imputation : retenue sur le propriétaire' : null,
             ]))
@@ -44,8 +46,8 @@ final class BonSortieStockDocument
             organisation: IdentiteOrganisation::depuis($organisation),
             lignesAgence: ['Site de sortie : '.($sortie->site_nom ?? $sortie->site?->nom ?? '—')],
             metadonnees: [
-                ['cle' => 'INTERVENTION', 'valeur' => (string) $sortie->date_intervention?->format('d/m/Y')],
-                ['cle' => 'REMISE', 'valeur' => $sortie->date_remise?->format('d/m/Y') ?? '—'],
+                ['cle' => 'DATE D’INTERVENTION', 'valeur' => (string) $sortie->date_intervention?->format('d/m/Y')],
+                ['cle' => 'DATE DE REMISE', 'valeur' => $sortie->date_remise?->format('d/m/Y') ?? '—'],
                 ['cle' => 'BON N°', 'valeur' => (string) $sortie->numero],
                 ['cle' => 'STATUT', 'valeur' => (string) $sortie->statut_label],
             ],
@@ -56,14 +58,15 @@ final class BonSortieStockDocument
                     'lignes' => [$sortie->libelleMotif(), 'Demandé par '.self::nom($sortie->demandeur)],
                 ],
             ],
-            colonnes: DocumentPdf::colonnesStandard('Désignation', $remise ? 'Valeur' : 'Valeur estimée'),
+            colonnes: $remise ? self::colonnesRemise() : DocumentPdf::colonnesStandard('Désignation', 'Valeur estimée'),
             lignes: $sortie->lignes->map(fn (SortieStockLigne $ligne) => [
-                'cellules' => [
+                'cellules' => array_values(array_filter([
                     $ligne->libelle_snapshot ?? SortieStockService::libelleVariante($ligne->variante),
                     (string) $ligne->quantite,
+                    $remise ? (string) $ligne->qte_retournee : null,
                     $ligne->valeur_unitaire !== null ? DocumentPdf::montant($ligne->valeur_unitaire) : '—',
                     $ligne->montant !== null ? DocumentPdf::montant($ligne->montant) : '—',
-                ],
+                ], fn (?string $cellule) => $cellule !== null)),
                 'detail' => self::detailLigne($ligne),
             ])->values()->all(),
             totaux: [
@@ -80,6 +83,18 @@ final class BonSortieStockDocument
         );
     }
 
+    /** Une fois la sortie remise, la quantité retournée a sa colonne, comme sur la fiche. */
+    private static function colonnesRemise(): array
+    {
+        return [
+            ['libelle' => 'Désignation', 'numerique' => false, 'largeur' => '38%'],
+            ['libelle' => 'Quantité', 'numerique' => true, 'largeur' => '12%'],
+            ['libelle' => 'Retournée', 'numerique' => true, 'largeur' => '13%'],
+            ['libelle' => 'Prix unitaire', 'numerique' => true, 'largeur' => '18%'],
+            ['libelle' => 'Valeur', 'numerique' => true, 'largeur' => '19%'],
+        ];
+    }
+
     private static function detailLigne(SortieStockLigne $ligne): ?string
     {
         $details = array_filter([
@@ -87,7 +102,6 @@ final class BonSortieStockDocument
             $ligne->numero_serie ? 'N° de série '.$ligne->numero_serie : null,
             $ligne->repere ? 'Repère '.$ligne->repere : null,
             $ligne->categorie_nom ? 'Catégorie '.$ligne->categorie_nom : null,
-            $ligne->qte_retournee > 0 ? $ligne->qte_retournee.' retourné(s)' : null,
         ]);
 
         return $details === [] ? null : implode(' · ', $details);
@@ -139,7 +153,11 @@ final class BonSortieStockDocument
                     .(($regle['plafond_illimite'] ?? false) ? 'sans limite' : 'plafond '.DocumentPdf::montant($regle['plafond'] ?? 0)) : ''),
         ];
         if ($sortie->estRemise()) {
-            $lignes[] = 'Remise le '.$sortie->remise_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->remetteur);
+            $lignes[] = 'Remise enregistrée le '.$sortie->remise_at?->format(self::DATE_HEURE).' par '.self::nom($sortie->remetteur)
+                .' — pièces remises le '.$sortie->date_remise?->format('d/m/Y');
+            foreach ($sortie->retours->sortBy('created_at') as $retour) {
+                $lignes[] = self::retour($retour);
+            }
         }
 
         return [
@@ -147,6 +165,13 @@ final class BonSortieStockDocument
             'titre' => $sortie->estRemise() ? 'Sortie remise' : 'Sortie validée, à remettre',
             'lignes' => $lignes,
         ];
+    }
+
+    private static function retour(SortieStockRetour $retour): string
+    {
+        return 'Retour de '.$retour->quantite.' × '.($retour->ligne?->libelle_snapshot ?? '—')
+            .' le '.$retour->date?->format('d/m/Y').', enregistré le '.$retour->created_at?->format(self::DATE_HEURE)
+            .' par '.self::nom($retour->auteur).' — motif : '.$retour->motif;
     }
 
     private static function demandee(SortieStock $sortie): string

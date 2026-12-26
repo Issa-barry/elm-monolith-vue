@@ -41,6 +41,7 @@ final class PresentationSortieStock
             'statut_label' => $sortie->statut_label,
             'date_intervention' => $sortie->date_intervention?->format('d/m/Y'),
             'date_remise' => $sortie->date_remise?->format('d/m/Y'),
+            'date_validation' => $sortie->validee_at?->toDateString(),
             'demandee_le' => $sortie->created_at?->format(self::DATE_HEURE),
             'validee_le' => $sortie->validee_at?->format(self::DATE_HEURE),
             'site_nom' => $sortie->site_nom ?? $sortie->site?->nom,
@@ -275,6 +276,13 @@ final class PresentationSortieStock
         if (! $sortie->versVehicule()) {
             return (string) ($sortie->site_beneficiaire_nom ?? $sortie->siteBeneficiaire?->nom ?? '—');
         }
+
+        return self::libelleVehicule($sortie);
+    }
+
+    /** « Nom — immatriculation » du véhicule (immatriculation figée à la remise), comme sur la fiche et le bon. */
+    public static function libelleVehicule(SortieStock $sortie): string
+    {
         $libelle = collect([$sortie->vehicule?->nom_vehicule, $sortie->vehicule_immatriculation ?? $sortie->vehicule?->immatriculation])
             ->filter(fn (?string $partie) => filled($partie))
             ->implode(' — ');

@@ -633,6 +633,24 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
     }
 
+    public function test_la_remise_ne_peut_pas_etre_datee_d_avant_le_jour_de_la_validation(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        Carbon::setTestNow('2026-12-20 09:00:00');
+
+        $this->remettre($sortie, date: '2026-12-17')
+            ->assertSessionHasErrors(['date_remise' => 'La date de remise ne peut pas précéder la validation du 18/12/2026.']);
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->get(route('stock.sorties.show', $sortie))
+            ->assertInertia(fn ($page) => $page->where('sortie.date_validation', '2026-12-18'));
+
+        $this->remettre($sortie, date: '2026-12-18')->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-18', $sortie->fresh()->date_remise->toDateString());
+    }
+
     // ── Annulation et retours ─────────────────────────────────────────────────
 
     public function test_l_annulation_libere_les_reservations(): void
