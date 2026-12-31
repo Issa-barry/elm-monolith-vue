@@ -152,7 +152,8 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   peuvent rester à zéro, avec leur écart et leur motif. Une casse ou une perte constatée alors que
   rien ne part n'est donc pas enregistrée par le chargement : elle se déclare par un ajustement de
   stock. La règle ne s'applique ni aux ventes ni aux réceptions, où zéro partout reste accepté.
-  Mise en œuvre : `TransfertLogistiqueService::exigerMarchandiseChargee()`. Exemple : 10 et 10
+  Mise en œuvre : `TransfertLogistiqueService::exigerMarchandiseChargee()` ; parcours complet :
+  `tests/e2e/logistique-chargement-vide.spec.ts`. Exemple : 10 et 10
   demandés ; 0 et 0 chargés → refusé ; 10 et 0 → départ, écart de -10 à motiver sur la seconde ligne.
 
 ## Écran de saisie
