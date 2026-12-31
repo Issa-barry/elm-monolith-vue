@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue';
 import { Button } from '@/components/ui/button';
+import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import {
     MOTIFS_AUGMENTATION,
     MOTIFS_DIMINUTION,
@@ -17,7 +19,7 @@ import Calendar from 'primevue/calendar';
 import Dialog from 'primevue/dialog';
 import Dropdown from 'primevue/dropdown';
 import InputText from 'primevue/inputtext';
-import { computed, watch } from 'vue';
+import { computed, reactive, watch } from 'vue';
 import './stock-dialog.css';
 
 interface SiteStock {
@@ -125,6 +127,9 @@ const form = useForm({
     motif_detail: '',
 });
 
+// Un message du serveur décrit la saisie envoyée : il tombe dès que le champ change (standards A14).
+useEffacerErreursALaSaisie(form);
+
 const dateValue = computed<Date | null>({
     get: () => toDate(form.date),
     set: (val) => {
@@ -170,17 +175,21 @@ watch(
     { immediate: true },
 );
 
-function onAugmenterInput(event: Event) {
+// Saisie tapée mais refusée (« -1 », « 1,5 ») : le champ l'affiche alors que le formulaire n'a
+// aucune quantité ; on le signale sous le champ et le bouton reste désactivé (règle du serveur :
+// entier d'au moins 1).
+const saisieInvalide = reactive({ augmenter: false, diminuer: false });
+
+function lireQuantite(event: Event, champ: 'augmenter' | 'diminuer') {
     const input = event.target as HTMLInputElement;
     const num = input.valueAsNumber;
-    form.augmenter = Number.isFinite(num) && num > 0 ? Math.round(num) : null;
+    const valide = Number.isInteger(num) && num >= 1;
+    saisieInvalide[champ] = input.value !== '' && !valide;
+    form[champ] = valide ? num : null;
 }
 
-function onDiminuerInput(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const num = input.valueAsNumber;
-    form.diminuer = Number.isFinite(num) && num > 0 ? Math.round(num) : null;
-}
+const onAugmenterInput = (event: Event) => lireQuantite(event, 'augmenter');
+const onDiminuerInput = (event: Event) => lireQuantite(event, 'diminuer');
 
 watch(
     () => form.augmenter,
@@ -230,16 +239,34 @@ const motifValide = computed(() => {
     return true;
 });
 
-// Validité globale du formulaire — centralisée ici plutôt que dispersée dans le
-// :disabled du bouton, pour ne jamais oublier une condition en ajoutant un champ.
-const formValide = computed(
-    () =>
-        !!form.site_id &&
-        !!form.date &&
-        (!aPlusieursVariantes.value || !!form.variante_id) &&
-        (!!form.augmenter || !!form.diminuer) &&
-        motifValide.value,
+// Diminution au-delà du stock physique affiché pour ce site : refusée par le serveur, qui
+// compare aussi aux quantités réservées ; l'écran bloque ce qu'il connaît (standards A14).
+const depasseLeStock = computed(
+    () => stockPreview.value !== null && stockPreview.value < 0,
 );
+
+// Ce qui manque pour valider (standards A14) : le bouton reste désactivé tant que la liste
+// n'est pas vide, et la liste est affichée à côté. Centralisée ici pour ne jamais oublier une
+// condition en ajoutant un champ.
+const aCompleter = computed<string[]>(() => {
+    const manques: string[] = [];
+    if (!form.site_id) manques.push('site');
+    if (!form.date) manques.push('date');
+    if (aPlusieursVariantes.value && !form.variante_id)
+        manques.push('variante');
+    if (saisieInvalide.augmenter || saisieInvalide.diminuer)
+        manques.push('quantité en nombre entier, au moins 1');
+    else if (!form.augmenter && !form.diminuer) manques.push('quantité');
+    if (depasseLeStock.value)
+        manques.push(
+            `quantité à diminuer au plus égale au stock du site (${formatNum(stockActuel.value)})`,
+        );
+    if (!form.motif_type) manques.push('motif');
+    else if (!motifValide.value) manques.push('précision du motif');
+    return manques;
+});
+
+const formValide = computed(() => aCompleter.value.length === 0);
 
 const stockActuel = computed(() => {
     if (!form.site_id) return props.produit.qte_stock ?? 0;
@@ -320,10 +347,16 @@ function onMotifTypeChange() {
     if (form.motif_type !== 'autre') form.motif_detail = '';
 }
 
-function close() {
-    localVisible.value = false;
+function reinitialiser() {
     form.reset();
     form.clearErrors();
+    saisieInvalide.augmenter = false;
+    saisieInvalide.diminuer = false;
+}
+
+function close() {
+    localVisible.value = false;
+    reinitialiser();
 }
 
 function formatNum(val: number): string {
@@ -352,10 +385,7 @@ function submit() {
         :pt="{ pcCloseButton: { root: { 'aria-label': 'Fermer' } } }"
         :draggable="false"
         @after-hide="emit('after-hide')"
-        @hide="
-            form.reset();
-            form.clearErrors();
-        "
+        @hide="reinitialiser"
     >
         <!-- Produit info -->
         <div
@@ -395,9 +425,12 @@ function submit() {
 
         <div class="space-y-4">
             <!-- Site -->
-            <div class="space-y-1.5">
+            <div class="space-y-1.5" data-champ>
                 <label for="ajuster-site" class="text-sm font-medium">
-                    Site <span class="text-destructive">*</span>
+                    Site<IndicateurObligatoire
+                        v-if="!siteVerrouille"
+                        class="ml-0.5"
+                    />
                 </label>
 
                 <!-- Dropdown si plusieurs sites autorisés -->
@@ -411,7 +444,10 @@ function submit() {
                     placeholder="Sélectionner un site…"
                     class="w-full"
                     :class="form.errors.site_id ? 'p-invalid' : ''"
-                    :pt="{ root: { 'data-testid': 'stock-site-select' } }"
+                    :pt="{
+                        root: { 'data-testid': 'stock-site-select' },
+                        label: { 'aria-required': 'true' },
+                    }"
                 />
 
                 <!-- Site verrouillé (un seul site autorisé) -->
@@ -449,13 +485,14 @@ function submit() {
             </p>
 
             <!-- Date -->
-            <div class="space-y-1.5">
+            <div class="space-y-1.5" data-champ>
                 <label for="ajuster-date" class="text-sm font-medium">
-                    Date <span class="text-destructive">*</span>
+                    Date<IndicateurObligatoire class="ml-0.5" />
                 </label>
                 <Calendar
                     v-model="dateValue"
                     input-id="ajuster-date"
+                    required
                     date-format="dd/mm/yy"
                     :show-icon="true"
                     :max-date="today"
@@ -470,9 +507,9 @@ function submit() {
             </div>
 
             <!-- Variante (uniquement si le produit a de vraies déclinaisons) -->
-            <div v-if="aPlusieursVariantes" class="space-y-1.5">
+            <div v-if="aPlusieursVariantes" class="space-y-1.5" data-champ>
                 <label for="ajuster-variante" class="text-sm font-medium">
-                    Variante <span class="text-destructive">*</span>
+                    Variante<IndicateurObligatoire class="ml-0.5" />
                 </label>
                 <Dropdown
                     v-model="form.variante_id"
@@ -484,7 +521,10 @@ function submit() {
                     placeholder="Sélectionner une variante…"
                     class="w-full"
                     :class="form.errors.variante_id ? 'p-invalid' : ''"
-                    :pt="{ root: { 'data-testid': 'stock-variante-select' } }"
+                    :pt="{
+                        root: { 'data-testid': 'stock-variante-select' },
+                        label: { 'aria-required': 'true' },
+                    }"
                 />
                 <p
                     v-if="form.errors.variante_id"
@@ -532,7 +572,9 @@ function submit() {
                         :disabled="!form.site_id"
                         class="p-inputtext p-component w-full"
                         :class="[
-                            form.errors.augmenter ? 'p-invalid' : '',
+                            form.errors.augmenter || saisieInvalide.augmenter
+                                ? 'p-invalid'
+                                : '',
                             form.diminuer ? 'opacity-40' : '',
                         ]"
                         @input="onAugmenterInput"
@@ -542,6 +584,13 @@ function submit() {
                         class="text-xs text-destructive"
                     >
                         {{ form.errors.augmenter }}
+                    </p>
+                    <p
+                        v-else-if="saisieInvalide.augmenter"
+                        class="text-xs text-destructive"
+                        data-testid="ajuster-augmenter-invalide"
+                    >
+                        Saisissez un nombre entier, au moins 1.
                     </p>
                 </div>
 
@@ -567,7 +616,11 @@ function submit() {
                         :disabled="!form.site_id"
                         class="p-inputtext p-component w-full"
                         :class="[
-                            form.errors.diminuer ? 'p-invalid' : '',
+                            form.errors.diminuer ||
+                            saisieInvalide.diminuer ||
+                            depasseLeStock
+                                ? 'p-invalid'
+                                : '',
                             form.augmenter ? 'opacity-40' : '',
                         ]"
                         @input="onDiminuerInput"
@@ -578,13 +631,28 @@ function submit() {
                     >
                         {{ form.errors.diminuer }}
                     </p>
+                    <p
+                        v-else-if="saisieInvalide.diminuer"
+                        class="text-xs text-destructive"
+                        data-testid="ajuster-diminuer-invalide"
+                    >
+                        Saisissez un nombre entier, au moins 1.
+                    </p>
+                    <p
+                        v-else-if="depasseLeStock"
+                        class="text-xs text-destructive"
+                        data-testid="ajuster-diminuer-depasse"
+                    >
+                        Au plus {{ formatNum(stockActuel) }} : le stock physique
+                        de ce site.
+                    </p>
                 </div>
             </div>
 
             <!-- Motif -->
-            <div class="space-y-1.5">
+            <div class="space-y-1.5" data-champ>
                 <label for="ajuster-motif" class="text-sm font-medium">
-                    Motif <span class="text-destructive">*</span>
+                    Motif<IndicateurObligatoire class="ml-0.5" />
                 </label>
                 <Dropdown
                     v-model="form.motif_type"
@@ -600,7 +668,10 @@ function submit() {
                     :disabled="!direction"
                     class="w-full"
                     :class="form.errors.motif_type ? 'p-invalid' : ''"
-                    :pt="{ root: { 'data-testid': 'stock-motif-select' } }"
+                    :pt="{
+                        root: { 'data-testid': 'stock-motif-select' },
+                        label: { 'aria-required': 'true' },
+                    }"
                     @change="onMotifTypeChange"
                 />
                 <p
@@ -624,13 +695,14 @@ function submit() {
             </div>
 
             <!-- Détail motif -->
-            <div v-if="isAutre" class="space-y-1.5">
+            <div v-if="isAutre" class="space-y-1.5" data-champ>
                 <label for="ajuster-motif-detail" class="text-sm font-medium">
-                    Préciser <span class="text-destructive">*</span>
+                    Préciser<IndicateurObligatoire class="ml-0.5" />
                 </label>
                 <InputText
                     id="ajuster-motif-detail"
                     v-model="form.motif_detail"
+                    required
                     placeholder="Décrire le motif…"
                     class="w-full"
                     :class="form.errors.motif_detail ? 'p-invalid' : ''"
@@ -663,21 +735,30 @@ function submit() {
         </div>
 
         <template #footer>
-            <div class="flex w-full justify-end gap-2">
-                <Button
-                    variant="outline"
-                    class="flex-1 sm:flex-none"
-                    @click="close"
-                    >Annuler</Button
+            <div class="flex w-full flex-col gap-2">
+                <p
+                    v-if="!formValide"
+                    class="text-right text-xs text-muted-foreground"
+                    data-testid="ajuster-a-completer"
                 >
-                <Button
-                    data-testid="stock-submit-button"
-                    class="flex-[2] sm:flex-none"
-                    :disabled="form.processing || !formValide"
-                    @click="submit"
-                >
-                    Valider l’ajustement
-                </Button>
+                    À compléter pour valider : {{ aCompleter.join(', ') }}.
+                </p>
+                <div class="flex w-full justify-end gap-2">
+                    <Button
+                        variant="outline"
+                        class="flex-1 sm:flex-none"
+                        @click="close"
+                        >Annuler</Button
+                    >
+                    <Button
+                        data-testid="stock-submit-button"
+                        class="flex-[2] sm:flex-none"
+                        :disabled="form.processing || !formValide"
+                        @click="submit"
+                    >
+                        Valider l’ajustement
+                    </Button>
+                </div>
             </div>
         </template>
     </Dialog>

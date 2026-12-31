@@ -19,6 +19,10 @@ vi.mock('@inertiajs/vue3', async () => {
                 ...structuredClone(initiales),
                 errors: {} as Record<string, string>,
                 processing: false,
+                data: () =>
+                    Object.fromEntries(
+                        Object.keys(initiales).map((c) => [c, form[c]]),
+                    ),
                 reset: () => Object.assign(form, structuredClone(initiales)),
                 clearErrors: () => {
                     form.errors = {};

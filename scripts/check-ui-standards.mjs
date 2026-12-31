@@ -341,7 +341,6 @@ const ASTERISQUES_MANUELS_EXISTANTS = {
     'resources/js/pages/Produits/Categories/Index.vue': 1,
     'resources/js/pages/Produits/Options/Index.vue': 1,
     'resources/js/pages/Produits/Types/Index.vue': 1,
-    'resources/js/pages/Produits/partials/AjusterStockModal.vue': 5,
     'resources/js/pages/Produits/partials/CreateCategorieModal.vue': 1,
     'resources/js/pages/Produits/partials/CreateOptionCatalogueModal.vue': 1,
     'resources/js/pages/Produits/partials/ProduitForm.vue': 10,
