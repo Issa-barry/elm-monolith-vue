@@ -4,7 +4,13 @@
 - **Statut** : accepté et livré le 2026-09-23 — **amendé le 2026-10-04 par l'ADR 0019** (précommandes,
   lot 3) : pour une précommande, les **acomptes** ne bloquent pas le retour (seul un encaissement du
   solde le fait) ; la valeur retournée devient un trop-perçu remboursable, y compris l'encaissé net
-  entier en cas de retour total.
+  entier en cas de retour total. **Remplacé en partie par l'ADR 0082**
+  ([retour déclaré puis réceptionné](0082-retour-de-livraison-declare-puis-receptionne.md), codé et
+  poussé sur dev le 31/12/2026, effectif à son déploiement) : le stock n'est plus réintégré à
+  l'enregistrement du retour mais à sa **réception à l'agence**, pour la seule part saine, par un autre
+  utilisateur que le déclarant (fin du « pas de double validation ») ; le véhicule reste bloqué
+  jusqu'à la réception. La régularisation de la facture, de la commission et de la comptabilité à
+  l'enregistrement est inchangée.
 - **Périmètre** : Ventes standard (`CommandeVente` en livraison, avant tout encaissement) — cf.
   [retour-commande.md](../retour-commande.md)
 

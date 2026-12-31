@@ -109,7 +109,13 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   ne prépare aucun nouveau chargement. Le surplus vient d'un transfert (en attente ou retour en
   cours) ou d'une vente (refusé par le client, arrivée non confirmée). Avant l'approbation de la
   réception, le véhicule est déjà bloqué, mais rien ne se régularise encore (REGUL-002).
-  - **Refus serveur** (`BlocageSurplusVehiculeService`, appelé sous le verrou du véhicule pour les
+  - **Contrôle commun** (26/12/2026, ADR 0082) : tous les points ci-dessous appellent
+    `BlocageChargementVehiculeService`, qui assemble deux causes — le surplus non régularisé
+    (`BlocageSurplusVehiculeService`) et le retour de vente déclaré mais pas encore réceptionné à
+    l'agence (`BlocageRetourVehiculeService`, [retour-commande.md](retour-commande.md#réception-à-lagence-adr-0082)).
+    Quand les deux existent, le message les nomme toutes les deux (« … De plus, ce véhicule a un
+    retour de la vente VTE-… »).
+  - **Refus serveur** (`BlocageChargementVehiculeService`, appelé sous le verrou du véhicule pour les
     ventes, au même endroit que le contrôle des impayés) : création et modification d'un transfert (web
     et application pro), d'une vente ou d'une précommande, passage d'une précommande en livraison,
     vente au comptoir ; puis de nouveau au démarrage du chargement d'un transfert (web et application

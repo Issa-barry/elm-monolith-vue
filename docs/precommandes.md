@@ -51,7 +51,7 @@ remise plus tard au client, soit par **retrait sur site**, soit par **livraison*
 | Prix figé | `prix_vente_snapshot` / `prix_usine_snapshot` / `total_ligne` sur `commande_vente_lignes` | `CommandeVenteLigne` |
 | Nature, tarif, mode Grossiste | `NatureOperation::deriverParDefaut()`, `VehiculeCommandeContextResolver`, `deriverModeRemiseGrossiste()` (véhicule ⇒ Livraison, sans véhicule ⇒ Enlèvement) | `StoreCommandeVenteController` |
 | Contrôle des impayés à la création | `SolvabiliteService::enforcerOuEchouer()` (client prioritaire, véhicule en repli) | `SolvabiliteService.php` |
-| Véhicule bloqué par un surplus non régularisé (21/12/2026) | `BlocageSurplusVehiculeService::exigerChargeable()` : création, passage en livraison, démarrage du chargement | [ecarts-logistiques.md](ecarts-logistiques.md) (ECLOG-014) |
+| Véhicule bloqué par un surplus non régularisé (21/12/2026) ou un retour non réceptionné (ADR 0082, 26/12/2026) | `BlocageChargementVehiculeService::exigerChargeable()` : création, passage en livraison, démarrage du chargement | [ecarts-logistiques.md](ecarts-logistiques.md) (ECLOG-014) |
 | Encaissement | `StoreEncaissementVenteController` + `PaymentCard` + `MoyensEncaissementResolver` + caisse dédiée obligatoire pour les espèces + référence Mobile Money unique (ADR 0014) | `docs/encaissements.md` |
 | Décaissement depuis un support | ADR 0009 : `PaymentCard` en mode `decaissement`, `TresorerieDisponibiliteService::garantirSoldeSuffisant()` sous verrou | `docs/adr/0009-*` |
 | Confirmation forte d'une action sensible | `OtpService` (code e-mail) + empreinte du récapitulatif (ADR 0004) | `AnnulationExceptionnelleService` |
@@ -407,7 +407,7 @@ qu'aucune règle ne soit interprétée différemment pendant le développement.
 | 9 | Annulation avant préparation | `ventes.annuler_precommande` : réservation libérée, facture annulée, remboursement de l'encaissé net (D 419100) |
 | 10 | Annulation après préparation | Même procédure, permission renforcée + confirmation (D1) |
 | 11 | Client ne vient pas | « En retard » (ambre) ; aucune expiration ; annulation possible (9/10) |
-| 12 | Livraison impossible | Retour total pendant la livraison (ADR 0003 amendé), même soldée par les acomptes (D13) : stock réintégré, commande « Retournée », facture annulée, **encaissé net remboursé** ; nouvelle tentative = nouvelle vente (D7) |
+| 12 | Livraison impossible | Retour total pendant la livraison (ADR 0003 amendé), même soldée par les acomptes (D13) : stock réintégré à la réception à l'agence (ADR 0082), commande « Retournée », facture annulée, **encaissé net remboursé** ; nouvelle tentative = nouvelle vente (D7) |
 | 13 | Livraison partielle | Retour partiel (vente standard) ou écart de réception (distribution / Grossiste) → montant recalculé, statut de facture recalculé, trop-perçu à rembourser, clôture bloquée jusqu'au remboursement |
 | 13 bis | Livraison soldée, bien remise | « Confirmer la livraison » : Livrée, cashback sur la quantité effective, clôture si les commissions sont réglées |
 | 14 | Produit réservé abîmé avant préparation | Réduire la quantité à la validation de préparation, puis ajustement de casse (C8) |

@@ -225,6 +225,7 @@ final class SavedFilterScopes
                 'sites' => true,
                 'criteria' => [
                     'search' => $search,
+                    'recherche' => $search,
                     'categorie_id' => $categorie,
                     'stock_statut' => [Rule::enum(StockStatut::class)],
                 ],

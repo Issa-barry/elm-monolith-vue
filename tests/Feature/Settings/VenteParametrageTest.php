@@ -437,4 +437,65 @@ class VenteParametrageTest extends TestCase
             ->put(route('settings.ventes.update'), $this->payload(['annulation_exceptionnelle_confirmation' => 'totp']))
             ->assertSessionHasErrors('annulation_exceptionnelle_confirmation');
     }
+
+    // ── Retour réceptionné par son déclarant (ADR 0082, RETREC-014) ──────────
+
+    public function test_modifier_la_derogation_de_reception_exige_la_permission_de_reception(): void
+    {
+        $this->createRoles();
+        $user = $this->createAuthorizedUser('parametres.update');
+
+        $this->actingAs($user)
+            ->put(route('settings.ventes.update'), $this->payload([
+                'retour_reception_par_declarant' => true,
+                'seuil_impayes_max' => 5000,
+            ]))
+            ->assertStatus(403);
+
+        // Refus avant toute écriture.
+        $this->assertFalse(Parametre::isVentesRetourReceptionParDeclarantAutorisee($user->organization_id));
+        $this->assertSame(0, Parametre::getVentesSeuilImpayesMax($user->organization_id));
+
+        // La valeur courante renvoyée inchangée n'exige rien.
+        $this->actingAs($user)
+            ->put(route('settings.ventes.update'), $this->payload(['retour_reception_par_declarant' => false]))
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_l_ecran_expose_la_derogation_de_reception_et_qui_peut_la_modifier(): void
+    {
+        $this->createRoles();
+        $sansReception = $this->donnerPermissions($this->createAuthorizedUser('parametres.update'), ['parametres.read']);
+
+        $this->actingAs($sansReception)
+            ->get(route('settings.ventes.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('retour_reception_par_declarant', false)
+                ->where('peut_modifier_reception_par_declarant', false));
+
+        $this->donnerPermissions($sansReception, ['ventes.receptionner_retour']);
+        Parametre::setVentesRetourReceptionParDeclarant($sansReception->organization_id, true);
+
+        $this->actingAs($sansReception->fresh())
+            ->get(route('settings.ventes.edit'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('retour_reception_par_declarant', true)
+                ->where('peut_modifier_reception_par_declarant', true));
+    }
+
+    public function test_avec_la_permission_de_reception_la_derogation_est_enregistree_puis_retiree(): void
+    {
+        $this->createRoles();
+        $user = $this->donnerPermissions($this->createAuthorizedUser('parametres.update'), ['ventes.receptionner_retour']);
+
+        $this->actingAs($user)
+            ->put(route('settings.ventes.update'), $this->payload(['retour_reception_par_declarant' => true]))
+            ->assertSessionHasNoErrors();
+        $this->assertTrue(Parametre::isVentesRetourReceptionParDeclarantAutorisee($user->organization_id));
+
+        $this->actingAs($user)
+            ->put(route('settings.ventes.update'), $this->payload(['retour_reception_par_declarant' => false]))
+            ->assertSessionHasNoErrors();
+        $this->assertFalse(Parametre::isVentesRetourReceptionParDeclarantAutorisee($user->organization_id));
+    }
 }

@@ -46,6 +46,7 @@ use App\Services\Commission\CommissionProcessusDefaults;
 use App\Services\Comptabilite\PlanComptableBootstrapService;
 use App\Services\MouvementStockMotifService;
 use App\Services\MouvementStockService;
+use App\Services\Ventes\ReceptionRetourVenteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -57,9 +58,10 @@ use Tests\TestCase;
 
 /**
  * Retour de livraison d'une vente standard avant encaissement (décision produit du 23/09/2026,
- * cf. docs/retour-commande.md) : quantité livrée = chargée - retournée, facture recalculée, stock
- * réintégré par une ENTRÉE distincte, commission réajustée (ou annulée en cas de retour total),
- * écriture comptable de régularisation.
+ * cf. docs/retour-commande.md) : quantité livrée = chargée - retournée, facture recalculée,
+ * commission réajustée (ou annulée en cas de retour total), écriture comptable de régularisation.
+ * Depuis l'ADR 0082, la déclaration ne touche pas au stock : la part saine entre par une ENTRÉE
+ * distincte à la réception à l'agence (ReceptionRetourVenteTest pour la réception elle-même).
  *
  * Route testée : POST /ventes/{id}/retour (Ventes\EnregistrerRetourCommandeVenteController).
  */
@@ -251,6 +253,28 @@ class CommandeVenteRetourTest extends TestCase
         ], fn ($v) => $v !== null));
     }
 
+    private ?User $receptionnaire = null;
+
+    /**
+     * Réceptionne à l'agence tous les retours en attente de la commande, toute la quantité déclarée
+     * revenue saine, par un autre utilisateur que le déclarant (ADR 0082, séparation des tâches).
+     */
+    private function receptionnerTout(CommandeVente $commande): void
+    {
+        $this->receptionnaire ??= $this->makeUserWithPermissions($this->org, ['ventes.receptionner_retour']);
+
+        $retours = $commande->retours()->where('statut_reception', CommandeVenteRetour::RECEPTION_EN_ATTENTE)->with('lignes')->get();
+        foreach ($retours as $retour) {
+            ReceptionRetourVenteService::receptionner(
+                $commande,
+                $retour->id,
+                $retour->lignes->map(fn (CommandeVenteRetourLigne $l) => ['id' => $l->id, 'quantite_recue_saine' => $l->quantite_retournee])->all(),
+                null,
+                $this->receptionnaire,
+            );
+        }
+    }
+
     private function stock(CommandeVenteLigne $ligne): int
     {
         return (int) VarianteStock::where('produit_variante_id', $ligne->variante_id)
@@ -314,12 +338,19 @@ class CommandeVenteRetourTest extends TestCase
         $this->assertSame(3, $activite->details['quantite']);
     }
 
-    public function test_retour_partiel_reintegre_le_stock_par_une_entree_distincte(): void
+    public function test_retour_partiel_declare_sans_stock_puis_reintegre_a_la_reception_par_une_entree_distincte(): void
     {
         ['commande' => $commande, 'lignes' => [$ligne]] = $this->commandeEnLivraison([10]);
         $this->assertSame(90, $this->stock($ligne));
 
         $this->posterRetour($commande, [['id' => $ligne->id, 'quantite' => 3]]);
+
+        // Déclaration (ADR 0082) : aucun mouvement, le retour attend sa réception.
+        $this->assertSame(90, $this->stock($ligne));
+        $this->assertSame(0, MouvementStock::where('source_type', CommandeVenteRetourLigne::class)->count());
+        $this->assertTrue($commande->retours()->firstOrFail()->estEnAttenteReception());
+
+        $this->receptionnerTout($commande);
 
         $this->assertSame(93, $this->stock($ligne));
 
@@ -342,6 +373,7 @@ class CommandeVenteRetourTest extends TestCase
     {
         ['commande' => $commande, 'lignes' => [$ligne]] = $this->commandeEnLivraison([10]);
         $this->posterRetour($commande, [['id' => $ligne->id, 'quantite' => 3]]);
+        $this->receptionnerTout($commande);
 
         $entree = MouvementStock::where('source_type', CommandeVenteRetourLigne::class)->firstOrFail();
         MouvementStockMotifService::annoter(collect([$entree]));
@@ -354,6 +386,7 @@ class CommandeVenteRetourTest extends TestCase
     {
         ['commande' => $commande, 'lignes' => [$ligne]] = $this->commandeEnLivraison([10]);
         $this->posterRetour($commande, [['id' => $ligne->id, 'quantite' => 3]]);
+        $this->receptionnerTout($commande);
         $retourLigne = CommandeVenteRetourLigne::firstOrFail();
 
         MouvementStockService::reintegrerRetour(
@@ -381,6 +414,10 @@ class CommandeVenteRetourTest extends TestCase
         $this->assertSame(12, $l3->fresh()->quantite_livree);
 
         $this->assertEquals((8 + 5 + 12) * self::PRIX_VENTE, (float) $commande->fresh()->facture->montant_net);
+        $this->assertSame(90, $this->stock($l1));
+        $this->assertSame(80, $this->stock($l3));
+
+        $this->receptionnerTout($commande);
         $this->assertSame(92, $this->stock($l1));
         $this->assertSame(95, $this->stock($l2));
         $this->assertSame(88, $this->stock($l3));
@@ -399,12 +436,14 @@ class CommandeVenteRetourTest extends TestCase
         $this->assertSame(7, $ligne->quantite_retournee);
         $this->assertSame(3, $ligne->quantite_livree);
         $this->assertSame(2, $commande->retours()->count());
-        $this->assertSame(97, $this->stock($ligne));
+        $this->assertSame(90, $this->stock($ligne));
 
         // Il ne reste que 3 packs retournables : 4 est refusé, rien ne bouge.
         $this->posterRetour($commande, [['id' => $ligne->id, 'quantite' => 4]])->assertSessionHasErrors('lignes');
         $this->assertSame(7, $ligne->fresh()->quantite_retournee);
         $this->assertSame(2, $commande->retours()->count());
+
+        $this->receptionnerTout($commande);
         $this->assertSame(97, $this->stock($ligne));
     }
 
@@ -424,8 +463,10 @@ class CommandeVenteRetourTest extends TestCase
         $this->assertEquals(0, (float) $commande->total_commande);
         $this->assertEquals(0, (float) $commande->facture->montant_net);
         $this->assertEquals(StatutFactureVente::ANNULEE, $commande->facture->statut_facture);
-        $this->assertSame(100, $this->stock($ligne));
+        $this->assertSame(90, $this->stock($ligne));
         $this->assertTrue($commande->retours()->first()->retour_total);
+        $this->receptionnerTout($commande);
+        $this->assertSame(100, $this->stock($ligne));
         $this->assertNotNull($commande->activites()->where('action', 'retournee')->first());
     }
 
@@ -805,6 +846,7 @@ class CommandeVenteRetourTest extends TestCase
 
         $this->assertSame(1, $commande->retours()->count());
         $this->assertSame(7, $ligne->fresh()->quantite_livree);
+        $this->receptionnerTout($commande);
         $this->assertSame(93, $this->stock($ligne));
     }
 
@@ -824,6 +866,7 @@ class CommandeVenteRetourTest extends TestCase
 
         $this->assertSame(7, $ligne->fresh()->quantite_livree);
         $this->assertEquals(14000, (float) $commande->fresh()->facture->montant_net);
+        $this->receptionnerTout($commande);
         $this->assertSame(93, $this->stock($ligne));
         $this->assertEquals(350, (float) $this->enveloppe($commande, CommissionCibleType::CODE_PROPRIETAIRE)->montant_total);
         $this->assertSame(0, PieceComptable::where('type_evenement', EvenementComptable::VENTE_RETOUR->value)->count());
@@ -891,8 +934,10 @@ class CommandeVenteRetourTest extends TestCase
         $this->assertEquals(5 * self::PRIX_VENTE, (float) $commande->facture->montant_net);
         $this->assertSame(2, $commande->retours()->count());
 
-        // Stock : sortie du chargement -10 conservée, deux entrées +3 et +2 (jamais de double
-        // réintégration) → 95.
+        // Stock : sortie du chargement -10 conservée, deux entrées +3 et +2 à la réception (jamais de
+        // double réintégration) → 95.
+        $this->assertSame(90, $this->stock($ligne));
+        $this->receptionnerTout($commande);
         $this->assertSame(95, $this->stock($ligne));
         $entrees = MouvementStock::where('source_type', CommandeVenteRetourLigne::class)->orderBy('created_at')->orderBy('id')->get();
         $this->assertCount(2, $entrees);
@@ -928,6 +973,7 @@ class CommandeVenteRetourTest extends TestCase
         $commande = $commande->fresh();
         $this->assertEquals(StatutCommandeVente::RETOURNEE, $commande->statut);
         $this->assertEquals(StatutFactureVente::ANNULEE, $commande->facture->statut_facture);
+        $this->receptionnerTout($commande);
         $this->assertSame(100, $this->stock($ligne));
 
         // Deux enveloppes (régénérées au 1er retour), toutes annulées au 2e — jamais 4.

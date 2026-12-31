@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\JournalConsultationSorties;
 use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,6 @@ class ValiderSortieStockController extends Controller
         $operation = OperationSortieStock::depuisRequete($request, ['type' => 'validation_sortie_stock', 'sortie_stock_id' => $sortie->id]);
         $service->valider($sortie, $request->user(), $operation);
 
-        return back()->with('success', 'Sortie validée : les quantités sont réservées au site jusqu’à la remise.');
+        return back()->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', 'Sortie validée : les quantités sont réservées au site jusqu’à la remise.');
     }
 }

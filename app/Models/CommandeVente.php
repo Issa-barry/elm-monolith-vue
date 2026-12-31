@@ -505,6 +505,7 @@ class CommandeVente extends Model
      *  - la facture est entièrement payée
      *  - les commissions dues sont soit inexistantes de façon légitime
      *    (véhicule non éligible), soit générées avec succès ET versées
+     *  - aucun retour de livraison n'attend sa réception à l'agence (ADR 0082)
      *
      * Ne clôture JAMAIS silencieusement une commande éligible dont la
      * génération de commission a échoué ou n'a pas encore été tentée — cf.
@@ -516,6 +517,12 @@ class CommandeVente extends Model
     public function cloturerSiComplete(): bool
     {
         if (! $this->isLivree() && ! $this->isFacturation()) {
+            return false;
+        }
+
+        // Retour de livraison déclaré mais pas encore réceptionné à l'agence (ADR 0082, RETREC-023).
+        // Le suivi commercial du retour, lui, ne bloque jamais la clôture.
+        if ($this->retours()->where('statut_reception', CommandeVenteRetour::RECEPTION_EN_ATTENTE)->exists()) {
             return false;
         }
 

@@ -9,7 +9,8 @@ use App\Support\Documents\DocumentPdf;
 
 /**
  * Historique d'une sortie de stock (fiche), du plus récent au plus ancien, lu dans le journal
- * d'audit de la sortie et d'elle seule : aucune entrée d'un autre module. Le journal ne fait que
+ * d'audit de la sortie et d'elle seule : aucune entrée d'un autre module, ni les consultations
+ * de la fiche ou du PDF (JournalConsultationSorties), tracées à part. Le journal ne fait que
  * s'allonger ; rien ne s'y modifie ni ne s'y supprime depuis l'application.
  */
 final class HistoriqueSortieStock
@@ -40,6 +41,7 @@ final class HistoriqueSortieStock
             ->where('organization_id', $sortie->organization_id)
             ->where('auditable_type', $sortie->getMorphClass())
             ->where('auditable_id', $sortie->getKey())
+            ->where(fn ($q) => $q->whereNull('meta->action')->orWhereNotIn('meta->action', JournalConsultationSorties::ACTIONS))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get()

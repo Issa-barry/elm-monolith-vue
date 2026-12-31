@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\JournalConsultationSorties;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -18,6 +19,7 @@ class UpdateSortieStockController extends Controller
         $data = $request->validate(SortieStockService::reglesSaisie(), SortieStockService::messagesSaisie());
         $service->modifier($sortie, $request->user(), $data);
 
-        return redirect()->route('stock.sorties.show', $sortie)->with('success', 'Demande de sortie modifiée.');
+        return redirect()->route('stock.sorties.show', $sortie)
+            ->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', 'Demande de sortie modifiée.');
     }
 }

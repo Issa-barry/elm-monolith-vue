@@ -11,6 +11,7 @@ import {
     HandCoins,
     Lock,
     PackageCheck,
+    RotateCcw,
     ShieldAlert,
     ShieldCheck,
 } from 'lucide-vue-next';
@@ -50,6 +51,10 @@ const props = defineProps<{
     annulation_exceptionnelle_confirmation_options: ModeConfirmationOption[];
     /** `parametres.update` ET `ventes.annuler_exceptionnel` — cf. UpdateVenteParametrageController. */
     peut_modifier_confirmation_annulation: boolean;
+    /** Retour de livraison (ADR 0082) : le déclarant peut réceptionner son propre retour. */
+    retour_reception_par_declarant: boolean;
+    /** `parametres.update` ET `ventes.receptionner_retour` — cf. UpdateVenteParametrageController. */
+    peut_modifier_reception_par_declarant: boolean;
     /** Acompte des précommandes (ADR 0019, D6) : règle configurable, taux saisi librement. */
     /** null tant que l'organisation n'a pas choisi : création de précommandes bloquée. */
     precommande_acompte_obligatoire: boolean | null;
@@ -82,6 +87,7 @@ const form = useForm({
         props.repartition_parrain_obligatoire_du ?? '',
     annulation_exceptionnelle_confirmation:
         props.annulation_exceptionnelle_confirmation,
+    retour_reception_par_declarant: props.retour_reception_par_declarant,
     precommande_acompte_obligatoire: props.precommande_acompte_obligatoire,
     precommande_acompte_min_pct: props.precommande_acompte_min_pct,
 });
@@ -627,6 +633,61 @@ function onSeuilBlur() {
                             Seul un utilisateur autorisé à effectuer les
                             annulations exceptionnelles peut modifier ce
                             réglage.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="overflow-hidden rounded-xl border bg-card">
+                    <div
+                        class="flex items-center gap-2 border-b bg-muted/30 px-5 py-3"
+                    >
+                        <RotateCcw class="h-4 w-4 text-muted-foreground" />
+                        <h3 class="text-sm font-semibold text-foreground">
+                            Retours de livraison
+                        </h3>
+                    </div>
+
+                    <div class="space-y-2 px-5 py-4">
+                        <label
+                            for="retour-reception-par-declarant"
+                            class="flex items-start gap-3"
+                            :class="
+                                peut_modifier_reception_par_declarant
+                                    ? 'cursor-pointer'
+                                    : 'cursor-not-allowed opacity-70'
+                            "
+                        >
+                            <input
+                                id="retour-reception-par-declarant"
+                                v-model="form.retour_reception_par_declarant"
+                                type="checkbox"
+                                :disabled="
+                                    form.processing ||
+                                    !peut_modifier_reception_par_declarant
+                                "
+                                class="mt-0.5 h-4 w-4 rounded border-input"
+                            />
+                            <span>
+                                <span
+                                    class="block text-sm font-medium text-foreground"
+                                    >Autoriser la personne qui a déclaré un
+                                    retour à le réceptionner elle-même</span
+                                >
+                                <span
+                                    class="block text-xs text-muted-foreground"
+                                    >Par défaut, un autre utilisateur habilité
+                                    doit compter la marchandise revenue. Chaque
+                                    réception faite par le déclarant reste
+                                    signalée sur la vente.</span
+                                >
+                            </span>
+                        </label>
+                        <p
+                            v-if="!peut_modifier_reception_par_declarant"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Seul un utilisateur autorisé à réceptionner les
+                            retours peut modifier ce réglage.
                         </p>
                     </div>
                 </div>

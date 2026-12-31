@@ -153,6 +153,7 @@ final class PermissionCatalog
         'ventes.valider_chargement' => 'Ventes — valider le chargement',
         'ventes.valider_reception' => 'Ventes — valider la réception',
         'ventes.enregistrer_retour' => 'Ventes — enregistrer un retour de livraison',
+        'ventes.receptionner_retour' => 'Ventes — réceptionner un retour de livraison à l’agence (entrée en stock de la marchandise saine)',
         'ventes.annuler_exceptionnel' => 'Ventes — annulation exceptionnelle (commande saisie par erreur, même encaissée)',
         'ventes.regulariser_apres_encaissement' => 'Ventes — régulariser une vente déjà encaissée (quantité saisie en trop)',
         'ventes.exporter' => 'Ventes — exporter',
@@ -207,7 +208,7 @@ final class PermissionCatalog
                 'Cycle de vente' => [
                     'ventes.confirmer', 'ventes.annuler', 'ventes.demarrer_chargement',
                     'ventes.valider_chargement', 'ventes.valider_reception', 'ventes.enregistrer_retour',
-                    'ventes.annuler_exceptionnel', 'ventes.regulariser_apres_encaissement',
+                    'ventes.receptionner_retour', 'ventes.annuler_exceptionnel', 'ventes.regulariser_apres_encaissement',
                     'ventes.qte.update', 'ventes.prix.update',
                 ],
                 'Précommandes' => [

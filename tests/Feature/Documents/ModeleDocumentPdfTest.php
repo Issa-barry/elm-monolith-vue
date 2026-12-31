@@ -39,6 +39,7 @@ use App\Models\ServiceRh;
 use App\Models\Site;
 use App\Models\SortieStock;
 use App\Models\SortieStockLigne;
+use App\Models\SortieStockRetour;
 use App\Models\TransfertStock;
 use App\Models\TransfertStockLigne;
 use App\Models\TypeRemuneration;
@@ -668,14 +669,20 @@ class ModeleDocumentPdfTest extends TestCase
             'regle_validation_snapshot' => ['role' => 'super_admin', 'role_label' => 'Super administrateur', 'plafond' => null, 'plafond_illimite' => true],
         ]);
         $ligne = new SortieStockLigne([
-            'libelle_snapshot' => 'Pneu 185/65 R15', 'reference_snapshot' => 'PNEU-185', 'quantite' => 2, 'qte_retournee' => 0,
+            'libelle_snapshot' => 'Pneu 185/65 R15', 'reference_snapshot' => 'PNEU-185', 'quantite' => 2, 'qte_retournee' => 1,
             'numero_serie' => 'SN-001', 'repere' => 'AV gauche', 'categorie_nom' => 'Pneus', 'valeur_unitaire' => 450000, 'montant' => 900000,
         ]);
         $ligne->setRelation('variante', null);
         $sortie->setRelation('lignes', collect([$ligne]));
         $sortie->setRelation('site', new Site(['nom' => 'Kaloum']));
-        $sortie->setRelation('vehicule', null);
+        $sortie->setRelation('vehicule', new Vehicule(['nom_vehicule' => 'Thierno-Moto', 'immatriculation' => 'RC-9999-Z']));
         $sortie->setRelation('siteBeneficiaire', null);
+        $retour = (new SortieStockRetour)->forceFill([
+            'quantite' => 1, 'date' => '2026-12-19', 'motif' => 'Pneu non monté', 'created_at' => '2026-12-19 08:30:00',
+        ]);
+        $retour->setRelation('ligne', $ligne);
+        $retour->setRelation('auteur', $this->utilisateur('Mamadou', 'Diallo'));
+        $sortie->setRelation('retours', collect([$retour]));
         $sortie->setRelation('demandeur', $this->utilisateur('Issa', 'Barry'));
         $sortie->setRelation('validateur', $this->utilisateur('Aïssatou', 'Bah'));
         $sortie->setRelation('remetteur', $this->utilisateur('Issa', 'Barry'));
@@ -708,6 +715,24 @@ class ModeleDocumentPdfTest extends TestCase
         }
 
         return $transfert;
+    }
+
+    public function test_bon_de_sortie_remis_nomme_le_vehicule_explique_les_dates_et_trace_les_retours(): void
+    {
+        $document = BonSortieStockDocument::depuis($this->bonSortie(), $this->org);
+        $html = $this->rendre($document);
+
+        $this->assertSame(['Véhicule : Thierno-Moto — RC-1234-A', 'Propriétaire : Mamadou Diallo', 'Imputation : retenue sur le propriétaire'], $document->parties[0]['lignes']);
+        $this->assertSame(['DATE D’INTERVENTION', 'DATE DE REMISE'], array_column(array_slice($document->metadonnees, 0, 2), 'cle'));
+        $this->assertSame(['Désignation', 'Quantité', 'Retournée', 'Prix unitaire', 'Valeur'], array_column($document->colonnes, 'libelle'));
+        $this->assertSame(['Pneu 185/65 R15', '2', '1', '450 000 GNF', '900 000 GNF'], $document->lignes[0]['cellules']);
+        $this->assertStringNotContainsString('retourné(s)', (string) $document->lignes[0]['detail']);
+        $this->assertSame([
+            'Remise enregistrée le 18/12/2026 à 10:00 par Issa Barry — pièces remises le 18/12/2026',
+            'Retour de 1 × Pneu 185/65 R15 le 19/12/2026, enregistré le 19/12/2026 à 08:30 par Mamadou Diallo — motif : Pneu non monté',
+        ], array_slice($document->encadre['lignes'], 2));
+        $this->assertStringContainsString('Retournée', $html);
+        $this->assertStringContainsString('Retour de 1 × Pneu 185/65 R15', $html);
     }
 
     public function test_bon_de_transfert_reprend_les_quantites_l_ecart_et_les_signatures(): void

@@ -62,6 +62,7 @@ import PrecommandeActions, {
     type PrecommandeData,
 } from './partials/PrecommandeActions.vue';
 import ReceptionDialog from './partials/ReceptionDialog.vue';
+import ReceptionRetourDialog from './partials/ReceptionRetourDialog.vue';
 import RegularisationDialog from './partials/RegularisationDialog.vue';
 import RetourDialog from './partials/RetourDialog.vue';
 import SurplusRefuses, {
@@ -290,9 +291,19 @@ interface CommissionGenerationStatut {
 }
 
 interface RetourLigneEntry {
+    id: string;
     produit_nom: string | null;
     quantite: number;
     montant: number;
+    /** Répartition constatée à la réception (ADR 0082) ; null tant que le retour est en attente. */
+    quantite_recue_saine: number | null;
+    quantite_cassee: number | null;
+    quantite_perdue: number | null;
+    quantite_restee_client: number | null;
+    quantite_refus_annule: number | null;
+    quantite_autre: number | null;
+    justification_autre: string | null;
+    quantite_mise_de_cote: number | null;
 }
 
 interface RetourEntry {
@@ -307,6 +318,19 @@ interface RetourEntry {
     quantite_totale: number;
     montant_retourne: number;
     retour_total: boolean;
+    /** Réception à l'agence (ADR 0082). */
+    statut_reception: 'en_attente_reception' | 'receptionne';
+    statut_reception_label: string;
+    livreur: string | null;
+    receptionne_at: string | null;
+    receptionne_par: string | null;
+    commentaire_reception: string | null;
+    derogation_meme_auteur: boolean;
+    a_suivre: boolean;
+    can_receptionner: boolean;
+    /** Habilité mais déclarant (séparation des tâches) : raison affichée à la place de l'action. */
+    reception_impossible: string | null;
+    mise_de_cote_permise: boolean;
     lignes: RetourLigneEntry[];
 }
 
@@ -562,6 +586,58 @@ function auditDiffRows(
 const actionProcessing = ref(false);
 const receptionDialogVisible = ref(false);
 const retourDialogVisible = ref(false);
+const retourAReceptionner = ref<RetourEntry | null>(null);
+const receptionRetourVisible = ref(false);
+
+function ouvrirReceptionRetour(retour: RetourEntry): void {
+    retourAReceptionner.value = retour;
+    receptionRetourVisible.value = true;
+}
+
+type QuantiteReception =
+    | 'quantite_recue_saine'
+    | 'quantite_cassee'
+    | 'quantite_perdue'
+    | 'quantite_restee_client'
+    | 'quantite_refus_annule'
+    | 'quantite_autre'
+    | 'quantite_mise_de_cote';
+
+// Répartition constatée à la réception, sans les catégories à zéro (ADR 0082).
+const CATEGORIES_RECEPTION: [QuantiteReception, string][] = [
+    ['quantite_recue_saine', 'saine'],
+    ['quantite_cassee', 'cassée'],
+    ['quantite_perdue', 'perdue'],
+    ['quantite_restee_client', 'restée chez le client'],
+    ['quantite_refus_annule', 'refus annulé'],
+    ['quantite_autre', 'autre'],
+    ['quantite_mise_de_cote', 'revenue en plus, mise de côté'],
+];
+
+function repartitionReception(rl: RetourLigneEntry): string {
+    return CATEGORIES_RECEPTION.filter(([cle]) => (rl[cle] ?? 0) > 0)
+        .map(([cle, libelle]) => `${rl[cle]} ${libelle}`)
+        .join(' · ');
+}
+
+const SUIVI_COMMERCIAL: [QuantiteReception, string][] = [
+    ['quantite_restee_client', 'restée(s) chez le client'],
+    ['quantite_refus_annule', 'refus annulé(s)'],
+    ['quantite_mise_de_cote', 'mise(s) de côté'],
+];
+
+function aSuivreDetail(retour: RetourEntry): string {
+    return SUIVI_COMMERCIAL.map(
+        ([cle, libelle]) =>
+            [
+                retour.lignes.reduce((s, rl) => s + (rl[cle] ?? 0), 0),
+                libelle,
+            ] as const,
+    )
+        .filter(([n]) => n > 0)
+        .map(([n, libelle]) => `${n} ${libelle}`)
+        .join(', ');
+}
 
 function confirmer() {
     if (actionProcessing.value) return;
@@ -1172,7 +1248,7 @@ function stepLabel(idx: number, defaultLabel: string): string {
                                 @click="retourDialogVisible = true"
                             >
                                 <RotateCcw class="h-4 w-4" />
-                                Enregistrer un retour
+                                Déclarer un retour
                             </DropdownMenuItem>
                             <DropdownMenuSeparator
                                 v-if="
@@ -2130,6 +2206,11 @@ function stepLabel(idx: number, defaultLabel: string): string {
                                         class="ml-2 text-xs font-medium text-orange-600"
                                         >Retour total</span
                                     >
+                                    <StatusDot
+                                        class="ml-3"
+                                        :status="retour.statut_reception"
+                                        :label="retour.statut_reception_label"
+                                    />
                                     <p
                                         v-if="retour.commentaire"
                                         class="mt-0.5 text-xs text-muted-foreground"
@@ -2150,7 +2231,22 @@ function stepLabel(idx: number, defaultLabel: string): string {
                                 >
                                     <span
                                         >{{ rl.produit_nom ?? '—' }} ×
-                                        {{ rl.quantite }}</span
+                                        {{ rl.quantite }}
+                                        <span
+                                            v-if="
+                                                retour.statut_reception ===
+                                                'receptionne'
+                                            "
+                                            class="block text-xs text-muted-foreground"
+                                            >Reçu : {{ repartitionReception(rl)
+                                            }}<template
+                                                v-if="rl.justification_autre"
+                                            >
+                                                ({{
+                                                    rl.justification_autre
+                                                }})</template
+                                            ></span
+                                        ></span
                                     >
                                     <span class="tabular-nums">{{
                                         formatGNF(rl.montant)
@@ -2163,6 +2259,68 @@ function stepLabel(idx: number, defaultLabel: string): string {
                                 {{ retour.quantite_totale }} retournée(s) —
                                 {{ formatGNF(retour.montant_retourne) }}
                             </p>
+                            <div
+                                class="mt-2 space-y-1 text-xs text-muted-foreground"
+                                :data-testid="`retour-reception-${retour.id}`"
+                            >
+                                <p v-if="retour.livreur">
+                                    Livreur : {{ retour.livreur }}
+                                </p>
+                                <template
+                                    v-if="
+                                        retour.statut_reception ===
+                                        'receptionne'
+                                    "
+                                >
+                                    <p v-if="retour.receptionne_par">
+                                        Réceptionné par
+                                        {{ retour.receptionne_par }} —
+                                        {{ retour.receptionne_at
+                                        }}<template
+                                            v-if="retour.derogation_meme_auteur"
+                                        >
+                                            (par le déclarant, réglage de
+                                            l’organisation)</template
+                                        >
+                                    </p>
+                                    <p v-if="retour.commentaire_reception">
+                                        {{ retour.commentaire_reception }}
+                                    </p>
+                                    <p
+                                        v-if="retour.a_suivre"
+                                        class="font-medium text-amber-700 dark:text-amber-400"
+                                    >
+                                        À suivre commercialement :
+                                        {{ aSuivreDetail(retour) }}.
+                                    </p>
+                                </template>
+                                <template v-else>
+                                    <p>
+                                        La marchandise n’est pas encore entrée
+                                        en stock ; le véhicule ne peut pas
+                                        repartir en chargement avant la
+                                        réception.
+                                    </p>
+                                    <p v-if="retour.reception_impossible">
+                                        {{ retour.reception_impossible }}
+                                    </p>
+                                </template>
+                            </div>
+                            <div
+                                v-if="
+                                    retour.can_receptionner &&
+                                    can('ventes.receptionner_retour')
+                                "
+                                class="mt-3 flex justify-end"
+                            >
+                                <Button
+                                    size="sm"
+                                    :data-testid="`receptionner-retour-${retour.id}`"
+                                    @click="ouvrirReceptionRetour(retour)"
+                                >
+                                    Réceptionner le retour
+                                </Button>
+                            </div>
                         </li>
                     </ol>
                 </div>
@@ -3177,6 +3335,13 @@ function stepLabel(idx: number, defaultLabel: string): string {
             :lignes="lignesPourRetour"
             :motifs="motifs_retour"
             :montant-facture="facture ? facture.montant_net : null"
+        />
+
+        <!-- Réception à l'agence d'un retour déclaré (ADR 0082) -->
+        <ReceptionRetourDialog
+            v-model:visible="receptionRetourVisible"
+            :commande-id="commande.id"
+            :retour="retourAReceptionner"
         />
 
         <!-- Régularisation après encaissement (ADR 0043) -->

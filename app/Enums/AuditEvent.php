@@ -17,6 +17,8 @@ enum AuditEvent: string
     case SUBMITTED = 'submitted';
     case EXPORTED = 'exported';
     case PRINTED = 'printed';
+    // Consultation d'un document sensible (fiche d'un bon de sortie de stock, 25/12/2026).
+    case VIEWED = 'viewed';
     case AUTO_GENERATED = 'auto_generated';
     case AUTO_RECALCULATED = 'auto_recalculated';
     case FRAIS_ADDED = 'frais_added';
@@ -36,6 +38,8 @@ enum AuditEvent: string
     // Étapes logistiques d'une vente : quantités saisies, écarts, motifs et montant recalculé (ADR 0081).
     case CHARGEMENT_VALIDE = 'chargement_valide';
     case RECEPTION_VALIDEE = 'reception_validee';
+    // Réception d'un retour de livraison à l'agence : répartition de la quantité déclarée (ADR 0082).
+    case RETOUR_RECEPTIONNE = 'retour_receptionne';
 
     public function label(): string
     {
@@ -53,6 +57,7 @@ enum AuditEvent: string
             self::SUBMITTED => 'Soumis',
             self::EXPORTED => 'Exporté',
             self::PRINTED => 'Imprimé',
+            self::VIEWED => 'Consulté',
             self::AUTO_GENERATED => 'Génération automatique',
             self::AUTO_RECALCULATED => 'Recalcul automatique',
             self::FRAIS_ADDED => 'Dépense ajoutée',
@@ -69,6 +74,7 @@ enum AuditEvent: string
             self::COMPTE_DETACHE => 'Compte détaché',
             self::CHARGEMENT_VALIDE => 'Chargement validé',
             self::RECEPTION_VALIDEE => 'Réception validée',
+            self::RETOUR_RECEPTIONNE => 'Retour réceptionné',
         };
     }
 
@@ -88,6 +94,7 @@ enum AuditEvent: string
             self::SUBMITTED => 'blue',
             self::EXPORTED => 'slate',
             self::PRINTED => 'slate',
+            self::VIEWED => 'slate',
             self::AUTO_GENERATED => 'cyan',
             self::AUTO_RECALCULATED => 'cyan',
             self::FRAIS_ADDED => 'orange',
@@ -104,6 +111,7 @@ enum AuditEvent: string
             self::COMPTE_DETACHE => 'slate',
             self::CHARGEMENT_VALIDE => 'blue',
             self::RECEPTION_VALIDEE => 'emerald',
+            self::RETOUR_RECEPTIONNE => 'teal',
         };
     }
 }

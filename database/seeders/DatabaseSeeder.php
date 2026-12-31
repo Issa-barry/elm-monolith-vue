@@ -51,6 +51,8 @@ class DatabaseSeeder extends Seeder
         // Base E2E seulement (`--env=e2e`) : support approvisionné pour payer les fiches du préchargement.
         if (app()->environment('e2e')) {
             $this->call(SupportBanqueE2eSeeder::class);
+            // Parcours des plafonds de validation des sorties de stock (sorties-stock-plafond.spec.ts).
+            $this->call(SortiesStockE2eSeeder::class);
         }
     }
 }

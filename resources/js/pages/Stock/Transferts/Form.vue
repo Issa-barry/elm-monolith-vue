@@ -168,7 +168,7 @@ function submit() {
                         <div>
                             <Label
                                 for="transfert-source"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
                                 required
                             >
                                 Site de départ
@@ -200,7 +200,7 @@ function submit() {
                         <div>
                             <Label
                                 for="transfert-destination"
-                                class="mb-1.5 block text-sm"
+                                class="mb-1.5 text-sm"
                                 required
                             >
                                 Site destinataire

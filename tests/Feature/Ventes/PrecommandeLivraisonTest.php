@@ -9,6 +9,8 @@ use App\Features\ModuleFeature;
 use App\Models\CashbackTransaction;
 use App\Models\Client;
 use App\Models\CommandeVente;
+use App\Models\CommandeVenteRetour;
+use App\Models\CommandeVenteRetourLigne;
 use App\Models\CompteComptable;
 use App\Models\EcritureComptable;
 use App\Models\Organization;
@@ -20,6 +22,7 @@ use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use App\Services\CommandeVenteService;
 use App\Services\Ventes\PrecommandeService;
+use App\Services\Ventes\ReceptionRetourVenteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -152,6 +155,22 @@ class PrecommandeLivraisonTest extends TestCase
             'motif' => 'client_absent',
             'lignes' => [['id' => $commande->lignes()->first()->id, 'quantite' => $quantite]],
         ]);
+    }
+
+    /** Réception à l'agence de tous les retours en attente, tout sain, par un autre utilisateur (ADR 0082). */
+    private function receptionnerRetours(CommandeVente $commande): void
+    {
+        $receptionnaire = $this->makeUserWithPermissions($this->org, ['ventes.receptionner_retour']);
+        $retours = $commande->retours()->where('statut_reception', CommandeVenteRetour::RECEPTION_EN_ATTENTE)->with('lignes')->get();
+        foreach ($retours as $retour) {
+            ReceptionRetourVenteService::receptionner(
+                $commande,
+                $retour->id,
+                $retour->lignes->map(fn (CommandeVenteRetourLigne $l) => ['id' => $l->id, 'quantite_recue_saine' => $l->quantite_retournee])->all(),
+                null,
+                $receptionnaire,
+            );
+        }
     }
 
     private function confirmerLivraison(CommandeVente $commande)
@@ -291,10 +310,15 @@ class PrecommandeLivraisonTest extends TestCase
         $this->assertSame((float) (7 * self::PRIX), (float) $facture->montant_net);
         $this->assertSame(StatutFactureVente::PAYEE, $facture->statut_facture);
         $this->assertSame((float) (3 * self::PRIX), $facture->tropPercu());
-        $this->assertSame(93, $this->stock());
+        $this->assertSame(90, $this->stock());
 
         $this->rembourser($commande, 3 * self::PRIX)->assertSessionHasNoErrors();
         $this->confirmerLivraison($commande)->assertSessionHasNoErrors();
+
+        // Livrée et soldée, mais pas clôturée tant que le retour n'est pas réceptionné (ADR 0082).
+        $this->assertNotSame(StatutCommandeVente::CLOTUREE, $commande->fresh()->statut);
+        $this->receptionnerRetours($commande);
+        $this->assertSame(93, $this->stock());
 
         $commande->refresh();
         $this->assertSame(StatutCommandeVente::CLOTUREE, $commande->statut);
@@ -327,6 +351,8 @@ class PrecommandeLivraisonTest extends TestCase
         $this->assertSame(StatutCommandeVente::RETOURNEE, $commande->statut);
         $this->assertSame(StatutFactureVente::ANNULEE, $commande->facture->statut_facture);
         $this->assertSame(120000.0, $commande->facture->tropPercu());
+        $this->assertSame(90, $this->stock());
+        $this->receptionnerRetours($commande);
         $this->assertSame(100, $this->stock());
         $this->assertSame(-120000.0, $this->soldeCompte('411000'));
 

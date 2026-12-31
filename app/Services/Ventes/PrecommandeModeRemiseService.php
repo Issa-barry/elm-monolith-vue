@@ -12,7 +12,7 @@ use App\Services\AuditLogService;
 use App\Services\CommandeVenteActiviteService;
 use App\Services\SolvabiliteService;
 use App\Services\VehiculeCommandeContextResolver;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Support\Ventes\CommandeVenteFormBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -89,9 +89,10 @@ final class PrecommandeModeRemiseService
             abort_if(! self::estModifiable($commande), 422, 'Le mode de remise ne peut plus changer une fois le chargement démarré ou la marchandise remise.');
 
             if ($vehiculeId) {
-                // Même verrou et mêmes contrôles du véhicule (surplus, impayés) qu'à la création.
+                // Même verrou et mêmes contrôles du véhicule (surplus, retours non réceptionnés, impayés)
+                // qu'à la création.
                 Vehicule::whereKey($vehiculeId)->lockForUpdate()->first();
-                BlocageSurplusVehiculeService::exigerChargeable($orgId, $vehiculeId);
+                BlocageChargementVehiculeService::exigerChargeable($orgId, $vehiculeId);
                 $this->solvabilite->enforcerOuEchouer($orgId, $vehiculeId, $commande->client_id);
             }
 

@@ -97,6 +97,7 @@ const DEMAIN = '2999-01-01';
 const ouvrir = async (
     action: 'remettre' | 'annuler' | 'retour',
     lignes = [ligne('l1', 2)],
+    valideeLe: string | null = null,
 ) => {
     const page = mount(SortieShow, {
         props: {
@@ -107,6 +108,7 @@ const ouvrir = async (
                 statut_label: 'Validée',
                 date_intervention: '19/12/2026',
                 date_remise: null,
+                date_validation: valideeLe,
                 site_nom: 'Matoto',
                 destination: 'vehicule',
                 destination_label: 'Véhicule',
@@ -168,7 +170,7 @@ describe('Fenêtres de la fiche d’une sortie : champs obligatoires et bouton',
     it.each([
         ['remettre', 1],
         ['annuler', 1],
-        ['retour', 4],
+        ['retour', 3],
     ] as const)(
         '%s : chaque champ obligatoire porte son astérisque',
         async (action, nombre) => {
@@ -199,6 +201,25 @@ describe('Fenêtres de la fiche d’une sortie : champs obligatoires et bouton',
         expect(formulaire('date_remise').envoi).not.toHaveBeenCalled();
 
         await date.setValue('2026-12-01');
+        await bouton(page).trigger('click');
+        expect(formulaire('date_remise').envoi).toHaveBeenCalledTimes(1);
+    });
+
+    it('Remettre : désactivé pour une date d’avant le jour de la validation', async () => {
+        const page = await ouvrir('remettre', undefined, '2026-12-10');
+        const date = page.get('#date-remise');
+        expect(date.attributes('min')).toBe('2026-12-10');
+
+        await date.setValue('2026-12-09');
+        expect(estDesactive(page)).toBe(true);
+        expect(manque(page, 'remettre')).toBe(
+            'À compléter : date de remise (pas avant la validation du 10/12/2026).',
+        );
+        await bouton(page).trigger('click');
+        expect(formulaire('date_remise').envoi).not.toHaveBeenCalled();
+
+        await date.setValue('2026-12-10');
+        expect(estDesactive(page)).toBe(false);
         await bouton(page).trigger('click');
         expect(formulaire('date_remise').envoi).toHaveBeenCalledTimes(1);
     });
@@ -247,6 +268,83 @@ describe('Fenêtres de la fiche d’une sortie : champs obligatoires et bouton',
         expect(estDesactive(page)).toBe(true);
         await page.get('#retour-date').setValue('2026-12-01');
         expect(estDesactive(page)).toBe(false);
+    });
+
+    it('Retour : avec deux pièces retournables, la pièce se choisit et porte son astérisque', async () => {
+        const fenetre = (
+            await ouvrir('retour', [ligne('l1', 2), ligne('l2', 1)])
+        ).get('[data-testid="fenetre"]').element;
+
+        expect(
+            fenetre.querySelectorAll('[required], [aria-required="true"]'),
+        ).toHaveLength(4);
+        expect(champsObligatoiresSansIndicateur(fenetre)).toEqual([]);
+        expect(indicateursSansChampObligatoire(fenetre)).toEqual([]);
+    });
+
+    it('Retour : une seule pièce affichée sans liste, avec ses quantités et le site du retour', async () => {
+        const page = await ouvrir('retour', [
+            { ...ligne('l1', 2), qte_retournee: 1 },
+        ]);
+
+        expect(page.findComponent(Select).exists()).toBe(false);
+        expect(page.get('[data-testid="retour-piece"]').text()).toBe(
+            'Pièce l1',
+        );
+        expect(
+            page
+                .get('[data-testid="retour-recapitulatif"]')
+                .findAll('dt, dd')
+                .map((e) => e.text()),
+        ).toEqual([
+            'Remise',
+            '3 pièces',
+            'Déjà retournée',
+            '1 pièce',
+            'Encore retournable',
+            '2 pièces',
+        ]);
+        expect(page.get('[data-testid="fenetre"]').text()).toContain(
+            'La pièce revient dans le stock de Matoto',
+        );
+        expect(page.get('[data-testid="retour-maximum"]').text()).toBe(
+            'Maximum autorisé : 2 pièces.',
+        );
+    });
+
+    it('Retour : les boutons − et + restent entre 1 et l’encore retournable', async () => {
+        const page = await ouvrir('retour', [ligne('l1', 2)]);
+        const moins = page.get('[data-testid="retour-moins"]');
+        const plus = page.get('[data-testid="retour-plus"]');
+        const quantite = () =>
+            (page.get('#retour-quantite').element as HTMLInputElement).value;
+
+        expect(quantite()).toBe('1');
+        expect(moins.attributes('disabled')).toBeDefined();
+        await plus.trigger('click');
+        expect(quantite()).toBe('2');
+        expect(plus.attributes('disabled')).toBeDefined();
+        await moins.trigger('click');
+        expect(quantite()).toBe('1');
+    });
+
+    it('Retour : une quantité saisie au-delà du maximum le signale en rouge et bloque l’envoi', async () => {
+        const page = await ouvrir('retour', [ligne('l1', 1)]);
+        await page.get('#retour-motif').setValue('Pièce non montée');
+        expect(estDesactive(page)).toBe(false);
+
+        await page.get('#retour-quantite').setValue('2');
+        expect(estDesactive(page)).toBe(true);
+        expect(manque(page, 'retour')).toContain('quantité (1 au plus)');
+        expect(page.get('[data-testid="retour-maximum"]').classes()).toContain(
+            'text-destructive',
+        );
+        expect(
+            page.get('[data-testid="retour-plus"]').attributes('disabled'),
+        ).toBeDefined();
+
+        await bouton(page).trigger('click');
+        expect(formulaire('ligne_id').envoi).not.toHaveBeenCalled();
     });
 
     it('un refus du serveur disparaît dès que le champ est modifié', async () => {

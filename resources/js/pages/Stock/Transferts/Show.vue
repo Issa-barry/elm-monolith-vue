@@ -554,10 +554,7 @@ function quantite(valeur: number | null): string {
                 {{ expedierForm.errors.quantites }}
             </p>
             <div v-if="reliquat" class="mt-4">
-                <Label
-                    for="motif-reliquat"
-                    class="mb-1.5 block text-sm"
-                    required
+                <Label for="motif-reliquat" class="mb-1.5 text-sm" required
                     >Motif du reliquat</Label
                 >
                 <InputText
@@ -668,7 +665,7 @@ function quantite(valeur: number | null): string {
                     <div v-if="ecart(ligne)" class="mt-2">
                         <Label
                             :for="`motif-ecart-${ligne.id}`"
-                            class="mb-1 block text-xs text-muted-foreground"
+                            class="mb-1 text-xs text-muted-foreground"
                             required
                             >Motif de l’écart</Label
                         >
@@ -740,7 +737,7 @@ function quantite(valeur: number | null): string {
                 Toute la quantité en transit sera constatée en perte. Cette
                 action est définitive.
             </p>
-            <Label for="motif-cloture" class="mb-1.5 block text-sm" required
+            <Label for="motif-cloture" class="mb-1.5 text-sm" required
                 >Motif</Label
             >
             <Textarea
@@ -785,7 +782,7 @@ function quantite(valeur: number | null): string {
             :closable="!annulerForm.processing"
             :style="{ width: '480px', maxWidth: '95vw' }"
         >
-            <Label for="motif-annulation" class="mb-1.5 block text-sm" required
+            <Label for="motif-annulation" class="mb-1.5 text-sm" required
                 >Motif d’annulation</Label
             >
             <Textarea

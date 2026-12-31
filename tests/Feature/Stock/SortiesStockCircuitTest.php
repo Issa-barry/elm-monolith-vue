@@ -31,10 +31,13 @@ use App\Services\ProduitService;
 use App\Services\Stock\ActivationSortiesStockService;
 use App\Services\Stock\ApercuDestinationsSortieService;
 use App\Services\Stock\RetenuesSortiesStockService;
+use App\Services\Stock\SortieStockService;
 use App\Services\Stock\ValorisationStockService;
+use App\Support\Documents\BonSortieStockDocument;
 use App\Support\Documents\DocumentPdf;
 use App\Support\Paiements\OperationPaiement;
 use App\Support\Stock\Sorties\OperationSortieStock;
+use App\Support\Stock\Sorties\ReglesValidationSorties;
 use Database\Seeders\ProduitTypeDefaultSeeder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -632,6 +635,24 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
     }
 
+    public function test_la_remise_ne_peut_pas_etre_datee_d_avant_le_jour_de_la_validation(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        Carbon::setTestNow('2026-12-20 09:00:00');
+
+        $this->remettre($sortie, date: '2026-12-17')
+            ->assertSessionHasErrors(['date_remise' => 'La date de remise ne peut pas précéder la validation du 18/12/2026.']);
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->get(route('stock.sorties.show', $sortie))
+            ->assertInertia(fn ($page) => $page->where('sortie.date_validation', '2026-12-18'));
+
+        $this->remettre($sortie, date: '2026-12-18')->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-18', $sortie->fresh()->date_remise->toDateString());
+    }
+
     // ── Annulation et retours ─────────────────────────────────────────────────
 
     public function test_l_annulation_libere_les_reservations(): void
@@ -648,6 +669,14 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame('Pièce trouvée ailleurs', $sortie->motif_annulation);
         $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
         $this->assertSame(10, (int) $this->stock($this->pneu)->qte_stock);
+
+        // La fiche annulée garde sa valeur estimée, comme le bon PDF ; aucun disponible affiché.
+        [$estime] = app(SortieStockService::class)->montantEstime($sortie->lignes);
+        $this->assertGreaterThan(0, $estime);
+        $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))
+            ->assertInertia(fn ($page) => $page->where('sortie.montant_estime', fn ($valeur) => (float) $valeur === $estime)
+                ->where('sortie.montant_estime_partiel', false)
+                ->where('sortie.lignes.0.disponible', null));
     }
 
     public function test_une_sortie_remise_ne_s_annule_pas(): void
@@ -796,6 +825,111 @@ class SortiesStockCircuitTest extends TestCase
         $pdf = $this->actingAs($this->magasinier)->get(route('stock.sorties.pdf', $sortie));
         $pdf->assertOk();
         $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+    }
+
+    /**
+     * Cahier de recette DR-05 et DR-06 : un Manager (consulter + demander) imprime le bon d'une
+     * sortie non validée. Le bon porte « NON VALIDÉ » et reprend exactement la demande affichée sur
+     * la fiche : numéro, statut, dates, site, bénéficiaire, propriétaire, motif, demandeur, pièces,
+     * quantités et montants (chaque ligne estimée au coût moyen du jour, total = fiche). Validée, la
+     * mention disparaît et les lignes restent estimées.
+     */
+    public function test_le_bon_pdf_d_une_sortie_non_validee_porte_non_valide_et_reprend_la_demande(): void
+    {
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web'])
+            ->givePermissionTo(['sorties-stock.read', 'sorties-stock.create']);
+        $manager = $this->utilisateur('manager', $this->site);
+        $this->vehicule->update(['nom_vehicule' => 'Abarry', 'immatriculation' => 'AI3462']);
+        $proprietaire = $this->vehicule->fresh()->proprietaire->nom_affichage;
+
+        $this->demander($manager, ['observations' => 'test issa'], quantite: 2)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $fiche = $this->actingAs($manager)->get(route('stock.sorties.show', $sortie))->assertOk()
+            ->viewData('page')['props']['sortie'];
+        $this->assertSame('Demandée', $fiche['statut_label']);
+        $this->assertSame('Abarry — AI3462', $fiche['beneficiaire']);
+        $this->assertEquals(2000, $fiche['montant_estime']);
+
+        $pdf = $this->actingAs($manager)->get(route('stock.sorties.pdf', $sortie));
+        $pdf->assertOk();
+        $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+
+        $document = BonSortieStockDocument::depuis($sortie->fresh(), $this->org);
+        $html = view($document->vue, ['document' => $document])->render();
+
+        // Mention « NON VALIDÉ » (filigrane) et encadré d'attente.
+        $this->assertSame('NON VALIDÉ', $document->filigrane);
+        $this->assertStringContainsString('NON VALIDÉ', $html);
+        $this->assertSame('En attente de validation', $document->encadre['titre']);
+
+        // Numéros, statut, dates et site : ceux de la fiche.
+        $this->assertSame($fiche['numero'], $document->reference);
+        $this->assertSame([
+            ['cle' => 'DATE D’INTERVENTION', 'valeur' => $fiche['date_intervention']],
+            ['cle' => 'DATE DE REMISE', 'valeur' => '—'],
+            ['cle' => 'BON N°', 'valeur' => $fiche['numero']],
+            ['cle' => 'STATUT', 'valeur' => $fiche['statut_label']],
+        ], $document->metadonnees);
+        $this->assertSame(['Site de sortie : '.$fiche['site_nom']], $document->lignesAgence);
+
+        // Interlocuteurs : bénéficiaire, propriétaire, motif et demandeur de la fiche.
+        $this->assertSame([
+            ['titre' => 'BÉNÉFICIAIRE', 'lignes' => ['Véhicule : '.$fiche['beneficiaire'], 'Propriétaire : '.$proprietaire]],
+            ['titre' => 'MOTIF', 'lignes' => [$fiche['motif_label'], 'Demandé par '.$fiche['demandeur']]],
+        ], $document->parties);
+        $this->assertStringContainsString('Demandée le '.$fiche['demandee_le'].' par '.$fiche['demandeur'], $html);
+        $this->assertSame('test issa', $document->notes);
+
+        // Pièces, quantités et montants : chaque ligne estimée au coût moyen, total = fiche.
+        $ligne = $fiche['lignes'][0];
+        $this->assertCount(1, $document->lignes);
+        $this->assertSame([$ligne['libelle'], '2', '1 000 GNF', '2 000 GNF'], $document->lignes[0]['cellules']);
+        $this->assertStringContainsString('Réf. '.$ligne['reference'], (string) $document->lignes[0]['detail']);
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => DocumentPdf::montant($fiche['montant_estime'])]], $document->totaux);
+
+        // Validée : plus de mention « NON VALIDÉ », lignes toujours estimées.
+        $this->valider($sortie)->assertSessionHasNoErrors();
+        $valide = BonSortieStockDocument::depuis($sortie->fresh(), $this->org);
+        $this->assertNull($valide->filigrane);
+        $this->assertStringNotContainsString('NON VALIDÉ', view($valide->vue, ['document' => $valide])->render());
+        $this->assertSame('Sortie validée, à remettre', $valide->encadre['titre']);
+        $this->assertSame([$ligne['libelle'], '2', '1 000 GNF', '2 000 GNF'], $valide->lignes[0]['cellules']);
+    }
+
+    /**
+     * Cahier de recette S-18 : montants du bon cohérents dans les quatre états. Non remis (demandé,
+     * validé, annulé — décision du 26/12/2026) : chaque ligne estimée au coût moyen, total estimé =
+     * somme des lignes ; remis : valeurs figées à la remise. L'annulé garde le filigrane « ANNULÉ »
+     * et ne crée aucun mouvement.
+     */
+    public function test_les_montants_du_bon_sont_coherents_demande_valide_remis_et_annule(): void
+    {
+        $bon = fn (SortieStock $s) => BonSortieStockDocument::depuis($s->fresh(), $this->org);
+        $lignes = fn ($document) => array_map(fn (array $l) => array_slice($l['cellules'], -2), $document->lignes);
+
+        $this->demander(quantite: 3)->assertSessionHasNoErrors();
+        $demandee = $this->derniereSortie();
+        $this->assertSame([['1 000 GNF', '3 000 GNF']], $lignes($bon($demandee)));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $bon($demandee)->totaux);
+
+        $this->valider($demandee)->assertSessionHasNoErrors();
+        $this->assertSame([['1 000 GNF', '3 000 GNF']], $lignes($bon($demandee)));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $bon($demandee)->totaux);
+
+        $this->annuler($demandee, 'Erreur de saisie')->assertSessionHasNoErrors();
+        $annulee = $bon($demandee);
+        $this->assertSame('ANNULÉ', $annulee->filigrane);
+        $this->assertSame('Sortie annulée', $annulee->encadre['titre']);
+        $this->assertCount(1, $annulee->lignes);
+        $this->assertSame(['3', '1 000 GNF', '3 000 GNF'], array_slice($annulee->lignes[0]['cellules'], 1));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $annulee->totaux);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(10.0, (float) $this->stock($this->pneu)->qte_stock);
+
+        $remise = $this->sortieRemise(2);
+        $this->assertSame([['1 000 GNF', '2 000 GNF']], $lignes($bon($remise)));
+        $this->assertSame([['cle' => 'TOTAL', 'valeur' => '2 000 GNF']], $bon($remise)->totaux);
     }
 
     public function test_la_liste_detaille_produits_beneficiaire_demandeur_valideur_et_heures(): void
@@ -1374,8 +1508,9 @@ class SortiesStockCircuitTest extends TestCase
             ->assertInertia(fn ($page) => $page->component('settings/SortiesStockParametrage')
                 ->where('regles', fn ($regles) => collect($regles)->firstWhere('role_name', 'responsable_agence') == [
                     'role_name' => 'responsable_agence', 'role_label' => 'responsable_agence', 'a_permission' => true,
-                    'valide' => false, 'perimetre' => 'son_agence', 'sites' => [], 'sans_limite' => false, 'plafond' => null,
-                ] && collect($regles)->firstWhere('role_name', 'super_admin')['sans_limite'] === true)
+                    'verrouille' => false, 'valide' => false, 'perimetre' => 'son_agence', 'sites' => [], 'sans_limite' => false, 'plafond' => null,
+                ] && collect($regles)->firstWhere('role_name', 'super_admin')['sans_limite'] === true
+                    && collect($regles)->firstWhere('role_name', 'super_admin')['verrouille'] === true)
                 ->has('sites', 2));
 
         $this->actingAs($this->magasinier)->get(route('settings.sorties-stock'))->assertForbidden();
@@ -1426,6 +1561,150 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(StatutSortieStock::VALIDEE, $ailleurs->fresh()->statut);
     }
 
+    // ── Plafonds de validation (SOR-006, SOR-008, STK-044, STK-046) ─────────
+
+    public function test_sans_regle_pour_son_role_le_detenteur_de_la_permission_voit_pourquoi_il_ne_valide_pas(): void
+    {
+        $responsable = $this->responsable();
+        $this->demander($responsable, quantite: 1)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $message = "Aucun plafond de validation n'est configuré pour votre rôle.";
+
+        $this->actingAs($responsable)->get(route('stock.sorties.show', $sortie))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('sortie.actions.valider', false)->where('sortie.actions.motif_non_validable', $message));
+        $this->valider($sortie, $responsable)->assertSessionHasErrors(['validation' => $message]);
+
+        $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
+        $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
+    }
+
+    public function test_le_plafond_est_inclus_et_son_depassement_est_explique_avec_le_montant_du_plafond(): void
+    {
+        $responsable = $this->responsable();
+        $this->regler([$this->regle('responsable_agence')])->assertSessionHasNoErrors(); // 5 000 GNF
+
+        // 6 pneus au coût moyen de 1 000 : 6 000 > 5 000.
+        $this->demander($responsable, quantite: 6)->assertSessionHasNoErrors();
+        $tropChere = $this->derniereSortie();
+        $message = 'Montant supérieur à votre plafond de validation (5 000 GNF).';
+        $this->actingAs($responsable)->get(route('stock.sorties.show', $tropChere))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('sortie.actions.valider', false)->where('sortie.actions.motif_non_validable', $message));
+        $this->valider($tropChere, $responsable)->assertSessionHasErrors(['validation' => $message]);
+        $this->assertSame(StatutSortieStock::DEMANDEE, $tropChere->fresh()->statut);
+
+        // 5 pneus : 5 000 = plafond, la validation passe.
+        $this->demander($responsable, quantite: 5)->assertSessionHasNoErrors();
+        $egale = $this->derniereSortie();
+        $this->actingAs($responsable)->get(route('stock.sorties.show', $egale))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('sortie.actions.valider', true)->where('sortie.actions.motif_non_validable', null));
+        $this->valider($egale, $responsable)->assertSessionHasNoErrors();
+        $this->assertSame(StatutSortieStock::VALIDEE, $egale->fresh()->statut);
+        $this->assertSame(5, (int) $this->stock($this->pneu)->qte_reservee);
+    }
+
+    public function test_les_agences_couvertes_par_la_regle_decident_ou_l_on_valide(): void
+    {
+        $responsable = $this->responsable(); // rattaché à Kaloum
+        VarianteStock::create(['organization_id' => $this->org->id, 'produit_variante_id' => $this->varianteId($this->pneu), 'site_id' => $this->autreSite->id, 'qte_stock' => 4]);
+        $this->demander($this->superAdmin, ['site_id' => $this->autreSite->id], quantite: 1)->assertSessionHasNoErrors();
+        $aMatoto = $this->derniereSortie();
+        $this->demander($responsable, quantite: 1)->assertSessionHasNoErrors();
+        $aKaloum = $this->derniereSortie();
+        $horsAgence = 'Votre plafond de validation ne couvre pas cette agence.';
+
+        // « Ses agences » : son agence de rattachement seulement.
+        $this->regler([$this->regle('responsable_agence', ['sans_limite' => true])])->assertSessionHasNoErrors();
+        $this->valider($aMatoto, $responsable)->assertSessionHasErrors(['validation' => $horsAgence]);
+
+        // « Agences choisies » : seulement les agences cochées, même hors de son rattachement, et
+        // plus son agence de rattachement si elle n'est pas cochée.
+        $this->regler([$this->regle('responsable_agence', ['sans_limite' => true, 'perimetre' => 'agences_selectionnees', 'sites' => [$this->autreSite->id]])])
+            ->assertSessionHasNoErrors();
+        $this->valider($aKaloum, $responsable)->assertSessionHasErrors(['validation' => $horsAgence]);
+        $this->valider($aMatoto, $responsable)->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutSortieStock::VALIDEE, $aMatoto->fresh()->statut);
+        $this->assertSame(StatutSortieStock::DEMANDEE, $aKaloum->fresh()->statut);
+        $this->assertSame([$this->autreSite->id], $aMatoto->fresh()->regle_validation_snapshot['sites']);
+    }
+
+    public function test_avec_plusieurs_roles_la_regle_la_plus_favorable_s_applique_et_est_figee(): void
+    {
+        $responsable = $this->responsable();
+        Role::firstOrCreate(['name' => 'chef_atelier', 'guard_name' => 'web'])->givePermissionTo(['sorties-stock.read', 'sorties-stock.valider']);
+        $responsable->assignRole('chef_atelier');
+        foreach (['responsable_agence' => 2000, 'chef_atelier' => 8000] as $role => $plafond) {
+            RegleValidationRole::create([
+                'organization_id' => $this->org->id, 'domaine' => RegleValidationRole::DOMAINE_SORTIES_STOCK, 'role_name' => $role,
+                'plafond' => $plafond, 'plafond_illimite' => false, 'perimetre' => 'son_agence', 'peut_valider_ses_propres_sorties' => false,
+            ]);
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $responsable = $responsable->fresh();
+
+        // 9 000 dépasse même la meilleure règle : le message cite son plafond.
+        $this->demander(quantite: 9)->assertSessionHasNoErrors();
+        $this->valider($this->derniereSortie(), $responsable)->assertSessionHasErrors(['validation' => 'Montant supérieur à votre plafond de validation (8 000 GNF).']);
+
+        // 6 000 : au-delà du plafond de 2 000, mais couvert par celui de 8 000.
+        $this->demander(quantite: 6)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, $responsable)->assertSessionHasNoErrors();
+        $snapshot = $sortie->fresh()->regle_validation_snapshot;
+        $this->assertSame('chef_atelier', $snapshot['role']);
+        $this->assertSame(8000.0, (float) $snapshot['plafond']);
+    }
+
+    public function test_une_valeur_inconnue_ne_se_valide_qu_avec_une_regle_sans_limite(): void
+    {
+        $responsable = $this->responsable();
+        $fournitures = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Fournitures', 'sorties_autorisees' => 'interne']);
+        $ramette = $this->produit('Ramette', $fournitures, 5, null);
+        $this->regler([$this->regle('responsable_agence', ['plafond' => 1000000])])->assertSessionHasNoErrors();
+
+        $this->demander($responsable, ['destination' => 'interne', 'vehicule_id' => null, 'site_beneficiaire_id' => $this->autreSite->id], $ramette, 1)
+            ->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, $responsable)->assertSessionHasErrors([
+            'validation' => 'Une partie des produits n’a pas de valeur connue : seul un rôle sans limite de plafond peut valider cette sortie.',
+        ]);
+        $this->assertSame(StatutSortieStock::DEMANDEE, $sortie->fresh()->statut);
+
+        $this->regler([$this->regle('responsable_agence', ['sans_limite' => true])])->assertSessionHasNoErrors();
+        $this->valider($sortie, $responsable)->assertSessionHasNoErrors();
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+        $this->assertTrue($sortie->fresh()->regle_validation_snapshot['plafond_illimite']);
+    }
+
+    public function test_le_reglage_refuse_un_role_coche_sans_plafond_ni_sans_limite(): void
+    {
+        $this->responsable();
+
+        $this->regler([$this->regle('responsable_agence', ['plafond' => null])])
+            ->assertSessionHasErrors(['regles.0.plafond' => 'Saisissez un plafond ou cochez « Sans limite ».']);
+        $this->assertFalse(RegleValidationRole::where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'responsable_agence')->exists());
+
+        $this->regler([$this->regle('responsable_agence', ['plafond' => null, 'sans_limite' => true])])->assertSessionHasNoErrors();
+        $this->regler([$this->regle('responsable_agence', ['plafond' => 0])])->assertSessionHasNoErrors();
+        $this->assertSame('0.00', (string) RegleValidationRole::where('role_name', 'responsable_agence')->value('plafond'));
+    }
+
+    public function test_un_plafond_baisse_apres_la_validation_ne_bloque_pas_la_remise_au_meme_cout(): void
+    {
+        $responsable = $this->responsable();
+        $this->regler([$this->regle('responsable_agence')])->assertSessionHasNoErrors(); // 5 000 GNF
+        $this->demander($responsable, quantite: 3)->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, $responsable)->assertSessionHasNoErrors();
+
+        // La remise compare la valeur du jour au plafond figé à la validation, pas au réglage actuel.
+        $this->regler([$this->regle('responsable_agence', ['plafond' => 1000])])->assertSessionHasNoErrors();
+        $this->remettre($sortie)->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutSortieStock::REMISE, $sortie->fresh()->statut);
+        $this->assertSame('3000.00', (string) $sortie->fresh()->montant);
+    }
+
     public function test_une_regle_sans_la_permission_ne_donne_aucun_droit_de_valider(): void
     {
         $this->responsable();
@@ -1449,6 +1728,59 @@ class SortiesStockCircuitTest extends TestCase
         $this->regler([$this->regle('responsable_agence', ['valide' => false])])->assertSessionHasNoErrors();
         $this->assertFalse(RegleValidationRole::where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'responsable_agence')->exists());
         $this->assertTrue(RegleValidationRole::where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'super_admin')->exists());
+    }
+
+    public function test_la_regle_du_super_administrateur_ne_se_decroche_pas_et_le_serveur_refuse_toute_modification(): void
+    {
+        $this->responsable();
+        $fixe = ['perimetre' => 'toutes_agences', 'sans_limite' => true, 'plafond' => null];
+
+        foreach ([
+            ['valide' => false],
+            ['perimetre' => 'son_agence'],
+            ['perimetre' => 'agences_selectionnees', 'sites' => [$this->site->id]],
+            ['sans_limite' => false, 'plafond' => 1000],
+        ] as $tentative) {
+            $this->regler([$this->regle('super_admin', array_merge($fixe, $tentative))])
+                ->assertSessionHasErrors(['regles.0.valide' => ReglesValidationSorties::MESSAGE_REGLE_FIXE]);
+        }
+        // Refusé en bloc : la règle d'un autre rôle envoyée avec la tentative n'est pas enregistrée.
+        $this->regler([$this->regle('responsable_agence'), $this->regle('super_admin', ['valide' => false])])
+            ->assertSessionHasErrors('regles.1.valide');
+        $this->assertFalse(RegleValidationRole::where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'responsable_agence')->exists());
+
+        $this->regler([$this->regle('super_admin', $fixe)])->assertSessionHasNoErrors();
+        $regle = RegleValidationRole::where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'super_admin')->sole();
+        $this->assertSame('toutes_agences', $regle->perimetre);
+        $this->assertTrue((bool) $regle->plafond_illimite);
+        $this->assertNull($regle->plafond);
+    }
+
+    public function test_la_regle_du_super_administrateur_est_retablie_si_elle_avait_ete_modifiee_ou_supprimee(): void
+    {
+        $this->responsable();
+        $requete = fn () => RegleValidationRole::where('organization_id', $this->org->id)
+            ->where('domaine', RegleValidationRole::DOMAINE_SORTIES_STOCK)->where('role_name', 'super_admin');
+
+        // Restreinte avant la décision du 25/12/2026 : le super administrateur ne validait plus rien.
+        $requete()->update(['perimetre' => 'son_agence', 'plafond_illimite' => false, 'plafond' => 0]);
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+        $this->valider($sortie, $this->superAdmin)->assertSessionHasErrors('validation');
+
+        // N'importe quel enregistrement de l'écran la rétablit.
+        $this->regler([$this->regle('responsable_agence')])->assertSessionHasNoErrors();
+        $this->assertSame('toutes_agences', $requete()->sole()->perimetre);
+        $this->valider($sortie, $this->superAdmin)->assertSessionHasNoErrors();
+        $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+
+        // Supprimée : la migration de données la recrée pour chaque organisation.
+        $requete()->delete();
+        $migration = require database_path('migrations/2026_12_25_120000_garantir_regle_super_admin_sorties_stock.php');
+        $migration->up();
+        $regle = $requete()->sole();
+        $this->assertSame('toutes_agences', $regle->perimetre);
+        $this->assertTrue((bool) $regle->plafond_illimite);
     }
 
     public function test_le_formulaire_ne_propose_que_les_produits_sortables(): void
@@ -1488,6 +1820,49 @@ class SortiesStockCircuitTest extends TestCase
         // Demander sur un site où l'on n'est pas rattaché : refusé.
         $this->demander($ailleurs)->assertSessionHasErrors('site_id');
         $this->assertSame(StatutSortieStock::VALIDEE, $sortie->fresh()->statut);
+    }
+
+    public function test_consulter_seul_ne_permet_aucune_action_puis_demander_ouvre_la_seule_demande_dans_son_agence(): void
+    {
+        Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web'])->givePermissionTo('sorties-stock.read');
+        $manager = $this->utilisateur('manager', $this->site);
+        $remise = $this->sortieRemise();
+        $this->demander()->assertSessionHasNoErrors();
+        $demandee = $this->derniereSortie();
+        $avant = SortieStock::count();
+
+        // Consulter seul : la liste montre les bons de son agence, sans aucune action proposée.
+        $this->actingAs($manager)->get(route('stock.sorties.index'))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('sorties.total', 2)
+                ->where('sorties.data.0.actions.modifier', false)->where('sorties.data.0.actions.valider', false)
+                ->where('sorties.data.0.actions.annuler', false)->where('sorties.data.1.actions.retour', false));
+        $this->actingAs($manager)->get(route('stock.sorties.create'))->assertForbidden();
+        $this->demander($manager)->assertForbidden();
+        $this->actingAs($manager)->put(route('stock.sorties.update', $demandee), $this->saisie(quantite: 1))->assertForbidden();
+        $this->valider($demandee, $manager)->assertForbidden();
+        $this->annuler($demandee, user: $manager)->assertForbidden();
+        $this->actingAs($manager)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())
+            ->post(route('stock.sorties.retours.store', $remise), [
+                'ligne_id' => $remise->lignes()->first()->id, 'quantite' => 1, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+            ])->assertForbidden();
+        $this->assertSame($avant, SortieStock::count());
+        $this->assertSame(StatutSortieStock::DEMANDEE, $demandee->fresh()->statut);
+
+        // Droit « demander une sortie » ajouté au rôle : la demande s'ouvre, sur son agence seulement.
+        Role::findByName('manager', 'web')->givePermissionTo('sorties-stock.create');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $manager = $manager->fresh();
+        $this->actingAs($manager)->get(route('stock.sorties.create'))->assertOk()
+            ->assertInertia(fn ($page) => $page->has('options.sites', 1)->where('options.sites.0.value', $this->site->id));
+        $this->demander($manager, ['site_id' => $this->autreSite->id])->assertSessionHasErrors('site_id');
+        $this->demander($manager, quantite: 1)->assertSessionHasNoErrors();
+        $sienne = $this->derniereSortie();
+        $this->assertSame($manager->id, $sienne->created_by);
+
+        // Il ne fait rien d'autre sur sa propre demande sans la permission correspondante.
+        $this->valider($sienne, $manager)->assertForbidden();
+        $this->annuler($sienne, user: $manager)->assertForbidden();
+        $this->actingAs($manager)->put(route('stock.sorties.update', $sienne), $this->saisie(quantite: 2))->assertForbidden();
     }
 
     public function test_isolation_entre_organisations(): void

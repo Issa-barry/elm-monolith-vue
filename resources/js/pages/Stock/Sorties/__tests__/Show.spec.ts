@@ -107,6 +107,7 @@ const monter = (
                 statut_label: 'Validée',
                 date_intervention: '19/12/2026',
                 date_remise: null,
+                date_validation: null,
                 site_nom: 'Matoto',
                 destination: 'vehicule',
                 destination_label: 'Véhicule',

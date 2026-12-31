@@ -404,6 +404,21 @@ possible (`StoreEncaissementVenteController` refuse une facture annulée), et `i
 ce statut. Un retour est refusé dès le premier encaissement (commande `livree`, ou montant encaissé
 non nul) — il n'existe pas de mécanisme d'avoir/remboursement pour un retour **après** encaissement.
 
+**Retour déclaré puis réceptionné** (ADR 0082, à partir de son déploiement) : la déclaration recalcule
+la facture tout de suite, mais la marchandise n'entre en stock qu'à sa réception à l'agence. Entre les
+deux :
+
+- l'encaissement est **accepté** : le reste dû est déjà celui de la facture recalculée. Le premier
+  encaissement ferme la déclaration de nouveaux retours, pas la réception d'un retour déjà déclaré ;
+- la facture peut passer « Payée » (clôture financière), mais la commande reste « Livrée » et ne
+  passe « Clôturée » qu'après la réception de son dernier retour en attente
+  (`CommandeVente::cloturerSiComplete()`) ;
+- la réception ne change jamais la facture ni les encaissements. Une quantité restée chez le client
+  ou un refus annulé par le client ouvre un suivi commercial, sans hausse de facture ;
+- marchandise revenue **au-delà** de la déclaration une fois la vente encaissée : régularisation
+  après encaissement si la vente y est éligible ([regularisation-vente.md](regularisation-vente.md)),
+  sinon mise de côté à la réception, sans mouvement de stock ni changement de facture.
+
 ## Historique affiché
 
 Chaque contrôleur qui expose une liste d'encaissements (`ShowCommandeVenteController`,

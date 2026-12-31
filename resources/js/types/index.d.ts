@@ -160,6 +160,7 @@ export type StandalonePermission =
     | 'ventes.valider_chargement'
     | 'ventes.valider_reception'
     | 'ventes.enregistrer_retour'
+    | 'ventes.receptionner_retour'
     | 'factures.annuler'
     | 'commissions.payer'
     | 'commissions.cloturer'

@@ -8,7 +8,7 @@ use App\Models\Produit;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLogistique;
 use App\Models\User;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,7 +77,7 @@ class TransfertsController extends Controller
             ]);
         }
 
-        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id'] ?? null);
+        BlocageChargementVehiculeService::exigerChargeable($orgId, $data['vehicule_id'] ?? null);
 
         $transfert = TransfertLogistique::create([
             'organization_id' => $orgId,

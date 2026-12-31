@@ -14,8 +14,10 @@ import {
     Ban,
     CheckCircle2,
     FileText,
+    Minus,
     PackageCheck,
     Pencil,
+    Plus,
     Undo2,
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
@@ -56,6 +58,7 @@ interface Sortie {
     statut_label: string;
     date_intervention: string;
     date_remise: string | null;
+    date_validation: string | null;
     site_nom: string;
     destination: string;
     destination_label: string;
@@ -181,9 +184,21 @@ const remettreOuvert = ref(false);
 watch(remettreOuvert, (ouvert) => ouvert && cleRemettre.reinitialiser());
 const remettreForm = useForm({ date_remise: aujourdhui() });
 useEffacerErreursALaSaisie(remettreForm);
-const remettreACompleter = computed(() =>
-    manquesDate(remettreForm.date_remise, 'date de remise'),
-);
+// La remise n'est jamais datée d'avant le jour de la validation (le serveur le refuse aussi).
+function enClair(date: string): string {
+    return date.split('-').reverse().join('/');
+}
+const remettreACompleter = computed(() => {
+    const { date_remise } = remettreForm;
+    const validee = props.sortie.date_validation;
+    if (date_remise && validee && date_remise < validee) {
+        return [
+            `date de remise (pas avant la validation du ${enClair(validee)})`,
+        ];
+    }
+
+    return manquesDate(date_remise, 'date de remise');
+});
 function remettre() {
     remettreForm.patch(`${url.value}/remettre`, {
         headers: {
@@ -244,11 +259,32 @@ const retourForm = useForm({
     motif: '',
 });
 useEffacerErreursALaSaisie(retourForm);
-const quantiteRetournable = computed(
-    () =>
-        props.sortie.lignes.find((l) => l.id === retourForm.ligne_id)
-            ?.retournable ?? null,
+// Une seule pièce retournable : elle est affichée telle quelle, sans liste à ouvrir.
+const uneSeulePieceRetournable = computed(
+    () => lignesRetournables.value.length === 1,
 );
+const ligneRetour = computed(
+    () => props.sortie.lignes.find((l) => l.id === retourForm.ligne_id) ?? null,
+);
+const quantiteRetournable = computed(
+    () => ligneRetour.value?.retournable ?? null,
+);
+const quantiteRetourDepasse = computed(
+    () =>
+        quantiteRetournable.value !== null &&
+        Number(retourForm.quantite) > quantiteRetournable.value,
+);
+function pieces(nombre: number): string {
+    return `${nombre} pièce${nombre > 1 ? 's' : ''}`;
+}
+// Boutons − et + : jamais en dessous de 1 ni au-delà de l'encore retournable (le serveur recontrôle).
+function changerQuantiteRetour(pas: number) {
+    const actuelle = Number.isInteger(retourForm.quantite)
+        ? retourForm.quantite
+        : 1;
+    const maximum = quantiteRetournable.value ?? actuelle;
+    retourForm.quantite = Math.min(Math.max(actuelle + pas, 1), maximum);
+}
 const retourACompleter = computed<string[]>(() => {
     const manques: string[] = [];
     const { ligne_id, quantite, date, motif } = retourForm;
@@ -733,6 +769,7 @@ function montant(valeur: number | null): string {
                 required
                 v-model="remettreForm.date_remise"
                 type="date"
+                :min="sortie.date_validation ?? undefined"
                 :max="aujourdhui()"
                 class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             />
@@ -833,10 +870,20 @@ function montant(valeur: number | null): string {
             :style="{ width: '520px', maxWidth: '95vw' }"
         >
             <p class="mb-4 text-sm text-muted-foreground">
-                La pièce revient dans le stock du site à la valeur de sa sortie.
+                La pièce revient dans le stock de
+                <span class="font-medium text-foreground">{{
+                    sortie.site_nom
+                }}</span
+                >, à la valeur de sa sortie.
             </p>
             <div class="space-y-4">
-                <div>
+                <div v-if="uneSeulePieceRetournable && ligneRetour">
+                    <p class="mb-1.5 text-sm font-medium">Pièce</p>
+                    <p class="text-sm" data-testid="retour-piece">
+                        {{ ligneRetour.libelle }}
+                    </p>
+                </div>
+                <div v-else>
                     <Label for="retour-ligne" class="mb-1.5 text-sm" required
                         >Pièce</Label
                     >
@@ -858,24 +905,94 @@ function montant(valeur: number | null): string {
                         {{ retourForm.errors.ligne_id }}
                     </p>
                 </div>
+                <dl
+                    v-if="ligneRetour"
+                    class="grid grid-cols-3 gap-3 rounded-md border bg-muted/40 p-3 text-sm"
+                    data-testid="retour-recapitulatif"
+                >
+                    <div>
+                        <dt class="text-xs text-muted-foreground">Remise</dt>
+                        <dd class="font-medium">
+                            {{ pieces(ligneRetour.quantite) }}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted-foreground">
+                            Déjà retournée
+                        </dt>
+                        <dd class="font-medium">
+                            {{ pieces(ligneRetour.qte_retournee) }}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs text-muted-foreground">
+                            Encore retournable
+                        </dt>
+                        <dd class="text-base font-semibold">
+                            {{ pieces(ligneRetour.retournable) }}
+                        </dd>
+                    </div>
+                </dl>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <Label
                             for="retour-quantite"
                             class="mb-1.5 text-sm"
                             required
-                            >Quantité</Label
+                            >Quantité retournée</Label
                         >
-                        <input
-                            id="retour-quantite"
-                            required
-                            v-model.number="retourForm.quantite"
-                            type="number"
-                            min="1"
-                            :max="quantiteRetournable ?? undefined"
-                            step="1"
-                            class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                        />
+                        <div class="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                aria-label="Une pièce de moins"
+                                data-testid="retour-moins"
+                                :disabled="
+                                    !Number.isInteger(retourForm.quantite) ||
+                                    retourForm.quantite <= 1
+                                "
+                                @click="changerQuantiteRetour(-1)"
+                                ><Minus class="h-4 w-4"
+                            /></Button>
+                            <input
+                                id="retour-quantite"
+                                required
+                                v-model.number="retourForm.quantite"
+                                type="number"
+                                min="1"
+                                :max="quantiteRetournable ?? undefined"
+                                step="1"
+                                class="h-10 w-16 rounded-md border border-input bg-background px-2 text-center text-sm"
+                            />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                aria-label="Une pièce de plus"
+                                data-testid="retour-plus"
+                                :disabled="
+                                    quantiteRetournable === null ||
+                                    Number(retourForm.quantite) >=
+                                        quantiteRetournable
+                                "
+                                @click="changerQuantiteRetour(1)"
+                                ><Plus class="h-4 w-4"
+                            /></Button>
+                        </div>
+                        <p
+                            v-if="quantiteRetournable !== null"
+                            class="mt-1 text-xs"
+                            :class="
+                                quantiteRetourDepasse
+                                    ? 'text-destructive'
+                                    : 'text-muted-foreground'
+                            "
+                            data-testid="retour-maximum"
+                        >
+                            Maximum autorisé :
+                            {{ pieces(quantiteRetournable) }}.
+                        </p>
                         <p
                             v-if="retourForm.errors.quantite"
                             class="mt-1 text-xs text-destructive"
@@ -885,7 +1002,7 @@ function montant(valeur: number | null): string {
                     </div>
                     <div>
                         <Label for="retour-date" class="mb-1.5 text-sm" required
-                            >Date</Label
+                            >Date du retour</Label
                         >
                         <input
                             id="retour-date"
@@ -905,12 +1022,13 @@ function montant(valeur: number | null): string {
                 </div>
                 <div>
                     <Label for="retour-motif" class="mb-1.5 text-sm" required
-                        >Motif</Label
+                        >Motif du retour</Label
                     >
                     <Textarea
                         id="retour-motif"
                         required
                         v-model="retourForm.motif"
+                        placeholder="Expliquez pourquoi cette pièce est retournée…"
                         rows="2"
                         class="w-full"
                         :invalid="!!retourForm.errors.motif"

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\JournalConsultationSorties;
 use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,6 @@ class StoreRetourSortieStockController extends Controller
         ]);
         $service->retourner($sortie, $request->user(), $data['ligne_id'], (int) $data['quantite'], $data['date'], $data['motif'], $operation);
 
-        return back()->with('success', 'Retour enregistré : la quantité est revenue dans le stock du site.');
+        return back()->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', 'Retour enregistré : la quantité est revenue dans le stock du site.');
     }
 }

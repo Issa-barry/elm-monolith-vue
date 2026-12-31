@@ -21,7 +21,8 @@ use Illuminate\Validation\ValidationException;
  * facturé ni sorti du stock (pour le système, il n'a jamais quitté le site), il revient au site avec
  * le livreur. Son retour est une décision prise dès la réception, son arrivée se confirme sur la
  * fiche de la vente. D'ici là, la vente s'encaisse normalement mais son véhicule ne peut pas charger
- * de nouveau (BlocageSurplusVehiculeService, révision du 21/12/2026).
+ * de nouveau (BlocageSurplusVehiculeService, lu par BlocageChargementVehiculeService, révision du
+ * 21/12/2026).
  */
 final class SurplusVenteService
 {

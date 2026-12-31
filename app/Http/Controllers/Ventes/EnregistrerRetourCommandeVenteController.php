@@ -14,9 +14,10 @@ use Illuminate\Validation\ValidationException;
 class EnregistrerRetourCommandeVenteController extends Controller
 {
     /**
-     * Enregistrer un retour de livraison (tout ou partie de la marchandise chargée revenue avec le
-     * livreur, avant tout encaissement) — cf. CommandeVenteRetourService. Retour total : la commande
-     * passe en « Retournée » et sa facture est annulée.
+     * Déclarer un retour de livraison (tout ou partie de la marchandise chargée refusée par le
+     * client, avant tout encaissement) — cf. CommandeVenteRetourService. Aucune entrée en stock : la
+     * marchandise attend sa réception à l'agence (ADR 0082). Retour total : la commande passe en
+     * « Retournée » et sa facture est annulée.
      */
     public function __invoke(Request $request, CommandeVente $commande_vente): RedirectResponse
     {
@@ -49,8 +50,8 @@ class EnregistrerRetourCommandeVenteController extends Controller
 
         $redirect = redirect()->route('ventes.show', $commande_vente)
             ->with('success', $retour->retour_total
-                ? 'Retour total enregistré : la commande est retournée et sa facture annulée.'
-                : 'Retour enregistré : la facture a été recalculée et la marchandise remise en stock.');
+                ? 'Retour total déclaré : la commande est retournée et sa facture annulée. La marchandise est à réceptionner à l\'agence.'
+                : 'Retour déclaré : la facture a été recalculée. La marchandise est à réceptionner à l\'agence.');
 
         // Le retour reste valide ; seule l'écriture comptable est à régulariser (cf.
         // CommandeVenteRetourService::comptabiliserRetour()).

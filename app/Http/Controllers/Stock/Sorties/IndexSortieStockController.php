@@ -25,7 +25,7 @@ class IndexSortieStockController extends Controller
 {
     public function __invoke(Request $request, SiteScopeService $perimetre, PerimetreConsultationSorties $consultation, PresentationSortieStock $presentation): Response
     {
-        $this->authorize('viewAny', SortieStock::class);
+        $this->authorize('viewList', SortieStock::class);
 
         $request->validate([
             'recherche' => ['nullable', 'string', 'max:255'],

@@ -47,6 +47,7 @@ class IndexStockController extends Controller
 
         $filters = [
             'search' => trim((string) $request->input('search', '')),
+            'recherche' => trim((string) $request->input('recherche', '')),
             'categorie_id' => $this->premiereValeur($request->input('categorie_id')),
             'stock_statut' => $this->premiereValeur($request->input('stock_statut')),
             'site_ids' => $siteIds,
@@ -95,6 +96,24 @@ class IndexStockController extends Controller
             $query->where(fn (Builder $q) => $q
                 ->where('p.nom', 'like', "%{$search}%")
                 ->orWhere('pv.sku', 'like', "%{$search}%"));
+        }
+
+        // Recherche globale de la barre rapide : plus large que « Produit ou SKU » (search).
+        if ($filters['recherche'] !== '') {
+            $terme = '%'.$filters['recherche'].'%';
+            $query->where(fn (Builder $q) => $q
+                ->where('p.nom', 'like', $terme)
+                ->orWhere('pv.sku', 'like', $terme)
+                ->orWhere('pv.code_barres', 'like', $terme)
+                ->orWhere('s.nom', 'like', $terme)
+                ->orWhere('s.code', 'like', $terme)
+                ->orWhere('c.nom', 'like', $terme)
+                ->orWhereExists(fn (Builder $valeurs) => $valeurs
+                    ->selectRaw('1')
+                    ->from('produit_variante_valeurs as pvv')
+                    ->join('produit_option_valeurs as pov', 'pov.id', '=', 'pvv.produit_option_valeur_id')
+                    ->whereColumn('pvv.produit_variante_id', 'pv.id')
+                    ->where('pov.valeur', 'like', $terme)));
         }
 
         if ($filters['categorie_id']) {

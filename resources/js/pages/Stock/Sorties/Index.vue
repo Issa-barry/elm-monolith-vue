@@ -80,8 +80,12 @@ const props = defineProps<{
 const { can } = usePermissions();
 useFlashToast();
 
+// Lien vers le catalogue seulement pour qui peut le consulter (A3) : la permission de demander
+// une sortie suffit pour cette page, sans ouvrir les produits.
 const breadcrumbs: BreadcrumbItem[] = [
-    { title: 'Produits', href: '/backoffice/produits' },
+    ...(can('produits.read')
+        ? [{ title: 'Produits', href: '/backoffice/produits' }]
+        : []),
     { title: 'Sorties de stock', href: '/backoffice/stock/sorties' },
 ];
 

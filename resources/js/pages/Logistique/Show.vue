@@ -2206,7 +2206,7 @@ function activiteDotClass(action: string): string {
                     >
                         <Label
                             :for="`justification-accord-${p.id}`"
-                            class="mb-1 block text-xs"
+                            class="mb-1 text-xs"
                             required
                             >Justification du classement</Label
                         >

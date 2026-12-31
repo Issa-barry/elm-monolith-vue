@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Stock\Sorties;
 use App\Http\Controllers\Controller;
 use App\Models\SortieStock;
 use App\Services\Stock\SortieStockService;
+use App\Support\Stock\Sorties\JournalConsultationSorties;
 use App\Support\Stock\Sorties\OperationSortieStock;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,6 +30,6 @@ class RemettreSortieStockController extends Controller
         ]);
         $service->remettre($sortie, $request->user(), $data['date_remise'], $operation);
 
-        return back()->with('success', 'Sortie remise : le stock du site a été diminué.');
+        return back()->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', 'Sortie remise : le stock du site a été diminué.');
     }
 }

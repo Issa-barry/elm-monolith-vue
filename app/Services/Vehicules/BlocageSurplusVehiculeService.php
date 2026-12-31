@@ -9,14 +9,13 @@ use App\Models\TransfertLogistique;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\ValidationException;
 
 /**
- * Un véhicule dont un surplus de réception n'est pas régularisé ne peut préparer aucun nouveau
- * chargement (ADR 0081, révision du 21/12/2026) : ni transfert, ni vente, ni précommande, ni vente
- * au comptoir. Il reste visible et sélectionnable, comme pour les factures impayées
- * (SolvabiliteService) ; le serveur refuse et nomme l'opération à régulariser. Le blocage suit le
- * surplus : aucun indicateur n'est stocké, le véhicule est libre dès que le dernier est traité.
+ * Source de blocage d'un véhicule : un surplus de réception non régularisé (ADR 0081, révision du
+ * 21/12/2026). Le contrôle avant chargement passe par BlocageChargementVehiculeService, qui assemble
+ * cette cause et celle des retours non réceptionnés (ADR 0082) ; ne pas l'appeler seule pour
+ * autoriser un chargement. Le blocage suit le surplus : aucun indicateur n'est stocké, le véhicule
+ * est libre dès que le dernier est traité.
  *
  * Il ne dépend ni du client, ni du paramètre de contrôle des impayés, ni d'une dérogation, et ne
  * concerne que ce véhicule. Il ne touche ni l'encaissement, ni la facturation, ni les commissions,
@@ -24,24 +23,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class BlocageSurplusVehiculeService
 {
-    /**
-     * Refuse le chargement si le véhicule porte un surplus non régularisé. Sans véhicule : aucun
-     * contrôle.
-     *
-     * @param  string  $champ  clé de l'erreur attendue par l'écran appelant
-     *
-     * @throws ValidationException
-     */
-    public static function exigerChargeable(string $orgId, ?string $vehiculeId, string $champ = 'vehicule_id'): void
-    {
-        $message = $vehiculeId ? self::message($orgId, $vehiculeId) : null;
-
-        if ($message !== null) {
-            throw ValidationException::withMessages([$champ => $message]);
-        }
-    }
-
-    /** Raison du blocage, ou null si le véhicule peut charger. */
+    /** Raison du blocage par surplus, ou null si le véhicule n'en porte aucun. */
     public static function message(string $orgId, string $vehiculeId): ?string
     {
         return self::messagesParVehicule($orgId, [$vehiculeId])->get($vehiculeId);

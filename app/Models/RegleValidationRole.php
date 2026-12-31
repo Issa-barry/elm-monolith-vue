@@ -120,10 +120,26 @@ class RegleValidationRole extends Model
     }
 
     /**
+     * Règle FIXE du rôle protégé (super administrateur) pour les sorties de stock (décision du
+     * 25/12/2026) : toutes les agences, sans limite, rétablie telle quelle si elle a été modifiée
+     * ou supprimée. Paramètres → Sorties de stock ne la propose plus et le serveur refuse de la
+     * changer (ReglesValidationSorties). Le moteur reste sans exception de rôle : c'est cette
+     * règle qui donne le droit, toujours présente.
+     */
+    public static function garantirRegleProtegeeSortiesStock(string $organizationId): void
+    {
+        self::updateOrCreate(
+            ['organization_id' => $organizationId, 'domaine' => self::DOMAINE_SORTIES_STOCK, 'role_name' => 'super_admin'],
+            ['plafond' => null, 'plafond_illimite' => true, 'perimetre' => 'toutes_agences', 'sites' => null],
+        );
+    }
+
+    /**
      * Règle de départ du domaine sorties de stock (P-DEF) : le super administrateur valide pour toutes
      * les agences, sans limite de montant. Aucune règle pour les autres rôles. Une règle déjà
-     * configurée n’est jamais écrasée. `peut_valider_ses_propres_sorties` n’est plus lu depuis le
-     * 20/12/2026 : le demandeur valide sa propre demande s’il en a la permission.
+     * présente n’est jamais écrasée ici ; celle du super administrateur est de toute façon fixe
+     * (garantirRegleProtegeeSortiesStock). `peut_valider_ses_propres_sorties` n’est plus lu depuis
+     * le 20/12/2026 : le demandeur valide sa propre demande s’il en a la permission.
      */
     public static function provisionnerSortiesStockParDefaut(string $organizationId): void
     {

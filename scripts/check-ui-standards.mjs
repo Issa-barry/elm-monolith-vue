@@ -369,7 +369,6 @@ const ASTERISQUES_MANUELS_EXISTANTS = {
     'resources/js/pages/Ventes/partials/AnnulationExceptionnelleDialog.vue': 1,
     'resources/js/pages/Ventes/partials/PrecommandeActions.vue': 2,
     'resources/js/pages/Ventes/partials/RegularisationDialog.vue': 2,
-    'resources/js/pages/Ventes/partials/RetourDialog.vue': 1,
     'resources/js/pages/auth/Login.vue': 2,
     'resources/js/pages/client/VehicleProposals.vue': 3,
     'resources/js/pages/client/Vehicles.vue': 3,

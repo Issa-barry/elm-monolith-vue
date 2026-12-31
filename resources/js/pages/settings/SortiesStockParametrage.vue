@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import HeadingSmall from '@/components/HeadingSmall.vue';
+import MontantInput from '@/components/MontantInput.vue';
 import { Button } from '@/components/ui/button';
 import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
 import { formatGNF } from '@/lib/utils';
 import { Head, useForm } from '@inertiajs/vue3';
-import { Save } from 'lucide-vue-next';
+import { Lock, Save } from 'lucide-vue-next';
 import { useToast } from 'primevue/usetoast';
 import { computed } from 'vue';
 
@@ -16,6 +17,8 @@ interface RegleSortie {
     role_name: string;
     role_label: string;
     a_permission: boolean;
+    /** Rôle protégé (super administrateur) : règle fixe, jamais modifiable (refus serveur). */
+    verrouille: boolean;
     valide: boolean;
     perimetre: Perimetre;
     sites: string[];
@@ -39,10 +42,12 @@ useEffacerErreursALaSaisie(form);
 // Standards A14 : ce qui manque pour enregistrer, affiché près du bouton désactivé.
 const aCompleter = computed(() =>
     form.regles.flatMap((r) => {
-        if (!r.valide) return [];
+        if (!r.valide || r.verrouille) return [];
         const manques: string[] = [];
         if (r.perimetre === 'agences_selectionnees' && r.sites.length === 0)
             manques.push(`agences de « ${r.role_label} »`);
+        if (!r.sans_limite && r.plafond === null)
+            manques.push(`plafond de « ${r.role_label} » (ou Sans limite)`);
         if (!r.sans_limite && r.plafond !== null && r.plafond < 0)
             manques.push(`plafond positif pour « ${r.role_label} »`);
         return manques;
@@ -57,6 +62,8 @@ const PERIMETRES: { value: Perimetre; label: string }[] = [
 
 // Ce que le rôle peut réellement faire, en une phrase (permission comprise).
 function effet(r: RegleSortie): string {
+    if (r.verrouille)
+        return 'Règle fixe : valide toutes les sorties, dans toutes les agences, sans limite de montant, y compris ses propres demandes.';
     if (!r.valide) return 'Ne valide aucune sortie.';
     if (!r.a_permission)
         return 'Sans la permission « Valider les sorties » (écran Rôles), ce réglage n’a pas d’effet.';
@@ -131,7 +138,19 @@ function enregistrer() {
                                 :data-testid="`regle-${r.role_name}`"
                             >
                                 <td class="w-72 px-4 py-3">
+                                    <p
+                                        v-if="r.verrouille"
+                                        class="flex items-center gap-2 font-medium"
+                                        data-testid="regle-verrouillee"
+                                    >
+                                        <Lock
+                                            class="h-4 w-4 text-muted-foreground"
+                                            aria-hidden="true"
+                                        />
+                                        {{ r.role_label }}
+                                    </p>
                                     <label
+                                        v-else
                                         class="flex items-center gap-2 font-medium"
                                     >
                                         <input
@@ -145,7 +164,9 @@ function enregistrer() {
                                     <p
                                         class="mt-1 pl-6 text-xs"
                                         :class="
-                                            r.valide && !r.a_permission
+                                            r.valide &&
+                                            !r.verrouille &&
+                                            !r.a_permission
                                                 ? 'text-amber-600 dark:text-amber-400'
                                                 : 'text-muted-foreground'
                                         "
@@ -155,7 +176,10 @@ function enregistrer() {
                                     </p>
                                 </td>
                                 <td class="px-4 py-3">
-                                    <template v-if="r.valide">
+                                    <span v-if="r.verrouille"
+                                        >Toutes les agences</span
+                                    >
+                                    <template v-else-if="r.valide">
                                         <select
                                             v-model="r.perimetre"
                                             class="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm"
@@ -205,7 +229,8 @@ function enregistrer() {
                                     >
                                 </td>
                                 <td class="w-64 px-4 py-3">
-                                    <template v-if="r.valide">
+                                    <span v-if="r.verrouille">Sans limite</span>
+                                    <template v-else-if="r.valide">
                                         <label
                                             class="flex items-center gap-2 text-xs"
                                         >
@@ -218,21 +243,22 @@ function enregistrer() {
                                         </label>
                                         <div
                                             v-if="!r.sans_limite"
-                                            class="mt-2 flex items-center gap-2"
+                                            class="mt-2 w-48"
                                         >
-                                            <input
-                                                v-model.number="r.plafond"
-                                                type="number"
-                                                min="0"
-                                                step="1000"
-                                                class="h-9 w-40 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                                            <MontantInput
+                                                v-model="r.plafond"
+                                                unite="GNF"
+                                                class="h-9 text-right"
                                                 :aria-label="`Plafond — ${r.role_label}`"
+                                                data-testid="plafond-regle"
                                             />
-                                            <span
-                                                class="text-xs text-muted-foreground"
-                                                >GNF</span
-                                            >
                                         </div>
+                                        <p
+                                            v-if="erreur(index, 'plafond')"
+                                            class="mt-1 text-xs text-destructive"
+                                        >
+                                            {{ erreur(index, 'plafond') }}
+                                        </p>
                                     </template>
                                     <span v-else class="text-muted-foreground"
                                         >—</span

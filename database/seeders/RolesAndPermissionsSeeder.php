@@ -120,6 +120,8 @@ class RolesAndPermissionsSeeder extends Seeder
             'ventes.changer_mode_remise',
             'ventes.annuler_precommande', 'ventes.annuler_precommande_preparee',
             'ventes.valider_reception', 'ventes.enregistrer_retour', 'ventes.exporter',
+            // Réception d'un retour de livraison (ADR 0082) : préréglage de l'administrateur seul.
+            'ventes.receptionner_retour',
             'achats.create',            'achats.read',            'achats.update',            'achats.delete',
             'achats.valider',           'achats.annuler',
             'factures-fournisseurs.create', 'factures-fournisseurs.read', 'factures-fournisseurs.update', 'factures-fournisseurs.delete',

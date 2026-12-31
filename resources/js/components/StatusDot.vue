@@ -250,6 +250,10 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     suspendu_salarie_sorti: 'bg-amber-500',
     suspendu_depense_retiree: 'bg-amber-500',
     report_desactive: 'bg-zinc-400 dark:bg-zinc-500',
+    // Retour de livraison (ADR 0082) : déclaré, la marchandise attend sa réception à l'agence et
+    // bloque le véhicule ; réceptionné, la partie logistique est close.
+    en_attente_reception: 'bg-amber-500',
+    receptionne: 'bg-emerald-500',
 };
 
 const DEFAULT_DOT_CLASS = 'bg-zinc-400 dark:bg-zinc-500';

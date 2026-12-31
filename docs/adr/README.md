@@ -24,7 +24,7 @@ amende ou remplace.
 |---|---|---|---|
 | [0001](0001-caisse-dediee-agent-sous-compte.md) | Caisse dédiée à un agent : un sous-compte comptable par caisse | 2026-09-19 | Accepté |
 | [0002](0002-cycle-de-vie-support-tresorerie.md) | Cycle de vie d'un support de trésorerie : brouillon → validé (actif) → désactivé | 2026-09-19 | Accepté et livré |
-| [0003](0003-retour-de-livraison-avant-encaissement.md) | Retour de livraison avant encaissement : stock réintégré, commission réajustée | 2026-09-23 | Accepté et livré |
+| [0003](0003-retour-de-livraison-avant-encaissement.md) | Retour de livraison avant encaissement : stock réintégré, commission réajustée | 2026-09-23 | Accepté et livré ; remplacé en partie par l'ADR 0082 (stock à la réception) |
 | [0004](0004-annulation-exceptionnelle-commande-saisie-par-erreur.md) | Annulation exceptionnelle d'une commande saisie par erreur, confirmation paramétrable | 2026-09-24 | Accepté et livré |
 | [0005](0005-moyens-de-paiement-derives-des-supports.md) | Moyens de paiement dérivés des supports de trésorerie de l'agence | 2026-09-24 | Accepté et livré |
 | [0006](0006-partage-livreur-conforme-et-regularisation.md) | Partage Livreur conforme obligatoire et régularisation des commissions partielles | 2026-09-24 | Accepté |
@@ -103,6 +103,7 @@ amende ou remplace.
 | [0079](0079-moteur-commun-de-stock-et-sorties.md) | Moteur commun de stock : transferts, sorties et imputation à la destination | 2026-12-15 | Proposé ; lot 1 (valorisation au CUMP) codé ; lot 2 (destinations de sortie) codé |
 | [0080](0080-nombre-de-commandes-entre-deux-pleins.md) | Nombre de commandes entre deux pleins d'un véhicule | 2026-12-13 | Accepté (codé) |
 | [0081](0081-ecarts-de-quantites-logistiques.md) | Écarts de quantités logistiques : qualification, motifs, journal et régularisation | 2026-12-15 | Accepté, en partie codé |
+| [0082](0082-retour-de-livraison-declare-puis-receptionne.md) | Retour de livraison : déclaration, puis réception physique à l'agence | 2026-12-25 | Accepté (lots 1-4 faits, non déployé ; lot 5 à venir) |
 
-Dernier numéro attribué : **0081**. Le **0079** (module de gestion des matériels, annoncé par
-l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) et son lot 2 (destinations de sortie) sont codés. Le prochain ADR sera le **0082**.
+Dernier numéro attribué : **0082**. Le **0079** (module de gestion des matériels, annoncé par
+l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) et son lot 2 (destinations de sortie) sont codés. Le prochain ADR sera le **0083**.

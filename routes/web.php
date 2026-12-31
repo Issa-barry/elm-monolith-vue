@@ -411,6 +411,7 @@ use App\Http\Controllers\Ventes\Precommandes\ModeRemisePrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\PreparationPrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\RemboursementPrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\RetraitPrecommandeController;
+use App\Http\Controllers\Ventes\ReceptionnerRetourCommandeVenteController;
 use App\Http\Controllers\Ventes\RechercherFactureAutreAgenceController;
 use App\Http\Controllers\Ventes\Regularisation\ConfirmerRegularisationVenteController;
 use App\Http\Controllers\Ventes\Regularisation\DemanderCodeRegularisationVenteController;
@@ -734,6 +735,8 @@ Route::prefix('backoffice')->group(function () {
             Route::post('ventes/{commande_vente}/statut/avancer', AvancerStatutVenteController::class)->name('ventes.statut.avancer');
             Route::post('ventes/{commande_vente}/statut/annuler', AnnulerStatutVenteController::class)->name('ventes.statut.annuler');
             Route::post('ventes/{commande_vente}/retour', EnregistrerRetourCommandeVenteController::class)->name('ventes.retour.store');
+            // Réception à l'agence d'un retour de livraison déclaré (ADR 0082).
+            Route::post('ventes/{commande_vente}/retours/{retour}/reception', ReceptionnerRetourCommandeVenteController::class)->name('ventes.retours.reception.store');
             // Surplus refusé par le client à la réception : arrivée au site (ADR 0081, révision du 20/12/2026).
             Route::post('ventes/{commande_vente}/surplus/{regularisation}/arrivee', ConfirmerArriveeSurplusVenteController::class)->name('ventes.surplus.arrivee.store');
             Route::get('ventes/{commande_vente}/annulation-exceptionnelle', ShowAnnulationExceptionnelleController::class)->name('ventes.annulation-exceptionnelle.show');
