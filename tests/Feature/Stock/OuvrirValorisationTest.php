@@ -118,12 +118,23 @@ class OuvrirValorisationTest extends TestCase
         $this->assertSame($user->id, ValorisationOuverture::firstOrFail()->created_by);
     }
 
+    public function test_le_justificatif_est_facultatif_mais_limite_a_255_caracteres(): void
+    {
+        $user = $this->utilisateur(['produits.read', 'produits.ouvrir_valorisation']);
+
+        $this->ouvrir($user, ['justificatif' => str_repeat('a', 256)])->assertSessionHasErrors('justificatif');
+        $this->assertSame(0, VarianteValorisation::count());
+
+        $this->ouvrir($user, ['justificatif' => ''])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNull(ValorisationOuverture::firstOrFail()->justificatif);
+    }
+
     public function test_une_quantite_affichee_perimee_est_refusee(): void
     {
         $user = $this->utilisateur(['produits.read', 'produits.ouvrir_valorisation']);
 
         $this->ouvrir($user, ['quantite_attendue' => 10])->assertSessionHasErrors('quantite_attendue');
-        $this->ouvrir($user, ['motif' => '', 'justificatif' => ''])->assertSessionHasErrors(['motif', 'justificatif']);
+        $this->ouvrir($user, ['motif' => ''])->assertSessionHasErrors('motif');
         $this->ouvrir($user, ['cump' => 0])->assertSessionHasErrors('cump');
 
         $this->assertSame(0, VarianteValorisation::count());

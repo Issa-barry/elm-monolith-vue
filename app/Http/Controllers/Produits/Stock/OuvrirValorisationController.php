@@ -27,7 +27,7 @@ class OuvrirValorisationController extends Controller
         $data = $request->validate([
             'cump' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
             'motif' => ['required', 'string', 'max:500'],
-            'justificatif' => ['required', 'string', 'max:255'],
+            'justificatif' => ['nullable', 'string', 'max:255'],
             'quantite_attendue' => ['required', 'integer'],
         ], [
             'cump.required' => 'Le coût unitaire est obligatoire.',
@@ -36,7 +36,6 @@ class OuvrirValorisationController extends Controller
             'cump.max' => 'Le coût unitaire est trop élevé.',
             'motif.required' => 'Le motif est obligatoire.',
             'motif.max' => 'Le motif ne peut pas dépasser 500 caractères.',
-            'justificatif.required' => 'Le justificatif est obligatoire (par exemple la référence d\'une facture du fournisseur).',
             'justificatif.max' => 'Le justificatif ne peut pas dépasser 255 caractères.',
             'quantite_attendue.required' => 'Rechargez la fiche pour afficher les quantités avant d\'ouvrir la valorisation.',
         ]);
@@ -45,7 +44,7 @@ class OuvrirValorisationController extends Controller
             $variante,
             (string) $data['cump'],
             trim($data['motif']),
-            trim($data['justificatif']),
+            trim($data['justificatif'] ?? '') ?: null,
             (int) $data['quantite_attendue'],
             $request->user(),
         );

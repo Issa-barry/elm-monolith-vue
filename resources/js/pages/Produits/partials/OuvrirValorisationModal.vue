@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import MontantInput from '@/components/MontantInput.vue';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { useEffacerErreursALaSaisie } from '@/composables/useEffacerErreursALaSaisie';
 import { formatGNF } from '@/lib/utils';
 import { useForm } from '@inertiajs/vue3';
 import { Loader2 } from 'lucide-vue-next';
@@ -36,21 +39,25 @@ const localVisible = computed({
 });
 
 const form = useForm({
-    cump: '',
+    cump: null as number | null,
     motif: '',
     justificatif: '',
     quantite_attendue: 0,
 });
 
-const cumpSaisi = computed(() => Number(form.cump));
+useEffacerErreursALaSaisie(form);
+
+const cumpSaisi = computed(() => form.cump ?? 0);
 const negatif = computed(() => props.etat.quantite < 0);
+/** Champs obligatoires encore à renseigner, affichés à côté du bouton désactivé. */
+const aCompleter = computed(() => {
+    const manquants: string[] = [];
+    if (cumpSaisi.value <= 0) manquants.push('coût unitaire');
+    if (form.motif.trim() === '') manquants.push('motif');
+    return manquants;
+});
 const formValide = computed(
-    () =>
-        !negatif.value &&
-        Number.isFinite(cumpSaisi.value) &&
-        cumpSaisi.value > 0 &&
-        form.motif.trim() !== '' &&
-        form.justificatif.trim() !== '',
+    () => !negatif.value && aCompleter.value.length === 0,
 );
 /** Refus du serveur hors champ : quantités changées, variante déjà ouverte. */
 const erreurServeur = computed(() => {
@@ -161,31 +168,21 @@ function submit() {
 
         <div class="mt-4 space-y-4">
             <div class="space-y-1.5">
-                <label for="valorisation-cump" class="text-sm font-medium">
-                    Coût unitaire (GNF)
-                    <span class="text-destructive">*</span>
-                </label>
-                <InputText
+                <Label for="valorisation-cump" required>Coût unitaire</Label>
+                <MontantInput
                     id="valorisation-cump"
                     v-model="form.cump"
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputmode="decimal"
-                    class="w-full"
-                    :class="form.errors.cump ? 'p-invalid' : ''"
+                    unite="GNF"
+                    placeholder="Ex. : 200 000"
+                    required
+                    :invalid="!!form.errors.cump"
                 />
                 <p v-if="form.errors.cump" class="text-xs text-destructive">
                     {{ form.errors.cump }}
                 </p>
             </div>
             <div class="space-y-1.5">
-                <label
-                    for="valorisation-justificatif"
-                    class="text-sm font-medium"
-                >
-                    Justificatif <span class="text-destructive">*</span>
-                </label>
+                <Label for="valorisation-justificatif">Justificatif</Label>
                 <InputText
                     id="valorisation-justificatif"
                     v-model="form.justificatif"
@@ -202,14 +199,13 @@ function submit() {
                 </p>
             </div>
             <div class="space-y-1.5">
-                <label for="valorisation-motif" class="text-sm font-medium">
-                    Motif <span class="text-destructive">*</span>
-                </label>
+                <Label for="valorisation-motif" required>Motif</Label>
                 <Textarea
                     id="valorisation-motif"
                     v-model="form.motif"
                     rows="2"
                     maxlength="500"
+                    required
                     class="w-full"
                     :class="form.errors.motif ? 'p-invalid' : ''"
                 />
@@ -237,7 +233,14 @@ function submit() {
         </div>
 
         <template #footer>
-            <div class="flex w-full justify-end gap-2">
+            <div class="flex w-full flex-wrap justify-end gap-2">
+                <p
+                    v-if="!negatif && aCompleter.length > 0"
+                    class="w-full text-right text-xs text-muted-foreground"
+                    data-testid="valorisation-a-completer"
+                >
+                    À compléter : {{ aCompleter.join(', ') }}.
+                </p>
                 <Button
                     variant="outline"
                     class="flex-1 sm:flex-none"

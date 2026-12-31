@@ -234,7 +234,7 @@ class ValorisationStockService
         ProduitVariante $variante,
         string $cump,
         string $motif,
-        string $justificatif,
+        ?string $justificatif,
         int $quantiteAttendue,
         User $auteur,
     ): VarianteValorisation {
