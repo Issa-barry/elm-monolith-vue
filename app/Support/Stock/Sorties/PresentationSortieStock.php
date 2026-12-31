@@ -79,7 +79,9 @@ final class PresentationSortieStock
 
         $enCours = $sortie->estDemandee() || $sortie->estValidee();
         $disponibles = $enCours ? $this->disponibles($sortie) : [];
-        [$montantEstime, $inconnu] = $enCours ? $this->service->montantEstime($sortie->lignes) : [null, false];
+        // Valeur estimée au coût moyen du jour pour toute sortie non remise, annulée comprise, comme
+        // le bon PDF (décision du 26/12/2026) ; une sortie remise affiche sa valeur figée.
+        [$montantEstime, $inconnu] = $sortie->estRemise() ? [null, false] : $this->service->montantEstime($sortie->lignes);
 
         return [
             ...$this->ligneListe($sortie),

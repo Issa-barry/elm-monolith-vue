@@ -114,7 +114,9 @@ Accordées au seul super administrateur par la migration ; les autres rôles les
   (« Abarry — AI3462 ») et se recherchent par l'un ou l'autre. En usage interne, le champ
   « Site utilisateur » désigne le site qui consomme la pièce (charge interne) : la pièce n'entre
   pas dans son stock. Pour déplacer du stock entre sites, faire un transfert de stock.
-- **Fiche** : statut, bénéficiaire, motif, valeur (estimée puis figée), journal des étapes, lignes,
+- **Fiche** : statut, bénéficiaire, motif, valeur (estimée au coût moyen du jour tant que la sortie
+  n'est pas remise, annulée comprise comme sur son bon PDF depuis le 26/12/2026, puis figée à la
+  remise), journal des étapes, lignes,
   retours ; boutons selon les permissions et l'état (Modifier, Valider, Remettre, Annuler,
   Enregistrer un retour, Bon PDF). Si l'utilisateur ne peut pas valider, la raison est affichée.
   Fenêtres Remettre, Annuler et Enregistrer un retour (21/12/2026, standards A13 et A14) : champs

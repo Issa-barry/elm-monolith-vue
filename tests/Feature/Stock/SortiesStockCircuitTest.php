@@ -31,6 +31,7 @@ use App\Services\ProduitService;
 use App\Services\Stock\ActivationSortiesStockService;
 use App\Services\Stock\ApercuDestinationsSortieService;
 use App\Services\Stock\RetenuesSortiesStockService;
+use App\Services\Stock\SortieStockService;
 use App\Services\Stock\ValorisationStockService;
 use App\Support\Documents\BonSortieStockDocument;
 use App\Support\Documents\DocumentPdf;
@@ -668,6 +669,14 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame('Pièce trouvée ailleurs', $sortie->motif_annulation);
         $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
         $this->assertSame(10, (int) $this->stock($this->pneu)->qte_stock);
+
+        // La fiche annulée garde sa valeur estimée, comme le bon PDF ; aucun disponible affiché.
+        [$estime] = app(SortieStockService::class)->montantEstime($sortie->lignes);
+        $this->assertGreaterThan(0, $estime);
+        $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))
+            ->assertInertia(fn ($page) => $page->where('sortie.montant_estime', fn ($valeur) => (float) $valeur === $estime)
+                ->where('sortie.montant_estime_partiel', false)
+                ->where('sortie.lignes.0.disponible', null));
     }
 
     public function test_une_sortie_remise_ne_s_annule_pas(): void
