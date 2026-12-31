@@ -57,6 +57,10 @@ PREFIXE-JJMMAA-NNN
   préfixe (`WHERE reference LIKE %...%` générique) et est déjà scopée par organisation
   (`SiteScopeService`/`organization_id` explicite, cf. `search()`) — aucune modification
   nécessaire, ancien et nouveau format cohabitent nativement.
+- Transferts dans la recherche globale (`TransfertLogistiqueSearchProvider`, 31/12/2026) : recherche
+  par référence (`TRF-` ou ancien `TR-`, même partielle) ou nom de véhicule. Réservée à
+  `logistique.read` avec le module Logistique actif ; sans vision de toutes les agences, seuls les
+  transferts partant de ses agences ou y arrivant sont proposés, comme dans les listes.
 - **Hors périmètre, signalé mais non corrigé** (le chantier du 31/08/2026 n'a corrigé que
   `ScanCommandeController`, sur demande explicite) : `App\Http\Controllers\ScanLivraisonController`
   (scan web USB) résout par `where('reference', ...)` **sans filtre `organization_id`**, sur les

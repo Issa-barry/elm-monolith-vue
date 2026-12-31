@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Features\ModuleFeature;
 use App\Models\Client;
 use App\Models\CommandeVente;
 use App\Models\EquipeLivraison;
@@ -11,9 +12,11 @@ use App\Models\Livreur;
 use App\Models\Organization;
 use App\Models\Proprietaire;
 use App\Models\Site;
+use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Models\Vehicule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Pennant\Feature;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -392,6 +395,111 @@ class GlobalSearchTest extends TestCase
     }
 
     // ── livreur role ──────────────────────────────────────────────────────────
+
+    // ── Transferts logistiques ────────────────────────────────────────────────
+
+    private function makeSite(string $nom, ?Organization $org = null): Site
+    {
+        return Site::create([
+            'organization_id' => ($org ?? $this->org)->id,
+            'nom' => $nom,
+            'type' => 'depot',
+            'localisation' => 'Conakry',
+        ]);
+    }
+
+    private function makeTransfert(string $reference, Site $source, Site $destination): TransfertLogistique
+    {
+        return TransfertLogistique::create([
+            'organization_id' => $source->organization_id,
+            'reference' => $reference,
+            'site_source_id' => $source->id,
+            'site_destination_id' => $destination->id,
+            'created_by' => User::factory()->create(['organization_id' => $source->organization_id])->id,
+            'vehicule_id' => $this->makeVehicule([
+                'organization_id' => $source->organization_id,
+                'site_id' => $source->id,
+                'immatriculation' => $reference,
+            ])->id,
+        ]);
+    }
+
+    /** Employé (sans vision de toutes les agences) rattaché au site principal. */
+    private function makeAgentLogistique(array $permissions): User
+    {
+        $user = $this->makeRoleUser('commerciale');
+        foreach ($permissions as $permission) {
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
+        }
+        $user->givePermissionTo($permissions);
+        $user->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        return $user;
+    }
+
+    /** @return list<string> */
+    private function referencesTransferts(User $user, string $q): array
+    {
+        Sanctum::actingAs($user, ['*']);
+
+        return $this->getJson(route('api.search.global', ['q' => $q]))
+            ->assertOk()
+            ->json('results.transferts.items.*.title');
+    }
+
+    public function test_recherche_du_back_office_trouve_un_transfert_par_sa_reference(): void
+    {
+        $transfert = $this->makeTransfert('TRF-311226-001', $this->site, $this->makeSite('Matoto'));
+
+        $this->actingAs($this->makeStaffUser(['logistique.read']))
+            ->getJson(route('search.global', ['q' => 'TRF-311226-001']))
+            ->assertOk()
+            ->assertJsonPath('results.transferts.items', [[
+                'id' => $transfert->id,
+                'title' => 'TRF-311226-001',
+                'subtitle' => 'Site Principal → Matoto',
+            ]]);
+    }
+
+    public function test_transferts_limites_aux_agences_et_a_lorganisation_de_lutilisateur(): void
+    {
+        $matoto = $this->makeSite('Matoto');
+        $this->makeTransfert('TRF-311226-001', $this->site, $matoto);
+        $this->makeTransfert('TRF-311226-002', $matoto, $this->site);
+        $this->makeTransfert('TRF-311226-003', $matoto, $this->makeSite('Kaloum'));
+        $autreOrg = Organization::factory()->create();
+        $this->makeTransfert('TRF-311226-004', $this->makeSite('A', $autreOrg), $this->makeSite('B', $autreOrg));
+
+        $this->assertEqualsCanonicalizing(
+            ['TRF-311226-001', 'TRF-311226-002'],
+            $this->referencesTransferts($this->makeAgentLogistique(['logistique.read']), 'TRF-311226'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['TRF-311226-001', 'TRF-311226-002', 'TRF-311226-003'],
+            $this->referencesTransferts($this->makeStaffUser(['logistique.read']), 'TRF-311226'),
+        );
+    }
+
+    public function test_transferts_absents_sans_permission_logistique(): void
+    {
+        $this->makeTransfert('TRF-311226-001', $this->site, $this->makeSite('Matoto'));
+
+        Sanctum::actingAs($this->makeAgentLogistique(['ventes.read']), ['*']);
+        $this->getJson(route('api.search.global', ['q' => 'TRF']))
+            ->assertOk()
+            ->assertJsonMissingPath('results.transferts');
+    }
+
+    public function test_transferts_absents_si_le_module_logistique_est_desactive(): void
+    {
+        $this->makeTransfert('TRF-311226-001', $this->site, $this->makeSite('Matoto'));
+        Feature::for($this->org)->deactivate(ModuleFeature::LOGISTIQUE);
+
+        Sanctum::actingAs($this->makeAgentLogistique(['logistique.read']), ['*']);
+        $this->getJson(route('api.search.global', ['q' => 'TRF']))
+            ->assertOk()
+            ->assertJsonMissingPath('results.transferts');
+    }
 
     public function test_livreur_role_sees_only_commandes_via_own_equipe(): void
     {

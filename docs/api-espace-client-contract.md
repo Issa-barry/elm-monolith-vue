@@ -1467,7 +1467,7 @@ d'échec, ne bloque jamais la réponse). Pas de garde de rôle.
 
 ### `GET /v1/search/global?q=...&limit=5&categories[]=vehicules`
 
-Recherche transverse (clients, commandes, factures, véhicules, propriétaires)
+Recherche transverse (clients, commandes, factures, transferts, véhicules, propriétaires)
 — filtrée par permissions/rôle en interne, jamais par le frontend :
 
 ```json
