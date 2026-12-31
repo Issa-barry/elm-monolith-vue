@@ -181,6 +181,17 @@ class CommandeVentePolicy
     }
 
     /**
+     * Réceptionner à l'agence un retour de livraison déclaré (ADR 0082, RETREC-012) : permission
+     * dédiée, indépendante de la déclaration. Le service revérifie la permission, le retour en
+     * attente et la séparation des tâches (le Gate::before de super_admin contourne cette Policy).
+     */
+    public function receptionnerRetour(User $user, CommandeVente $commande): bool
+    {
+        return $user->can('ventes.receptionner_retour')
+            && $this->sameOrganization($user, $commande);
+    }
+
+    /**
      * Confirmer l'arrivée au site d'un surplus refusé par le client à la réception (ADR 0081, révision
      * du 20/12/2026) : simple trace, aucun mouvement de stock. Même permission qu'un retour de
      * livraison ; le service vérifie que le surplus appartient à la vente.

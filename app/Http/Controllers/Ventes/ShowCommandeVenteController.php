@@ -25,6 +25,7 @@ use App\Support\Stock\Ecarts\MotifEcart;
 use App\Support\Stock\Ecarts\TraitementSurplus;
 use App\Support\Ventes\CommandeVenteCommissionStatus;
 use App\Support\Ventes\PrecommandeEcran;
+use App\Support\Ventes\PresentationRetoursVente;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -119,23 +120,8 @@ class ShowCommandeVenteController extends Controller
             'created_at' => $log->created_at->format('d/m/Y H:i'),
         ]);
 
-        $retours = $commande->retours->map(fn ($r) => [
-            'id' => $r->id,
-            'nature' => $r->nature,
-            'created_at' => $r->created_at->format('d/m/Y H:i'),
-            'created_by' => $r->createdBy?->name ?? 'Système',
-            'motif' => $r->motif->value,
-            'motif_label' => $r->motif->label(),
-            'commentaire' => $r->commentaire,
-            'quantite_totale' => $r->quantite_totale,
-            'montant_retourne' => (float) $r->montant_retourne,
-            'retour_total' => $r->retour_total,
-            'lignes' => $r->lignes->map(fn ($rl) => [
-                'produit_nom' => $rl->libelle_snapshot,
-                'quantite' => $rl->quantite_retournee,
-                'montant' => (float) $rl->montant_retourne,
-            ])->values(),
-        ])->values();
+        // Déclaration, réception à l'agence et suivi commercial de chaque retour (ADR 0082).
+        $retours = PresentationRetoursVente::pour($commande, $user);
 
         $activites = $commande->activites->map(fn ($a) => [
             'id' => $a->id,

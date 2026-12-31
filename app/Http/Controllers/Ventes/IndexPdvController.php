@@ -9,7 +9,7 @@ use App\Models\Parametre;
 use App\Models\Produit;
 use App\Models\VarianteStock;
 use App\Models\Vehicule;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Support\Ventes\PdvSiteResolver;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -25,7 +25,7 @@ class IndexPdvController extends Controller
 
         $produits = $this->produitsPdv($orgId, PdvSiteResolver::defaultSiteId());
 
-        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
+        $blocages = BlocageChargementVehiculeService::messagesParVehicule($orgId);
         $vehicules = Vehicule::with([
             'equipe.livreurs' => fn ($q) => $q->wherePivot('role', 'chauffeur'),
         ])

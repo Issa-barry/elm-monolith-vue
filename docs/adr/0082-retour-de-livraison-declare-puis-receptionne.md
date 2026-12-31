@@ -1,7 +1,8 @@
 # ADR 0082 — Retour de livraison : déclaration, puis réception physique à l'agence
 
 - **Date** : 2026-12-25
-- **Statut** : **accepté, non codé** — version 3 validée sur le plan métier par le propriétaire du
+- **Statut** : **accepté, lots 1 à 3 codés** (serveur et blocage du véhicule le 26/12/2026, écrans
+  web le 31/12/2026 ; non déployés, à livrer ensemble) — version 3 validée sur le plan métier par le propriétaire du
   produit le 26/12/2026 (avertissement à l'ajustement de stock retenu, section 7, lot 5). Historique :
   arbitrages validés par le propriétaire du
   produit le 25/12/2026 (version 1), complétés le même jour (version 2 : super administrateur,

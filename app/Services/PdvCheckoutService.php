@@ -20,7 +20,7 @@ use App\Models\ProduitVariante;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Models\Vehicule;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -55,7 +55,7 @@ class PdvCheckoutService
             }
 
             // Surplus de réception non régularisé (ADR 0081) : même refus qu'au back-office.
-            BlocageSurplusVehiculeService::exigerChargeable($user->organization_id, $data['vehicule_id'] ?? null);
+            BlocageChargementVehiculeService::exigerChargeable($user->organization_id, $data['vehicule_id'] ?? null);
 
             // Même règle de solvabilité que le back-office (Ventes\StoreCommandeVenteController),
             // sur le même service — le PDV créait auparavant sa facture sans AUCUN contrôle

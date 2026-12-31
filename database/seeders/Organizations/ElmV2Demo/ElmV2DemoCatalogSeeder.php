@@ -36,9 +36,12 @@ class ElmV2DemoCatalogSeeder extends Seeder
             ['produit_type_id' => $typeId, 'categorie_id' => $categorie->id, 'statut' => 'actif']
         );
 
+        // prix_usine_tricycle : sans lui, une vente au tricycle de démo
+        // (ElmV2DemoCommissionSmokeFixturesSeeder) est refusée ; le scénario du retour réceptionné
+        // (tests/e2e/vente-retour-reception.spec.ts) vend à ce tricycle pour ne pas bloquer V2-DEMO-01.
         ProduitVariante::firstOrCreate(
             ['organization_id' => $org->id, 'produit_id' => $produit->id, 'is_default' => true],
-            ['is_active' => true, 'prix_vente' => 2000, 'prix_usine' => 1500, 'prix_achat' => 1500, 'cout' => 1000]
+            ['is_active' => true, 'prix_vente' => 2000, 'prix_usine' => 1500, 'prix_usine_tricycle' => 1500, 'prix_achat' => 1500, 'cout' => 1000]
         );
 
         $this->command->info('✓ Catégorie « Sachets d\'eau V2 Demo » + produit prêts (sans barème ni capacité — configurés par le test E2E).');

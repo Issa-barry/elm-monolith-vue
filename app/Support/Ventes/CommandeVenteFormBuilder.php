@@ -29,7 +29,7 @@ use App\Services\GrossisteTarifResolver;
 use App\Services\PrixUsineResolver;
 use App\Services\PrixVenteNatureResolver;
 use App\Services\VehiculeCapaciteService;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
@@ -253,7 +253,7 @@ final class CommandeVenteFormBuilder
             ->where('is_active', true);
 
         $scopeUsage($query);
-        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
+        $blocages = BlocageChargementVehiculeService::messagesParVehicule($orgId);
 
         return $query
             ->orderBy('nom_vehicule')

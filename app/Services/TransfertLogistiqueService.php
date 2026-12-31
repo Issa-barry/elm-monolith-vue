@@ -13,7 +13,7 @@ use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
 use App\Services\Stock\RegularisationEcartsService;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
@@ -444,8 +444,9 @@ class TransfertLogistiqueService
     }
 
     /**
-     * BROUILLON → CHARGEMENT : véhicule + au moins une ligne requise, et aucun surplus de réception
-     * non régularisé sur ce véhicule (ADR 0081) — recontrôlé ici, il a pu apparaître depuis la création.
+     * BROUILLON → CHARGEMENT : véhicule + au moins une ligne requise, et véhicule non bloqué (surplus
+     * de réception non régularisé, ADR 0081 ; retour de vente non réceptionné, ADR 0082) — recontrôlé
+     * ici, le blocage a pu apparaître depuis la création.
      */
     private static function checkChargement(TransfertLogistique $t, array &$errors): void
     {
@@ -457,7 +458,7 @@ class TransfertLogistiqueService
 
         if (! $t->vehicule_id) {
             $errors[] = 'Un véhicule doit être assigné avant de démarrer le chargement.';
-        } elseif ($blocage = BlocageSurplusVehiculeService::message($t->organization_id, $t->vehicule_id)) {
+        } elseif ($blocage = BlocageChargementVehiculeService::message($t->organization_id, $t->vehicule_id)) {
             $errors[] = $blocage;
         }
     }

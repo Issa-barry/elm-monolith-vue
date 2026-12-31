@@ -16,7 +16,7 @@ use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Services\Ventes\PrecommandeService;
 use App\Services\Ventes\SurplusVenteService;
 use App\Services\Ventes\TracabiliteEtapesVente;
@@ -375,13 +375,13 @@ class CommandeVenteService
      * A_CHARGER → CHARGEMENT_EN_COURS.
      * La facture existe déjà depuis confirmer() ; cette étape ne fait
      * qu'avancer le statut (sécurité : recrée la facture si jamais manquante,
-     * pour les commandes créées avant ce correctif). Le véhicule est recontrôlé ici : un surplus a
-     * pu être constaté depuis la création de la commande (ADR 0081).
+     * pour les commandes créées avant ce correctif). Le véhicule est recontrôlé ici : un surplus (ADR 0081) ou
+     * un retour non réceptionné (ADR 0082) a pu apparaître depuis la création de la commande.
      */
     public static function demarrerChargement(CommandeVente $commande): void
     {
         abort_if(! $commande->isACharger(), 422, 'La commande doit être en statut « À charger ».');
-        BlocageSurplusVehiculeService::exigerChargeable($commande->organization_id, $commande->vehicule_id, 'statut');
+        BlocageChargementVehiculeService::exigerChargeable($commande->organization_id, $commande->vehicule_id, 'statut');
 
         DB::transaction(function () use ($commande) {
             self::creerFactureInitiale($commande);

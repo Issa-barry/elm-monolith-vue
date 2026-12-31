@@ -26,7 +26,7 @@ use App\Services\Commission\CommissionPartageLivraisonCategorieChecker;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Services\VehiculeCapaciteService;
-use App\Services\Vehicules\BlocageSurplusVehiculeService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Periodes\Periode;
 use App\Support\Stock\Ecarts\FicheRegularisations;
@@ -318,14 +318,15 @@ class TransfertLogistiqueController extends Controller
     }
 
     /**
-     * Véhicules proposés à la création et à la modification d'un transfert. Un véhicule bloqué par un
-     * surplus reste dans la liste, avec la raison du blocage (ADR 0081).
+     * Véhicules proposés à la création et à la modification d'un transfert. Un véhicule bloqué (surplus
+     * non régularisé, ADR 0081 ; retour non réceptionné, ADR 0082) reste dans la liste, avec la raison
+     * du blocage.
      *
      * @return Collection<int, array<string, mixed>>
      */
     private function vehiculesProposes(string $orgId): Collection
     {
-        $blocages = BlocageSurplusVehiculeService::messagesParVehicule($orgId);
+        $blocages = BlocageChargementVehiculeService::messagesParVehicule($orgId);
 
         return Vehicule::where('organization_id', $orgId)
             ->where('is_active', true)
@@ -408,7 +409,7 @@ class TransfertLogistiqueController extends Controller
             }
         }
 
-        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
+        BlocageChargementVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
         $this->ensureQuantiteMatchesVehiculeCapacity($data);
         $this->ensurePartageLivraisonCategorieConfigure($data, $orgId);
 
@@ -614,7 +615,7 @@ class TransfertLogistiqueController extends Controller
             return back()->withErrors(['site_destination_id' => 'Le site destination doit être différent du site source.']);
         }
 
-        BlocageSurplusVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
+        BlocageChargementVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
         $this->ensureQuantiteMatchesVehiculeCapacity($data);
 
         DB::transaction(function () use ($data, $transfert_logistique) {

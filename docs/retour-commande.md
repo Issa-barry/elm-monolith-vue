@@ -1,12 +1,16 @@
 # Retour de livraison avant encaissement (vente standard)
 
 Décision produit du **23/09/2026** — cf. [ADR 0003](adr/0003-retour-de-livraison-avant-encaissement.md).
+Depuis le **26/12/2026**, le retour se fait en **deux temps** : déclaration, puis réception physique
+à l'agence — cf. [ADR 0082](adr/0082-retour-de-livraison-declare-puis-receptionne.md) et la section
+[Réception à l'agence](#réception-à-lagence-adr-0082).
 
 ## Règle centrale
 
-> Un retour enregistré avant encaissement réduit la quantité effectivement livrée et entraîne la
-> régularisation de la facture. La marchandise retournée est réintégrée au stock disponible et la
-> commission de vente est réajustée sur la quantité facturée. Un retour peut être partiel ou total.
+> Un retour déclaré avant encaissement réduit la quantité effectivement livrée et entraîne la
+> régularisation de la facture. La commission de vente est réajustée sur la quantité facturée. La
+> marchandise n'entre en stock qu'à sa **réception à l'agence**, pour sa seule part saine ; d'ici là
+> le véhicule ne peut pas repartir en chargement. Un retour peut être partiel ou total.
 
 **Quantité livrée = quantité chargée − quantité retournée**, ligne par ligne. Les quantités
 **demandée** et **chargée** d'origine ne sont jamais modifiées : un retour est un mouvement métier
@@ -76,12 +80,9 @@ de la commande : deux retours concurrents se sérialisent.
    Le client n'est facturé que sur ce qui a été livré. Retour total : facture **annulée**
    (`statut_facture = annulee`), aucun encaissement possible (`StoreEncaissementVenteController`
    refuse une facture annulée).
-2. **Stock** — une **ENTRÉE** de stock par ligne retournée, distincte de la SORTIE du chargement
-   (`MouvementStockService::reintegrerRetour()`, source `CommandeVenteRetourLigne`). La sortie du
-   chargement reste intacte dans le journal : `SORTIE chargement −10`, `ENTRÉE retour +3`. Site = site
-   de la commande. Ignore les produits qui ne gèrent pas de stock (type service). Idempotent par
-   ligne de retour. Le journal de stock affiche « Retour livraison — CMD-… »
-   (`MouvementStockMotifService`, filtre `retour_livraison`).
+2. **Stock** — **aucun mouvement à la déclaration** (ADR 0082) : le retour est créé
+   `en_attente_reception`, avec le chauffeur de l'équipe du véhicule (`livreur_id`). L'entrée en stock
+   se fait à la [réception à l'agence](#réception-à-lagence-adr-0082).
 3. **Commission** — voir ci-dessous.
 4. **Comptabilité** — voir ci-dessous.
 5. **Traçabilité** — `commande_vente_retours` (qui, quand, motif, commentaire, quantité, montant,
@@ -151,21 +152,67 @@ Déploiement : les mappings `vente_retour` de chaque organisation existante sont
 de données `2026_09_23_100200_backfill_compta_mapping_vente_retour` (copie des mappings
 `vente_facturee`) ; les nouvelles organisations les reçoivent via `PlanComptableBootstrapService`.
 
+## Réception à l'agence (ADR 0082)
+
+Lots 1 et 2 codés le 26/12/2026 (serveur et blocage du véhicule), lot 3 (écrans web) le 31/12/2026 :
+les trois lots se déploient ensemble. Avant le déploiement, prévenir les agences que tout retour
+déclaré devra être réceptionné par un administrateur d'entreprise (ou un rôle délégué), sinon le
+véhicule reste bloqué.
+
+- **Route** : `POST /ventes/{commande_vente}/retours/{retour}/reception`
+  (`ventes.retours.reception.store`, `Ventes\ReceptionnerRetourCommandeVenteController`), règle dans
+  `Ventes\ReceptionRetourVenteService::receptionner()`.
+- **Répartition exacte** : pour chaque ligne du retour, toute la quantité déclarée se répartit entre
+  saine (`quantite_recue_saine`), cassée, perdue, restée chez le client, refus annulé par le client et
+  autre (justification obligatoire). La somme doit être **exactement** la quantité déclarée : ni moins,
+  ni plus (refus serveur).
+- **Stock** : seule la part saine entre en stock — une **ENTRÉE** par ligne de retour, distincte de la
+  SORTIE du chargement (`MouvementStockService::reintegrerRetour()`, source `CommandeVenteRetourLigne`),
+  au site de la commande, valorisée à la valeur de la sortie du chargement
+  (`ContexteValorisation::retour`). La sortie reste intacte dans le journal : `SORTIE chargement −10`,
+  `ENTRÉE retour +3`. Produits sans gestion de stock ignorés, idempotent par ligne de retour. Le journal
+  de stock affiche « Retour livraison — CMD-… » (`MouvementStockMotifService`, filtre
+  `retour_livraison`). Les autres catégories ne créent aucun mouvement (la marchandise est déjà sortie
+  au chargement).
+- **Facture** : jamais augmentée à la réception. Une quantité restée chez le client ou un refus annulé
+  ouvre le **suivi commercial** (`suivi_commercial = a_suivre`), qui ne bloque ni le véhicule ni la
+  clôture.
+- **Marchandise revenue en plus** (`quantite_mise_de_cote`, hors répartition, sans mouvement) :
+  refusée tant qu'un retour complémentaire est possible, ou si la vente relève de la régularisation
+  après encaissement (ADR 0043) ; sinon mise de côté et suivi commercial ouvert.
+- **Définitive** : un retour ne se réceptionne qu'une fois.
+- **Séparation des tâches** : le déclarant ne réceptionne pas son propre retour, super administrateur
+  compris. Dérogation possible par l'organisation (paramètre `ventes_retour_reception_par_declarant`,
+  désactivé par défaut, modifiable seulement avec `ventes.receptionner_retour`) ; son usage est tracé
+  (`derogation_meme_auteur`).
+- **Véhicule** : tant qu'un retour de sa vente est en attente, le véhicule ne peut préparer ni démarrer
+  aucun chargement (vente, précommande, transfert, vente au comptoir), web et applications, par le
+  contrôle commun `Vehicules\BlocageChargementVehiculeService` qui assemble cette cause et le surplus
+  non régularisé ([ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-014). Le véhicule reste proposé
+  dans les listes avec la raison (champ `blocage_surplus`, nom conservé pour les applications).
+- **Clôture** : une vente ne se clôture pas tant qu'un de ses retours attend sa réception ; la
+  réception du dernier relance la clôture (`CommandeVente::cloturerSiComplete()`).
+- **Traçabilité** : `receptionne_at`, `receptionne_par_id`, `commentaire_reception`, activité
+  `retour_receptionne` sur la commande et journal d'audit `retour_receptionne`.
+- **Historique** : les retours antérieurs et ceux de la régularisation après encaissement sont
+  `receptionne` (valeur par défaut ; migration `2026_12_26_100000_add_reception_to_commande_vente_retours_tables`,
+  part saine = quantité retournée, puisque leur stock était déjà réintégré).
+
 ## Motif obligatoire
 
 `App\Enums\MotifRetourCommande` : client absent, le client a refusé la commande, quantité non acceptée
 par le client, erreur de préparation, problème de livraison, autre (**commentaire obligatoire** pour
 « autre »). Un commentaire libre est toujours possible.
 
-**« Produit endommagé » est volontairement absent** : la marchandise retournée est remise en stock
-disponible ; une marchandise abîmée doit être sortie du stock par un ajustement de stock (motif
-« Casse »), jamais masquée par un retour.
+**« Produit endommagé » est volontairement absent** du motif de déclaration : l'état de la
+marchandise se constate à la réception à l'agence (part cassée, perdue…), qui n'entre en stock que la
+part saine.
 
 ## Permission et autorisations
 
 - Permission dédiée **`ventes.enregistrer_retour`** (`PermissionCatalog::STANDALONE`, domaine Ventes >
-  « Cycle de vente »), indépendante de `ventes.update` : un retour réduit la facture, réintègre le stock
-  et réajuste la commission. Préréglages du seeder : `admin_entreprise` et `manager`. La migration
+  « Cycle de vente »), indépendante de `ventes.update` : un retour réduit la facture et réajuste la
+  commission. Préréglages du seeder : `admin_entreprise` et `manager`. La migration
   `2026_09_23_100100_backfill_ventes_enregistrer_retour_permission` l'accorde à tous les rôles existants
   qui ont déjà `ventes.valider_reception` (ceux qui constatent la livraison).
 - `CommandeVentePolicy::enregistrerRetour()` : permission + même organisation + `isRetournable()`. Le
@@ -173,19 +220,49 @@ disponible ; une marchandise abîmée doit être sortie du stock par un ajusteme
   `isRetournable()` côté contrôleur (`can_enregistrer_retour`) et **le service revérifie toutes les
   conditions métier**, jamais uniquement la Policy.
 - Isolation organisationnelle : Policy (`sameOrganization`) + tests d'isolation.
-- **Pas de double validation** (déclaration puis validation) : l'enregistrement par un utilisateur
-  habilité vaut validation ; le contrôle passe par la permission dédiée. Une étape de validation
-  séparée pourrait être ajoutée plus tard si l'organisation le demande.
+- **Réception** : permission dédiée **`ventes.receptionner_retour`** (domaine « Cycle de vente »),
+  préréglée sur `admin_entreprise` seulement (seeder et migration
+  `2026_12_26_100100_backfill_ventes_receptionner_retour_permission`), Policy
+  `CommandeVentePolicy::receptionnerRetour()`. Le service revérifie la permission, l'organisation et la
+  séparation des tâches (le `Gate::before` du super administrateur contourne la Policy).
 
 ## Écran
 
-`Ventes/Show.vue` : bouton **Retour** (visible uniquement avec `can_enregistrer_retour`), dialogue
-`partials/RetourDialog.vue` (quantité par produit avec plafond, « Tout retourner », motif, commentaire,
-aperçu du montant retourné et de la nouvelle facture, avertissement de retour total), colonnes
-**Retournée** / **Livrée** dans l'onglet Produits dès le premier retour, carte « Retours de livraison »
-(qui, quand, motif, lignes). Statut **Retournée** : point orange (`StatusDot`, attention et non erreur).
-Les montants affichés dans le dialogue sont une prévisualisation : le montant définitif est toujours
-recalculé côté serveur.
+`Ventes/Show.vue` : bouton **Retour** (« Déclarer un retour » dans le menu sur téléphone, visible
+uniquement avec `can_enregistrer_retour`), dialogue `partials/RetourDialog.vue` « Déclarer un retour
+de livraison » (quantité par produit avec plafond, « Tout retourner », motif, commentaire,
+aperçu du montant retourné et de la nouvelle facture, avertissement de retour total, ce qui reste à
+compléter à côté du bouton), colonnes **Retournée** / **Livrée** dans l'onglet Produits dès le premier
+retour, bloc « Retours de livraison » (qui, quand, motif, lignes). Statut **Retournée** : point orange
+(`StatusDot`, attention et non erreur). Les montants affichés dans le dialogue sont une
+prévisualisation : le montant définitif est toujours recalculé côté serveur. Le dialogue indique que
+la marchandise n'entre en stock qu'à sa réception à l'agence.
+
+**Réception (lot 3 de l'ADR 0082)** — dans le même bloc « Retours de livraison », sans nouvelle carte :
+
+- chaque retour porte son statut de réception (`StatusDot` : « En attente de réception » ambre,
+  « Réceptionné » vert), le livreur figé à la déclaration ;
+- retour en attente : rappel que la marchandise n'est pas en stock et que le véhicule est bloqué ;
+  bouton **Réceptionner le retour** pour qui peut le faire (`can_receptionner`, calculé par
+  `ReceptionRetourVenteService::raisonReceptionImpossible()`, et `can('ventes.receptionner_retour')`) ;
+  au déclarant habilité sans dérogation, la raison s'affiche à la place du bouton ;
+- retour réceptionné : répartition par produit (« 1 saine · 1 cassée »), justification de « Autre »,
+  auteur et date de la réception, mention quand le déclarant l'a faite grâce au réglage, commentaire,
+  et « À suivre commercialement » avec les quantités restées chez le client, refus annulés et mises
+  de côté — affiché aussi sur une vente clôturée.
+
+Fenêtre `partials/ReceptionRetourDialog.vue` : une ligne par produit, quantité déclarée, puis saine,
+cassée, perdue, restée chez le client, refus annulé, autre — **rien n'est prérempli**, la répartition
+se constate. Reste à répartir par produit, entrée en stock calculée, justification obligatoire
+(astérisque, A13) dès qu'« Autre » est saisi, « Revenue en plus, mise de côté » seulement quand la
+vente le permet (`mise_de_cote_permise`, section 7 de l'ADR), commentaire général facultatif en bas.
+Bouton désactivé tant que la répartition n'est pas exacte, ce qui manque affiché à côté (A14),
+chargement et fermeture verrouillés pendant l'envoi. Données préparées par
+`app/Support/Ventes/PresentationRetoursVente.php`.
+
+**Paramètres → Ventes**, bloc « Retours de livraison » : case « Autoriser la personne qui a déclaré
+un retour à le réceptionner elle-même » (désactivée par défaut ; modifiable seulement avec
+`parametres.update` et `ventes.receptionner_retour`, contrôlé aussi par le serveur).
 
 ## Non couvert (volontairement)
 
@@ -208,5 +285,11 @@ recalculé côté serveur.
 `app/Http/Controllers/Ventes/EnregistrerRetourCommandeVenteController.php` (route
 `POST /backoffice/ventes/{commande_vente}/retour`, nom `ventes.retour.store`),
 `CommissionTriggerService::onRetourEnregistre()`, `MouvementStockService::reintegrerRetour()`,
-`VenteComptabilisationService::comptabiliserRetourVente()`. Tests :
-`tests/Feature/CommandeVenteRetourTest.php`.
+`VenteComptabilisationService::comptabiliserRetourVente()`, `app/Services/Ventes/ReceptionRetourVenteService.php`,
+`app/Http/Controllers/Ventes/ReceptionnerRetourCommandeVenteController.php`,
+`app/Services/Vehicules/BlocageRetourVehiculeService.php`,
+`app/Services/Vehicules/BlocageChargementVehiculeService.php`. Tests :
+`tests/Feature/CommandeVenteRetourTest.php`, `tests/Feature/Ventes/ReceptionRetourVenteTest.php`,
+`tests/Feature/Vehicules/BlocageRetourVehiculeTest.php`, Vitest
+`resources/js/pages/Ventes/partials/__tests__/ReceptionRetourDialog.spec.ts` et `RetourDialog.spec.ts`,
+Playwright `tests/e2e/vente-retour-reception.spec.ts`.

@@ -35,6 +35,8 @@ class UpdateVenteParametrageController extends Controller
             'declencheur_commission_vente' => ['required', Rule::in(array_column(DeclencheurCommissionVente::cases(), 'value'))],
             'repartition_parrain_obligatoire_du' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'annulation_exceptionnelle_confirmation' => ['sometimes', Rule::enum(ModeConfirmationAnnulationExceptionnelle::class)],
+            // Retour de livraison (ADR 0082, RETREC-014) : dérogation à la séparation des tâches.
+            'retour_reception_par_declarant' => ['sometimes', 'boolean'],
             // Acompte des précommandes (ADR 0019, D6) : taux saisi librement par l'organisation.
             'precommande_acompte_obligatoire' => ['sometimes', 'boolean'],
             'precommande_acompte_min_pct' => ['required_with:precommande_acompte_obligatoire', 'integer', 'min:0', 'max:100'],
@@ -65,6 +67,19 @@ class UpdateVenteParametrageController extends Controller
                 $user->can('ventes.annuler_exceptionnel'),
                 403,
                 'Seul un utilisateur autorisé à effectuer les annulations exceptionnelles peut modifier leur niveau de confirmation.',
+            );
+        }
+
+        // Dérogation « le déclarant d'un retour peut le réceptionner » : la CHANGER exige en plus
+        // `ventes.receptionner_retour` (ADR 0082, RETREC-014), vérifié avant toute écriture.
+        $receptionParDeclarant = array_key_exists('retour_reception_par_declarant', $validated)
+            ? (bool) $validated['retour_reception_par_declarant']
+            : null;
+        if ($receptionParDeclarant !== null && $receptionParDeclarant !== Parametre::isVentesRetourReceptionParDeclarantAutorisee($orgId)) {
+            abort_unless(
+                $user->can('ventes.receptionner_retour'),
+                403,
+                'Seul un utilisateur autorisé à réceptionner les retours peut modifier cette règle.',
             );
         }
 
@@ -114,6 +129,10 @@ class UpdateVenteParametrageController extends Controller
 
         if ($modeConfirmation !== null) {
             Parametre::setModeConfirmationAnnulationExceptionnelle($orgId, $modeConfirmation);
+        }
+
+        if ($receptionParDeclarant !== null) {
+            Parametre::setVentesRetourReceptionParDeclarant($orgId, $receptionParDeclarant);
         }
 
         if (array_key_exists('repartition_parrain_obligatoire_du', $validated)) {
