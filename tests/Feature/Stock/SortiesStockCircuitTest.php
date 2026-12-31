@@ -897,6 +897,41 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame([$ligne['libelle'], '2', '1 000 GNF', '2 000 GNF'], $valide->lignes[0]['cellules']);
     }
 
+    /**
+     * Cahier de recette S-18 : montants du bon cohérents dans les quatre états. Non remis (demandé,
+     * validé, annulé — décision du 26/12/2026) : chaque ligne estimée au coût moyen, total estimé =
+     * somme des lignes ; remis : valeurs figées à la remise. L'annulé garde le filigrane « ANNULÉ »
+     * et ne crée aucun mouvement.
+     */
+    public function test_les_montants_du_bon_sont_coherents_demande_valide_remis_et_annule(): void
+    {
+        $bon = fn (SortieStock $s) => BonSortieStockDocument::depuis($s->fresh(), $this->org);
+        $lignes = fn ($document) => array_map(fn (array $l) => array_slice($l['cellules'], -2), $document->lignes);
+
+        $this->demander(quantite: 3)->assertSessionHasNoErrors();
+        $demandee = $this->derniereSortie();
+        $this->assertSame([['1 000 GNF', '3 000 GNF']], $lignes($bon($demandee)));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $bon($demandee)->totaux);
+
+        $this->valider($demandee)->assertSessionHasNoErrors();
+        $this->assertSame([['1 000 GNF', '3 000 GNF']], $lignes($bon($demandee)));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $bon($demandee)->totaux);
+
+        $this->annuler($demandee, 'Erreur de saisie')->assertSessionHasNoErrors();
+        $annulee = $bon($demandee);
+        $this->assertSame('ANNULÉ', $annulee->filigrane);
+        $this->assertSame('Sortie annulée', $annulee->encadre['titre']);
+        $this->assertCount(1, $annulee->lignes);
+        $this->assertSame(['3', '1 000 GNF', '3 000 GNF'], array_slice($annulee->lignes[0]['cellules'], 1));
+        $this->assertSame([['cle' => 'TOTAL ESTIMÉ', 'valeur' => '3 000 GNF']], $annulee->totaux);
+        $this->assertSame(0, MouvementStock::where('source_type', SortieStockLigne::class)->count());
+        $this->assertSame(10.0, (float) $this->stock($this->pneu)->qte_stock);
+
+        $remise = $this->sortieRemise(2);
+        $this->assertSame([['1 000 GNF', '2 000 GNF']], $lignes($bon($remise)));
+        $this->assertSame([['cle' => 'TOTAL', 'valeur' => '2 000 GNF']], $bon($remise)->totaux);
+    }
+
     public function test_la_liste_detaille_produits_beneficiaire_demandeur_valideur_et_heures(): void
     {
         $this->vehicule->update(['nom_vehicule' => 'Abarry', 'immatriculation' => 'AA1176']);

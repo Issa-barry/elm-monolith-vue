@@ -25,11 +25,10 @@ final class BonSortieStockDocument
     {
         $sortie->loadMissing(['lignes.variante.produit', 'site', 'vehicule.proprietaire', 'siteBeneficiaire', 'demandeur.personne', 'validateur.personne', 'remetteur.personne', 'annulateur.personne', 'retours.ligne', 'retours.auteur.personne']);
         $remise = $sortie->estRemise();
-        // Demandée ou validée : valeur estimée ligne par ligne au coût moyen du jour (SOR-014), même
-        // source que le total estimé et que la fiche. Remise : valeurs figées. Annulée : inchangé.
-        $couts = $sortie->estDemandee() || $sortie->estValidee()
-            ? app(SortieStockService::class)->coutsMoyensCourants($sortie->lignes)
-            : null;
+        // Tout bon non remis (demandé, validé, annulé — décision du 26/12/2026 pour l'annulé) : valeur
+        // estimée ligne par ligne au coût moyen du jour (SOR-014), même source que le total estimé.
+        // Simple présentation : rien n'est sorti, retenu ni comptabilisé. Remise : valeurs figées.
+        $couts = $remise ? null : app(SortieStockService::class)->coutsMoyensCourants($sortie->lignes);
 
         $beneficiaire = $sortie->versVehicule()
             ? array_values(array_filter([
@@ -105,8 +104,8 @@ final class BonSortieStockDocument
     }
 
     /**
-     * Prix unitaire et valeur d'une ligne : estimés au coût moyen du jour ($couts, demandée ou
-     * validée), sinon ceux figés sur la ligne (remise).
+     * Prix unitaire et valeur d'une ligne : estimés au coût moyen du jour ($couts, bon non remis),
+     * sinon ceux figés sur la ligne (remise).
      *
      * @param  array<string, float|null>|null  $couts
      * @return array{0: float|string|null, 1: float|string|null}
