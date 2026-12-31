@@ -47,3 +47,6 @@ yarn-error.log
 
 # Configuration générée par scripts/ci/phpunit-shard.php (shard CI)
 /phpunit.shard.xml
+
+# Cahiers de recette Excel (noms des testeurs) : jamais dans le dépôt public
+/cahier de recette/
