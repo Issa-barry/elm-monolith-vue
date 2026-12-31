@@ -6,7 +6,13 @@ import {
     MOTIFS_DIMINUTION_INVENTAIRE,
 } from '@/shared/motifs-ajustement-stock';
 import { useForm } from '@inertiajs/vue3';
-import { ArrowDown, ArrowUp, Lock, Package } from 'lucide-vue-next';
+import {
+    AlertTriangle,
+    ArrowDown,
+    ArrowUp,
+    Lock,
+    Package,
+} from 'lucide-vue-next';
 import Calendar from 'primevue/calendar';
 import Dialog from 'primevue/dialog';
 import Dropdown from 'primevue/dropdown';
@@ -56,6 +62,15 @@ interface VarianteStockEntry {
     qte_stock: number;
 }
 
+/** Marchandise mise de côté à la réception d'un retour, encore à suivre (ADR 0082, RETREC-024). */
+export interface MiseDeCoteRetour {
+    produit_id: string;
+    site_id: string;
+    quantite: number;
+    vente_reference: string | null;
+    retour_date: string;
+}
+
 const props = withDefaults(
     defineProps<{
         visible: boolean;
@@ -66,8 +81,10 @@ const props = withDefaults(
         canDiminuer: boolean;
         /** Stock réel par variante × site — cf. ShowProduitController. */
         varianteStocks?: VarianteStockEntry[];
+        /** Mises de côté à suivre (MisesDeCoteRetours côté serveur) : avertissement seulement. */
+        misesDeCoteRetours?: MiseDeCoteRetour[];
     }>(),
-    { varianteStocks: () => [] },
+    { varianteStocks: () => [], misesDeCoteRetours: () => [] },
 );
 
 const emit = defineEmits<{
@@ -260,6 +277,27 @@ const siteOptions = computed(() =>
     })),
 );
 
+// RETREC-024 : la marchandise mise de côté après un retour n'est pas en stock et ne doit pas y
+// entrer par un ajustement manuel. Le message informe seulement : l'ajustement reste possible.
+const misesDeCoteDuSite = computed(() =>
+    form.site_id
+        ? props.misesDeCoteRetours.filter(
+              (m) =>
+                  m.produit_id === props.produit.id &&
+                  m.site_id === form.site_id,
+          )
+        : [],
+);
+
+const referencesMisesDeCote = computed(() =>
+    misesDeCoteDuSite.value
+        .map(
+            (m) =>
+                `${m.vente_reference ? `vente ${m.vente_reference}, ` : ''}retour du ${m.retour_date}, ${formatNum(m.quantite)} mis de côté`,
+        )
+        .join(' ; '),
+);
+
 /** Vrai si le site est verrouillé (un seul choix possible) */
 const siteVerrouille = computed(() => props.sitesAutorises.length === 1);
 
@@ -394,6 +432,21 @@ function submit() {
                     {{ form.errors.site_id }}
                 </p>
             </div>
+
+            <p
+                v-if="misesDeCoteDuSite.length > 0"
+                role="note"
+                data-testid="ajuster-avertissement-mise-de-cote"
+                class="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                <span
+                    >Marchandise mise de côté à la suite d’un retour ({{
+                        referencesMisesDeCote
+                    }}) : elle ne doit pas être réintégrée par un ajustement
+                    manuel.</span
+                >
+            </p>
 
             <!-- Date -->
             <div class="space-y-1.5">

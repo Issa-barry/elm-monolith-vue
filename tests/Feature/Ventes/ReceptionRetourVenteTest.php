@@ -12,6 +12,7 @@ use App\Models\CommandeVenteRetour;
 use App\Models\CommandeVenteRetourLigne;
 use App\Models\CompteComptable;
 use App\Models\CompteTresorerie;
+use App\Models\DroitAjustementStock;
 use App\Models\EquipeLivraison;
 use App\Models\EquipeLivreur;
 use App\Models\FactureVente;
@@ -25,6 +26,7 @@ use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use App\Services\CommandeVenteService;
 use App\Services\Ventes\ReceptionRetourVenteService;
+use App\Support\Ventes\MisesDeCoteRetours;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
@@ -352,6 +354,73 @@ class ReceptionRetourVenteTest extends TestCase
         $this->assertSame(CommandeVenteRetour::SUIVI_A_SUIVRE, $retour->fresh()->suivi_commercial);
     }
 
+    // ── Avertissement à l'ajustement de stock (RETREC-024, lot 5) ─────────────
+
+    public function test_la_fiche_produit_transmet_la_mise_de_cote_au_site_de_la_vente(): void
+    {
+        ['commande' => $commande, 'retour' => $retour, 'produitId' => $produitId] = $this->miseDeCote(2);
+
+        $this->actingAs($this->gestionnaireStock())
+            ->get(route('produits.show', $produitId))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('mises_de_cote_retours', 1)
+                ->where('mises_de_cote_retours.0', [
+                    'produit_id' => $produitId,
+                    'site_id' => (string) $this->site->id,
+                    'quantite' => 2,
+                    'vente_reference' => $commande->reference,
+                    'retour_date' => $retour->created_at->format('d/m/Y'),
+                ]));
+    }
+
+    public function test_la_liste_du_stock_transmet_la_mise_de_cote_des_produits_affiches(): void
+    {
+        ['produitId' => $produitId] = $this->miseDeCote(2);
+
+        $this->actingAs($this->gestionnaireStock())
+            ->get(route('produits.stock.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('mises_de_cote_retours', 1)
+                ->where('mises_de_cote_retours.0.produit_id', $produitId)
+                ->where('mises_de_cote_retours.0.quantite', 2));
+    }
+
+    public function test_sans_droit_d_ajustement_aucune_mise_de_cote_n_est_transmise(): void
+    {
+        ['produitId' => $produitId] = $this->miseDeCote(2);
+        $lecteur = $this->makeUserWithPermissions($this->org, ['produits.read']);
+        $lecteur->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+
+        $this->actingAs($lecteur)
+            ->get(route('produits.show', $produitId))
+            ->assertInertia(fn (Assert $page) => $page->where('mises_de_cote_retours', []));
+        $this->actingAs($lecteur)
+            ->get(route('produits.stock.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('mises_de_cote_retours', []));
+    }
+
+    public function test_mises_de_cote_isolees_par_organisation_et_limitees_au_suivi_ouvert(): void
+    {
+        ['retour' => $retour, 'produitId' => $produitId] = $this->miseDeCote(2);
+        $this->assertCount(1, MisesDeCoteRetours::aSuivre((string) $this->org->id, [$produitId]));
+
+        $autreOrg = Organization::factory()->create();
+        $this->assertSame([], MisesDeCoteRetours::aSuivre((string) $autreOrg->id, [$produitId]));
+
+        // Un suivi ouvert sans marchandise mise de côté (restée chez le client) n'avertit pas.
+        ['commande' => $commande, 'lignes' => [$ligne]] = $this->commandeEnLivraison([10]);
+        $autreRetour = $this->declarerPuisLire($commande, $ligne, 2);
+        $this->receptionner($commande, $autreRetour, [['id' => $this->ligneRetour($autreRetour)->id, 'quantite_restee_client' => 2]])
+            ->assertSessionHasNoErrors();
+        $this->assertSame([], MisesDeCoteRetours::aSuivre((string) $this->org->id, [$ligne->variante->produit_id]));
+
+        // Suivi traité : plus d'avertissement.
+        $retour->update(['suivi_commercial' => CommandeVenteRetour::SUIVI_TRAITE]);
+        $this->assertSame([], MisesDeCoteRetours::aSuivre((string) $this->org->id, [$produitId]));
+    }
+
     // ── Clôture ───────────────────────────────────────────────────────────────
 
     public function test_un_retour_en_attente_empeche_la_cloture_et_sa_reception_la_declenche(): void
@@ -546,6 +615,39 @@ class ReceptionRetourVenteTest extends TestCase
             route('ventes.retours.reception.store', [$commande, $retour->id]),
             ['lignes' => $lignes],
         );
+    }
+
+    /**
+     * Retour total réceptionné avec de la marchandise revenue en plus, mise de côté (vente
+     * retournée : ni retour complémentaire ni régularisation possibles).
+     *
+     * @return array{commande: CommandeVente, retour: CommandeVenteRetour, produitId: string}
+     */
+    private function miseDeCote(int $quantite): array
+    {
+        ['commande' => $commande, 'lignes' => [$ligne]] = $this->commandeEnLivraison([10]);
+        $retour = $this->declarerPuisLire($commande, $ligne, 10);
+        $this->receptionner($commande, $retour, [['id' => $this->ligneRetour($retour)->id, 'quantite_recue_saine' => 10, 'quantite_mise_de_cote' => $quantite]])
+            ->assertSessionHasNoErrors();
+
+        return ['commande' => $commande, 'retour' => $retour->fresh(), 'produitId' => (string) $ligne->variante->produit_id];
+    }
+
+    /** Utilisateur qui peut ajuster le stock de toutes les agences (droit d'ajustement du rôle). */
+    private function gestionnaireStock(): User
+    {
+        $gestionnaire = $this->makeUserWithPermissions($this->org, ['produits.read']);
+        $gestionnaire->sites()->attach($this->site->id, ['role' => 'employe', 'is_default' => true]);
+        DroitAjustementStock::create([
+            'organization_id' => $this->org->id,
+            'role_name' => 'admin_entreprise',
+            'perimetre' => 'toutes_agences',
+            'sites' => null,
+            'peut_augmenter' => true,
+            'peut_diminuer' => true,
+        ]);
+
+        return $gestionnaire;
     }
 
     private function ligneRetour(CommandeVenteRetour $retour): CommandeVenteRetourLigne

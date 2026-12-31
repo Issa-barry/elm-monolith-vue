@@ -24,7 +24,9 @@ import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import { useToast } from 'primevue/usetoast';
 import { computed, ref } from 'vue';
-import AjusterStockModal from '../partials/AjusterStockModal.vue';
+import AjusterStockModal, {
+    type MiseDeCoteRetour,
+} from '../partials/AjusterStockModal.vue';
 import HistoriqueModal from '../partials/HistoriqueModal.vue';
 import MobileStockList from './MobileStockList.vue';
 
@@ -91,6 +93,7 @@ const props = defineProps<{
     filters: Record<string, unknown>;
     can_augmenter_stock: boolean;
     can_diminuer_stock: boolean;
+    mises_de_cote_retours?: MiseDeCoteRetour[];
 }>();
 
 const toast = useToast();
@@ -828,6 +831,7 @@ function mouvementSigneLabel(m: StockRow['dernier_mouvement']): string {
                     qte_stock: selectedStock.qte_physique,
                 },
             ]"
+            :mises-de-cote-retours="mises_de_cote_retours"
         />
 
         <HistoriqueModal

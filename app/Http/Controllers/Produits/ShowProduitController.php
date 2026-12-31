@@ -18,6 +18,7 @@ use App\Support\Produits\ProduitFormOptions;
 use App\Support\Produits\ProduitModificationsHistory;
 use App\Support\Produits\ProduitVarianteOptionsFormatter;
 use App\Support\Stock\Valorisation\PresentationValorisation;
+use App\Support\Ventes\MisesDeCoteRetours;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -298,6 +299,8 @@ class ShowProduitController extends Controller
             'can_diminuer_stock' => $canDiminuer,
             'sites_autorises' => $sitesAutorisesRaw->values(),
             'variante_stocks' => $varianteStocksParSiteEtVariante,
+            // Avertissement de la fenêtre « Ajuster le stock » (ADR 0082, RETREC-024).
+            'mises_de_cote_retours' => $canAjuster ? MisesDeCoteRetours::aSuivre($orgId, [$produit->id]) : [],
             'valorisations' => $valorisations,
             'can_ouvrir_valorisation' => $hasStock && $user->can('produits.ouvrir_valorisation'),
             'limites' => ProduitFormOptions::limites($orgId),

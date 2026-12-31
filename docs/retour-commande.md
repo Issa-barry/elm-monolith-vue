@@ -155,8 +155,8 @@ de données `2026_09_23_100200_backfill_compta_mapping_vente_retour` (copie des 
 ## Réception à l'agence (ADR 0082)
 
 Lots 1 et 2 codés le 26/12/2026 (serveur et blocage du véhicule), lot 3 (écrans web) le 31/12/2026,
-poussés ensemble sur dev le 31/12/2026 ; lot 4 (documentation, cahier de recette) le 31/12/2026. Les
-trois premiers lots se déploient ensemble, **après la recette Formation** (scénarios RET-01 à RET-19
+poussés ensemble sur dev le 31/12/2026 ; lot 4 (documentation, cahier de recette) et lot 5
+(avertissement à l'ajustement de stock) le 31/12/2026. Les trois premiers lots se déploient ensemble, **après la recette Formation** (scénarios RET-01 à RET-19
 de l'ADR, reportés dans le cahier de recette ADR 0082). Avant le déploiement, prévenir les agences
 que tout retour déclaré devra être réceptionné par un administrateur d'entreprise (ou un rôle
 délégué), sinon le véhicule reste bloqué. Effets sur l'encaissement et la régularisation :
@@ -184,6 +184,15 @@ délégué), sinon le véhicule reste bloqué. Effets sur l'encaissement et la r
 - **Marchandise revenue en plus** (`quantite_mise_de_cote`, hors répartition, sans mouvement) :
   refusée tant qu'un retour complémentaire est possible, ou si la vente relève de la régularisation
   après encaissement (ADR 0043) ; sinon mise de côté et suivi commercial ouvert.
+- **Avertissement à l'ajustement de stock** (RETREC-024, lot 5) : la fenêtre « Ajuster le stock »
+  (fiche produit et page Stock) affiche, quand le produit choisi a au site de l'ajustement de la
+  marchandise mise de côté encore à suivre, « Marchandise mise de côté à la suite d'un retour (vente
+  VTE-…, retour du …, N mis de côté) : elle ne doit pas être réintégrée par un ajustement manuel. »
+  Le site est celui de la vente. Le message informe seulement : il ne bloque aucun ajustement et ne
+  crée aucune réservation. Données : `App\Support\Ventes\MisesDeCoteRetours::aSuivre()` (organisation
+  de l'utilisateur, suivi « à suivre », quantité mise de côté non nulle), transmises par
+  `ShowProduitController` et `IndexStockController` (produits de la page) seulement à qui peut
+  ajuster le stock (`mises_de_cote_retours`).
 - **Définitive** : un retour ne se réceptionne qu'une fois.
 - **Séparation des tâches** : le déclarant ne réceptionne pas son propre retour, super administrateur
   compris. Dérogation possible par l'organisation (paramètre `ventes_retour_reception_par_declarant`,
@@ -292,8 +301,10 @@ un retour à le réceptionner elle-même » (désactivée par défaut ; modifiab
 `VenteComptabilisationService::comptabiliserRetourVente()`, `app/Services/Ventes/ReceptionRetourVenteService.php`,
 `app/Http/Controllers/Ventes/ReceptionnerRetourCommandeVenteController.php`,
 `app/Services/Vehicules/BlocageRetourVehiculeService.php`,
-`app/Services/Vehicules/BlocageChargementVehiculeService.php`. Tests :
+`app/Services/Vehicules/BlocageChargementVehiculeService.php`,
+`app/Support/Ventes/MisesDeCoteRetours.php` (avertissement de `Produits/partials/AjusterStockModal.vue`). Tests :
 `tests/Feature/CommandeVenteRetourTest.php`, `tests/Feature/Ventes/ReceptionRetourVenteTest.php`,
 `tests/Feature/Vehicules/BlocageRetourVehiculeTest.php`, Vitest
 `resources/js/pages/Ventes/partials/__tests__/ReceptionRetourDialog.spec.ts` et `RetourDialog.spec.ts`,
+`resources/js/pages/Produits/partials/__tests__/AjusterStockAvertissementMiseDeCote.spec.ts`,
 Playwright `tests/e2e/vente-retour-reception.spec.ts`.

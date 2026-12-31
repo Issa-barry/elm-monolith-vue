@@ -17,6 +17,7 @@ use App\Services\Stock\ActivationSortiesStockService;
 use App\Services\Stock\DestinationsSortieService;
 use App\Services\StockStatutService;
 use App\Support\Stock\EtatStock;
+use App\Support\Ventes\MisesDeCoteRetours;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -78,6 +79,11 @@ class IndexStockController extends Controller
             'saved_view' => $savedView,
             'can_augmenter_stock' => $this->droitService->canAugmenter($user, $orgId),
             'can_diminuer_stock' => $this->droitService->canDiminuer($user, $orgId),
+            // Avertissement de la fenêtre « Ajuster le stock » (ADR 0082, RETREC-024), pour les
+            // produits de la page seulement.
+            'mises_de_cote_retours' => $sitesAjustables->isNotEmpty()
+                ? MisesDeCoteRetours::aSuivre($orgId, collect($stocks->items())->pluck('produit_id'))
+                : [],
         ]);
     }
 
