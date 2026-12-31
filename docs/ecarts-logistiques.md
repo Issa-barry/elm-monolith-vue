@@ -19,6 +19,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
 | Surplus refusé à la réception d'une vente, arrivée confirmée sur la fiche (ECLOG-013 révisée, 20/12/2026) | codé, non déployé, web |
 | Véhicule bloqué pour tout nouveau chargement tant qu'un surplus n'est pas régularisé ; l'encaissement reste possible (ECLOG-014 révisée, 21/12/2026) | codé, non déployé : web, API et `elm-mobile-pro` (raison affichée dès la sélection du véhicule) ; `elm-mobile-client` affiche le refus du serveur au démarrage du chargement |
+| Départ d'un transfert refusé quand toutes les quantités chargées sont à zéro (ECLOG-015, 31/12/2026) | codé, non déployé : web et API ; `elm-mobile-client` affiche le refus du serveur |
 | Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
@@ -142,6 +143,18 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   - **Vente au comptoir** : la page affiche désormais les refus du serveur (elle n'avait aucun
     composant de message, tout refus y était invisible).
 
+- **ECLOG-015** (31/12/2026) — Un transfert ne part jamais vide. Si toutes les quantités chargées sont
+  à zéro, la validation du chargement est refusée, sur le web comme par l'API (`confirmer-depart`),
+  avant toute demande de motif : « Aucune marchandise n'a été chargée. Vous ne pouvez pas valider le
+  départ de ce transfert. Si aucun produit ne doit être transféré, veuillez annuler le transfert. »
+  Rien n'est écrit (ni stock, ni journal des écarts, ni commission) et le transfert reste en
+  chargement : il n'est jamais annulé automatiquement. Dès qu'une ligne est chargée, les autres
+  peuvent rester à zéro, avec leur écart et leur motif. Une casse ou une perte constatée alors que
+  rien ne part n'est donc pas enregistrée par le chargement : elle se déclare par un ajustement de
+  stock. La règle ne s'applique ni aux ventes ni aux réceptions, où zéro partout reste accepté.
+  Mise en œuvre : `TransfertLogistiqueService::exigerMarchandiseChargee()`. Exemple : 10 et 10
+  demandés ; 0 et 0 chargés → refusé ; 10 et 0 → départ, écart de -10 à motiver sur la seconde ligne.
+
 ## Écran de saisie
 
 Une seule fenêtre sert aux quatre étapes (18/12/2026,
@@ -181,7 +194,8 @@ les contrôles.
   écart »).
 - **Bouton de validation** (19/12/2026) : désactivé dès l'ouverture et tant qu'une ligne est
   incomplète ou incohérente (quantité vide, négative ou invalide ; écart sans motif ; quantité
-  au-delà du plafond ; surplus sans traitement ou classement sans justification). Son infobulle
+  au-delà du plafond ; surplus sans traitement ou classement sans justification) ou, au chargement
+  d'un transfert, que toutes les quantités sont à zéro (ECLOG-015, message affiché dans la fenêtre). Son infobulle
   donne la première raison. Une ligne conforme n'exige aucun motif. Ce contrôle reprend les règles
   du contrôle à l'envoi (`erreursSaisie`, `erreursTraitements`) ; le serveur reste seul juge.
 - Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas

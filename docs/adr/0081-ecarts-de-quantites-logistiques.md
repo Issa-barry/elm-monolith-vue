@@ -21,7 +21,9 @@
   propriétaire du produit (section 12) : ECLOG-010 et ECLOG-013 révisées, REGUL-007 révisée pour
   les surplus, REGUL-002 conservée ; codé sur le serveur, le web et l'application pro (réception),
   non déployé. **Révision du 21/12/2026** : un surplus non régularisé bloque le véhicule, jamais
-  l'encaissement (R10 remplacée par R12).
+  l'encaissement (R10 remplacée par R12). **Révision du 31/12/2026** : le chargement d'un transfert
+  est refusé quand toutes les quantités chargées sont à zéro, sans annulation automatique
+  (ECLOG-015) ; zéro reste permis ligne par ligne.
 - **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
   transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
 - **Remplacera en partie, une fois codé** :

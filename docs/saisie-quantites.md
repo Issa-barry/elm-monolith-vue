@@ -30,7 +30,8 @@ les commandes à réception explicite (distribution, Grossiste livré).
 - **SAISIE-001** — Les fenêtres s'ouvrent vides : quantité et motif. Une saisie précédente
   (réception invalidée, brouillon) n'est jamais reprise.
 - **SAISIE-002** — Chaque ligne doit avoir une quantité saisie. **0 est une vraie valeur**, un champ
-  vide est refusé. Sur le web, une quantité déjà en base ne remplace jamais une saisie absente.
+  vide est refusé. Exception (31/12/2026) : le chargement d'un transfert est refusé si **toutes** les
+  lignes sont à 0 ([ECLOG-015](ecarts-logistiques.md)). Sur le web, une quantité déjà en base ne remplace jamais une saisie absente.
 - **SAISIE-003** — *(remplacé par l'ADR 0081, 15/12/2026)* Le type d'écart n'est plus un champ :
   Conforme, Surplus ou Manquant est calculé à partir des quantités, affiché en lecture seule pendant
   la saisie et recalculé par le serveur, qui ignore tout type envoyé. Tout écart a **un seul**

@@ -28,6 +28,9 @@ class TransfertLogistiqueService
 {
     public const MESSAGE_DESTINATION_CHANGEE = 'La destination de ce transfert a changé : la réception n\'a pas été enregistrée. Actualisez la page.';
 
+    /** Départ refusé quand rien n'est chargé (ECLOG-015) ; repris à l'identique par la fenêtre de chargement. */
+    public const MESSAGE_AUCUNE_MARCHANDISE_CHARGEE = 'Aucune marchandise n\'a été chargée. Vous ne pouvez pas valider le départ de ce transfert. Si aucun produit ne doit être transféré, veuillez annuler le transfert.';
+
     /**
      * Workflow : BROUILLON → CHARGEMENT → TRANSIT → RECEPTION → CLOTURE (TRANSIT → RETOURNE quand
      * toute la marchandise revient au site source, cf. TransfertRetourService).
@@ -82,6 +85,11 @@ class TransfertLogistiqueService
 
             if ($saisie !== null) {
                 self::enregistrerSaisie($transfert, $saisie);
+            }
+
+            // Avant les motifs : inutile de qualifier l'écart d'un départ impossible.
+            if ($suivant === StatutTransfert::TRANSIT) {
+                self::exigerMarchandiseChargee($transfert);
             }
 
             $etape = match ($suivant) {
@@ -221,6 +229,22 @@ class TransfertLogistiqueService
                 'ecart_type' => $donnees['ecart_type'] ?? null,
                 'ecart_motif' => SaisieQuantites::motif($donnees['ecart_motif'] ?? null),
             ]);
+        }
+    }
+
+    /**
+     * Un transfert ne part jamais vide (ADR 0081, ECLOG-015) : au moins une ligne chargée au-dessus de
+     * zéro, sur le web comme par l'API. Le transfert reste en chargement, son annulation est toujours
+     * un geste explicite. Une quantité absente est laissée aux pré-conditions, avec leur message.
+     *
+     * @throws ValidationException
+     */
+    private static function exigerMarchandiseChargee(TransfertLogistique $transfert): void
+    {
+        $quantites = $transfert->lignes()->pluck('quantite_chargee');
+
+        if (! $quantites->containsStrict(null) && (int) $quantites->sum() === 0) {
+            SaisieQuantites::refuser(self::MESSAGE_AUCUNE_MARCHANDISE_CHARGEE);
         }
     }
 

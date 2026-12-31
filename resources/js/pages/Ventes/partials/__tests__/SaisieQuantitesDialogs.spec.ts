@@ -127,6 +127,8 @@ interface Cas {
      * 17/12/2026 ; transfert : révision du 20/12/2026, traité ensuite en seconde étape).
      */
     motifsSurplus: string[];
+    /** Quantité d'un manquant accepté : 0, sauf au chargement d'un transfert, qui ne part jamais vide (ECLOG-015). */
+    quantiteManquante: number;
     /** Champs envoyés en plus des lignes (destination vue, ADR 0077). */
     envoiEnPlus?: Record<string, unknown>;
 }
@@ -140,6 +142,7 @@ const CAS: Cas[] = [
         champQuantite: 'quantite_chargee',
         motifManquant: 'casse',
         motifsSurplus: ['ajout_demande', 'autre'],
+        quantiteManquante: 0,
     },
     {
         nom: 'réception de vente',
@@ -153,6 +156,7 @@ const CAS: Cas[] = [
         champQuantite: 'quantite_livree',
         motifManquant: 'refus_client',
         motifsSurplus: ['erreur_chargement', 'erreur_comptage', 'autre'],
+        quantiteManquante: 0,
     },
     {
         nom: 'réception de transfert',
@@ -178,6 +182,7 @@ const CAS: Cas[] = [
         champQuantite: 'quantite_recue',
         motifManquant: 'ramene_site_source',
         motifsSurplus: ['erreur_chargement', 'erreur_comptage', 'autre'],
+        quantiteManquante: 0,
         envoiEnPlus: { destination_attendue_id: 'site-sonfonia' },
     },
     {
@@ -191,6 +196,7 @@ const CAS: Cas[] = [
         champQuantite: 'quantite_chargee',
         motifManquant: 'non_prepare',
         motifsSurplus: ['ajout_demande', 'autre'],
+        quantiteManquante: 1,
     },
 ];
 
@@ -305,10 +311,10 @@ describe.each(CAS)('$nom', (cas) => {
             raison: '« Pack » : saisissez la quantité (0 est accepté).',
         });
 
-        await saisirQuantite(wrapper, 0);
+        await saisirQuantite(wrapper, cas.quantiteManquante);
         expect(etatBouton(wrapper, cas)).toEqual({
             actif: false,
-            raison: "« Pack » : indiquez le motif de l'écart (-10).",
+            raison: `« Pack » : indiquez le motif de l'écart (${cas.quantiteManquante - 10}).`,
         });
 
         await valider(wrapper, cas);
@@ -340,7 +346,7 @@ describe.each(CAS)('$nom', (cas) => {
 
     it('envoie le motif sans type et le commentaire général, une seule fois malgré un double clic', async () => {
         const wrapper = monter(cas);
-        await saisirQuantite(wrapper, 0);
+        await saisirQuantite(wrapper, cas.quantiteManquante);
         await choisirMotif(wrapper, cas.motifManquant);
         await saisirCommentaire(wrapper, '  Rien reçu  ');
 
@@ -356,8 +362,13 @@ describe.each(CAS)('$nom', (cas) => {
             lignes: [
                 {
                     id: 'l1',
-                    [cas.champQuantite]: 0,
-                    ecarts: [{ motif: cas.motifManquant, quantite: 10 }],
+                    [cas.champQuantite]: cas.quantiteManquante,
+                    ecarts: [
+                        {
+                            motif: cas.motifManquant,
+                            quantite: 10 - cas.quantiteManquante,
+                        },
+                    ],
                 },
             ],
             commentaire: 'Rien reçu',
@@ -443,6 +454,67 @@ describe('plusieurs lignes', () => {
 
         await choisirMotifN(wrapper, 1, 'casse');
         expect(etatBouton(wrapper, cas).actif).toBe(true);
+    });
+});
+
+/** Un transfert ne part jamais vide (ADR 0081, ECLOG-015). */
+describe('chargement d’un transfert entièrement à zéro', () => {
+    beforeEach(() => vi.mocked(router.post).mockReset());
+
+    const cas = {
+        ...CAS[3],
+        props: {
+            transfertId: 1,
+            lignes: [
+                { id: 'l1', produit_nom: 'Pack', quantite_demandee: 10 },
+                { id: 'l2', produit_nom: 'Bidon', quantite_demandee: 5 },
+            ],
+        },
+    };
+    const alerte = (wrapper: VueWrapper) =>
+        wrapper.find('[data-testid="tout-a-zero"]');
+
+    it('bouton désactivé avec la raison affichée, même avec des motifs', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantiteN(wrapper, 0, 0);
+        // La seconde ligne n'est pas encore saisie : rien ne dit que tout est à zéro.
+        expect(alerte(wrapper).exists()).toBe(false);
+
+        await saisirQuantiteN(wrapper, 1, 0);
+        await choisirMotifN(wrapper, 0, 'casse');
+        await choisirMotifN(wrapper, 1, 'casse');
+
+        expect(alerte(wrapper).text()).toBe(
+            "Aucune marchandise n'a été chargée. Vous ne pouvez pas valider le départ de ce transfert. Si aucun produit ne doit être transféré, veuillez annuler le transfert.",
+        );
+        expect(etatBouton(wrapper, cas)).toEqual({
+            actif: false,
+            raison: alerte(wrapper).text(),
+        });
+        await valider(wrapper, cas);
+        expect(router.post).not.toHaveBeenCalled();
+    });
+
+    it('une seule ligne chargée suffit, l’autre reste à zéro avec son motif', async () => {
+        const wrapper = monter(cas);
+        await saisirQuantiteN(wrapper, 0, 0);
+        await saisirQuantiteN(wrapper, 1, 0);
+        await choisirMotifN(wrapper, 0, 'casse');
+        await saisirQuantiteN(wrapper, 1, 5);
+
+        expect(alerte(wrapper).exists()).toBe(false);
+        expect(etatBouton(wrapper, cas).actif).toBe(true);
+        await valider(wrapper, cas);
+        expect(vi.mocked(router.post).mock.calls[0][1]).toEqual({
+            lignes: [
+                {
+                    id: 'l1',
+                    quantite_chargee: 0,
+                    ecarts: [{ motif: 'casse', quantite: 10 }],
+                },
+                { id: 'l2', quantite_chargee: 5, ecarts: [] },
+            ],
+        });
     });
 });
 
@@ -614,7 +686,7 @@ describe.each(CAS)('un seul motif par ligne — $nom', (cas) => {
 
     it('le motif choisi couvre tout l’écart : un seul élément envoyé, remplacé si le motif change', async () => {
         const wrapper = monter(cas);
-        await saisirQuantite(wrapper, 0);
+        await saisirQuantite(wrapper, cas.quantiteManquante);
         await choisirMotif(wrapper, cas.motifManquant);
         await choisirMotif(wrapper, 'autre');
         await valider(wrapper, cas);
@@ -624,8 +696,13 @@ describe.each(CAS)('un seul motif par ligne — $nom', (cas) => {
             lignes: [
                 {
                     id: 'l1',
-                    [cas.champQuantite]: 0,
-                    ecarts: [{ motif: 'autre', quantite: 10 }],
+                    [cas.champQuantite]: cas.quantiteManquante,
+                    ecarts: [
+                        {
+                            motif: 'autre',
+                            quantite: 10 - cas.quantiteManquante,
+                        },
+                    ],
                 },
             ],
         });
