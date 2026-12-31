@@ -154,10 +154,14 @@ de données `2026_09_23_100200_backfill_compta_mapping_vente_retour` (copie des 
 
 ## Réception à l'agence (ADR 0082)
 
-Lots 1 et 2 codés le 26/12/2026 (serveur et blocage du véhicule), lot 3 (écrans web) le 31/12/2026 :
-les trois lots se déploient ensemble. Avant le déploiement, prévenir les agences que tout retour
-déclaré devra être réceptionné par un administrateur d'entreprise (ou un rôle délégué), sinon le
-véhicule reste bloqué.
+Lots 1 et 2 codés le 26/12/2026 (serveur et blocage du véhicule), lot 3 (écrans web) le 31/12/2026,
+poussés ensemble sur dev le 31/12/2026 ; lot 4 (documentation, cahier de recette) le 31/12/2026. Les
+trois premiers lots se déploient ensemble, **après la recette Formation** (scénarios RET-01 à RET-19
+de l'ADR, reportés dans le cahier de recette ADR 0082). Avant le déploiement, prévenir les agences
+que tout retour déclaré devra être réceptionné par un administrateur d'entreprise (ou un rôle
+délégué), sinon le véhicule reste bloqué. Effets sur l'encaissement et la régularisation :
+[encaissements.md](encaissements.md#retour-de-livraison-avant-encaissement),
+[regularisation-vente.md](regularisation-vente.md#marchandise-revenue-au-delà-dun-retour-déclaré-adr-0082).
 
 - **Route** : `POST /ventes/{commande_vente}/retours/{retour}/reception`
   (`ventes.retours.reception.store`, `Ventes\ReceptionnerRetourCommandeVenteController`), règle dans

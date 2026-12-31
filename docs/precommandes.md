@@ -407,7 +407,7 @@ qu'aucune règle ne soit interprétée différemment pendant le développement.
 | 9 | Annulation avant préparation | `ventes.annuler_precommande` : réservation libérée, facture annulée, remboursement de l'encaissé net (D 419100) |
 | 10 | Annulation après préparation | Même procédure, permission renforcée + confirmation (D1) |
 | 11 | Client ne vient pas | « En retard » (ambre) ; aucune expiration ; annulation possible (9/10) |
-| 12 | Livraison impossible | Retour total pendant la livraison (ADR 0003 amendé), même soldée par les acomptes (D13) : stock réintégré, commande « Retournée », facture annulée, **encaissé net remboursé** ; nouvelle tentative = nouvelle vente (D7) |
+| 12 | Livraison impossible | Retour total pendant la livraison (ADR 0003 amendé), même soldée par les acomptes (D13) : stock réintégré à la réception à l'agence (ADR 0082), commande « Retournée », facture annulée, **encaissé net remboursé** ; nouvelle tentative = nouvelle vente (D7) |
 | 13 | Livraison partielle | Retour partiel (vente standard) ou écart de réception (distribution / Grossiste) → montant recalculé, statut de facture recalculé, trop-perçu à rembourser, clôture bloquée jusqu'au remboursement |
 | 13 bis | Livraison soldée, bien remise | « Confirmer la livraison » : Livrée, cashback sur la quantité effective, clôture si les commissions sont réglées |
 | 14 | Produit réservé abîmé avant préparation | Réduire la quantité à la validation de préparation, puis ajustement de casse (C8) |

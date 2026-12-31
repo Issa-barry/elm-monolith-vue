@@ -117,6 +117,23 @@ d'équipe). Le recalcul et la régularisation financière sont deux opérations 
   écran ; on la constate par **« Marquer régularisé »** sur la fiche commande, avec un commentaire
   obligatoire (même permission). Aucun montant ni paiement n'est modifié.
 
+## Marchandise revenue au-delà d'un retour déclaré (ADR 0082)
+
+Depuis l'ADR 0082, un retour de livraison est déclaré puis réceptionné à l'agence, et la réception
+ne peut pas dépasser la quantité déclarée. Si plus de marchandise revient que déclaré, la correction
+dépend du moment :
+
+| Moment | Correction | Stock |
+|---|---|---|
+| Avant tout encaissement (hors acompte) | retour complémentaire pour l'excédent, puis réception des deux retours | entrée à la réception de chacun |
+| Après encaissement, vente éligible (périmètre ci-dessus) | **cette régularisation**, pour la quantité revenue en plus | entrée immédiate, à la régularisation |
+| Après encaissement, vente non éligible (précommande, vente avec cashback) | mise de côté dans la fenêtre de réception, suivi commercial ouvert | aucun mouvement, en attente d'une procédure financière |
+
+La fenêtre de réception n'accepte la mise de côté que dans le dernier cas ; sinon le serveur nomme
+la correction à faire (`ReceptionRetourVenteService::raisonMiseDeCoteImpossible()`, mêmes conditions
+d'éligibilité que `RegularisationVenteService`). La régularisation elle-même ne change pas : elle
+reste immédiate, sans réception, et son retour est créé « réceptionné ».
+
 ## Limites connues (lot 1)
 
 - Hausse de quantité, correction de prix, de mode de paiement ou de date : non couvertes.
