@@ -42,6 +42,9 @@ interface Sortie {
     numero: string;
     statut: string;
     statut_label: string;
+    etat_retour_label: string | null;
+    qte_remise: number | null;
+    qte_retournee: number | null;
     date_intervention: string;
     date_remise: string | null;
     site_nom: string;
@@ -281,6 +284,15 @@ function activer() {
                                 :status="data.statut"
                                 :label="data.statut_label"
                             />
+                            <div
+                                v-if="data.etat_retour_label"
+                                class="mt-0.5 text-xs text-muted-foreground"
+                                data-testid="sortie-etat-retour"
+                            >
+                                {{ data.etat_retour_label }} ·
+                                {{ data.qte_retournee }} /
+                                {{ data.qte_remise }}
+                            </div>
                         </template>
                     </Column>
                     <Column header="Valeur" style="width: 130px">

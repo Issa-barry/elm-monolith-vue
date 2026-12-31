@@ -92,6 +92,24 @@ class SortieStock extends Model
         return $this->statut === StatutSortieStock::ANNULEE;
     }
 
+    /**
+     * Mention des retours d'une sortie remise (décision du 31/12/2026) : « Retour partiel » ou
+     * « Retour intégral » selon les quantités retournées, null sans retour. Simple présentation :
+     * le statut reste « Remise ».
+     */
+    public function libelleEtatRetour(): ?string
+    {
+        if (! $this->estRemise()) {
+            return null;
+        }
+        $retournee = (int) $this->lignes->sum('qte_retournee');
+        if ($retournee <= 0) {
+            return null;
+        }
+
+        return $retournee >= (int) $this->lignes->sum('quantite') ? 'Retour intégral' : 'Retour partiel';
+    }
+
     public function versVehicule(): bool
     {
         return $this->destination === DestinationSortie::VEHICULE;

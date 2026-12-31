@@ -739,6 +739,50 @@ class SortiesStockCircuitTest extends TestCase
         $this->assertSame(1, SortieStockRetour::count());
     }
 
+    /**
+     * Décision du 31/12/2026 (cahier de recette RT-04) : le statut reste « Remise » après un retour ;
+     * une mention « Retour partiel » puis « Retour intégral », calculée sur les quantités
+     * retournées, s'affiche dans la liste, sur la fiche et sur le bon PDF. La valeur remise ne
+     * change pas ; la fiche donne la valeur retournée à part.
+     */
+    public function test_la_mention_de_retour_suit_les_quantites_retournees_sans_changer_le_statut(): void
+    {
+        $sortie = $this->sortieRemise(3);
+        $ligne = $sortie->lignes()->first();
+        $retourner = fn (int $quantite) => $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())
+            ->post(route('stock.sorties.retours.store', $sortie), [
+                'ligne_id' => $ligne->id, 'quantite' => $quantite, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+            ])->assertSessionHasNoErrors();
+        $ligneListe = fn () => $this->actingAs($this->magasinier)->get(route('stock.sorties.index', ['statut' => 'remise']))
+            ->assertOk()->viewData('page')['props']['sorties']['data'][0];
+        $fiche = fn () => $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))
+            ->assertOk()->viewData('page')['props']['sortie'];
+        $metaRetours = fn () => collect(BonSortieStockDocument::depuis($sortie->fresh(), $this->org)->metadonnees)
+            ->firstWhere('cle', 'RETOURS');
+
+        $this->assertNull($ligneListe()['etat_retour_label']);
+        $this->assertNull($fiche()['montant_retourne']);
+        $this->assertNull($metaRetours());
+
+        $retourner(1);
+        $liste = $ligneListe();
+        $this->assertSame('remise', $liste['statut']);
+        $this->assertSame('Retour partiel', $liste['etat_retour_label']);
+        $this->assertSame([3, 1], [$liste['qte_remise'], $liste['qte_retournee']]);
+        $this->assertEquals(3000, $liste['montant'], 'La valeur remise ne change pas.');
+        $this->assertEquals(1000, $fiche()['montant_retourne']);
+        $this->assertSame(['cle' => 'RETOURS', 'valeur' => 'Retour partiel'], $metaRetours());
+
+        $retourner(2);
+        $liste = $ligneListe();
+        $this->assertSame('remise', $liste['statut']);
+        $this->assertSame('Retour intégral', $liste['etat_retour_label']);
+        $this->assertEquals(3000, $liste['montant']);
+        $this->assertEquals(3000, $fiche()['montant_retourne']);
+        $this->assertSame(['cle' => 'RETOURS', 'valeur' => 'Retour intégral'], $metaRetours());
+        $this->assertFalse($fiche()['actions']['retour']);
+    }
+
     public function test_une_remise_une_annulation_ou_un_retour_incomplets_sont_refuses_par_le_serveur(): void
     {
         $envoyer = fn (string $methode, string $route, SortieStock $sortie, array $saisie) => $this->actingAs($this->magasinier)

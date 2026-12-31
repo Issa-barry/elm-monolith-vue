@@ -39,6 +39,9 @@ final class PresentationSortieStock
             'numero' => $sortie->numero,
             'statut' => $sortie->statut->value,
             'statut_label' => $sortie->statut_label,
+            'etat_retour_label' => $sortie->libelleEtatRetour(),
+            'qte_remise' => $sortie->estRemise() ? (int) $sortie->lignes->sum('quantite') : null,
+            'qte_retournee' => $sortie->estRemise() ? (int) $sortie->lignes->sum('qte_retournee') : null,
             'date_intervention' => $sortie->date_intervention?->format('d/m/Y'),
             'date_remise' => $sortie->date_remise?->format('d/m/Y'),
             'date_validation' => $sortie->validee_at?->toDateString(),
@@ -102,6 +105,10 @@ final class PresentationSortieStock
             'retenue_label' => app(RetenuesSortiesStockService::class)->libelle($sortie),
             'montant_estime' => $montantEstime,
             'montant_estime_partiel' => $inconnu,
+            // Valeur des retours, à la valeur figée de chaque ligne ; la valeur remise ne change pas.
+            'montant_retourne' => $sortie->estRemise() && $sortie->retours->isNotEmpty()
+                ? (float) $sortie->retours->sum(fn (SortieStockRetour $retour) => (float) $retour->montant)
+                : null,
             'regle_validation' => $sortie->regle_validation_snapshot,
             'journal' => array_values(array_filter([
                 ['etape' => 'Demandée', 'par' => $this->nom($sortie->demandeur), 'le' => $sortie->created_at?->format(self::DATE_HEURE)],
