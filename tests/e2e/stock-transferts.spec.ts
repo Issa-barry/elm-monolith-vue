@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login, selectOptionFromCombobox } from './helpers';
+import { login } from './helpers';
 
 test.setTimeout(150_000);
 
@@ -8,40 +8,35 @@ test.beforeEach(async ({ page }) => {
 });
 
 /**
- * Transfert de stock entre sites (ADR 0079, lot 5) : demande → validation (réservation) →
- * expédition (transit) → réception, depuis les écrans. Le matériel « Rouleau » (ProduitsSeeder)
- * a du stock sur chaque site actif ; l'administrateur agit sur toutes les agences, donc sur le
- * site de départ comme sur le site destinataire.
+ * Transferts de stock entre sites (ADR 0079, lot 5), dont la création est fermée (ADR 0084, lot 0).
+ * Les demandes créées avant la fermeture viennent de TransfertsStockE2eSeeder ; l'administrateur
+ * agit sur toutes les agences, donc sur le site de départ comme sur le site destinataire.
  */
-test('transfert de stock : demande, validation, expédition et réception', async ({
+test('transfert de stock : création fermée, même au super administrateur', async ({
     page,
 }) => {
     await page.goto('/backoffice/stock/transferts');
     await expect(
         page.getByRole('heading', { name: 'Transferts de stock' }),
     ).toBeVisible();
+    await expect(
+        page.getByRole('link', { name: 'Nouveau transfert' }),
+    ).toHaveCount(0);
 
-    await page.goto('/backoffice/stock/transferts/create');
-    await selectOptionFromCombobox(page, page.locator('#transfert-source'));
-    await selectOptionFromCombobox(
-        page,
-        page.locator('#transfert-destination'),
-    );
-    await selectOptionFromCombobox(
-        page,
-        page.locator('#ligne-variante-0'),
-        /Rouleau/,
-    );
-    await expect(page.getByTestId('disponible-ligne')).toBeVisible();
-    await page.locator('#ligne-qte-0').fill('1');
-    await page.getByRole('button', { name: 'Enregistrer la demande' }).click();
+    const reponse = await page.goto('/backoffice/stock/transferts/create');
+    expect(reponse?.status()).toBe(403);
+});
+
+test('transfert de stock existant : validation, expédition et réception', async ({
+    page,
+}) => {
+    await page.goto('/backoffice/stock/transferts?statut=demande');
+    await page.getByRole('link', { name: /^TS-/ }).first().click();
 
     await expect(page).toHaveURL(/\/stock\/transferts\/[0-9A-Z]+$/i, {
         timeout: 15_000,
     });
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(
-        'TS-',
-    );
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('TS-');
 
     // Validation : réservation au site de départ.
     await page.getByTestId('action-valider').click();

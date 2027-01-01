@@ -13,7 +13,8 @@ use Spatie\Permission\Models\Role;
 /**
  * Préparation commune aux tests des transferts de stock (ADR 0079, lot 5) : horloge figée, rôles
  * « gestionnaire_stock » (toutes les permissions des transferts) et « lecteur » (consultation),
- * organisation avec ses types de produit, sites Kaloum et Matoto.
+ * organisation avec ses types de produit, sites Kaloum et Matoto. La création, fermée en service
+ * (ADR 0084, lot 0), est ouverte ici pour contrôler les étapes des transferts déjà créés.
  */
 trait PrepareTransfertsStock
 {
@@ -31,6 +32,7 @@ trait PrepareTransfertsStock
     private function preparerTransferts(): void
     {
         Carbon::setTestNow('2026-12-19 10:00:00');
+        config(['stock.creation_transferts_stock' => true]);
 
         foreach (self::TOUTES as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);

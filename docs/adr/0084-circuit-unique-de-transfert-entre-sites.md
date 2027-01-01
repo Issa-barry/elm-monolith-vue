@@ -1,8 +1,9 @@
 # ADR 0084 — Circuit unique de transfert entre sites
 
 - **Date** : 2027-01-01
-- **Statut** : **accepté** — validé par le propriétaire du produit le 01/01/2027 ; aucun code écrit,
-  le développement (lot 0 compris) attend une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
+- **Statut** : **accepté** — validé par le propriétaire du produit le 01/01/2027 ; **lot 0 codé** le
+  01/01/2027 (création des TS fermée, requêtes de recensement prêtes ; relevés de Formation et de
+  production à faire) ; les lots 1 à 5 attendent une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
   clôture (section 4.7) rendus le 01/01/2027
 - **Périmètre** : tout déplacement physique de stock entre deux sites de l'organisation
 - **Remplacera en partie, une fois codé** :
@@ -401,7 +402,7 @@ Ces ADR ne sont modifiés qu'avec le lot de code concerné, après validation.
 
 | Lot | Contenu |
 |---|---|
-| 0 | vérification de Formation ; fermeture de la création de TS ; recensement des anciens transferts réceptionnés |
+| 0 | vérification de Formation ; fermeture de la création de TS (TRS-014) ; recensement des anciens transferts réceptionnés ([requêtes](../transferts-recensement-adr-0084.md)) |
 | 1 | permissions, contrôles de l'API, équipe figée, clôture, annulation d'une régularisation après clôture |
 | 2 | tous les produits stockés, variantes, mode de transport, capacité à deux niveaux |
 | 3 | validation, réservation, annulation motivée, non reçu, bon PDF |

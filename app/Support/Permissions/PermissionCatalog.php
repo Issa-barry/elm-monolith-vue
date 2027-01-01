@@ -133,7 +133,7 @@ final class PermissionCatalog
         'sorties-stock.retour' => 'Sorties de stock — enregistrer le retour d’une pièce remise',
         'sorties-stock.activer' => 'Sorties de stock — activer le circuit des sorties pour l’organisation',
         'transferts-stock.read' => 'Transferts de stock — consulter les transferts entre sites',
-        'transferts-stock.create' => 'Transferts de stock — demander un transfert depuis un site de rattachement',
+        'transferts-stock.create' => 'Transferts de stock — demander un transfert (création fermée : sans effet)',
         'transferts-stock.update' => 'Transferts de stock — modifier une demande non validée',
         'transferts-stock.valider' => 'Transferts de stock — valider une demande (réserve le stock au site de départ)',
         'transferts-stock.expedier' => 'Transferts de stock — expédier un transfert validé (sortie du site de départ)',
