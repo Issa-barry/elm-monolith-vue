@@ -1,4 +1,5 @@
 import CommandeCarburantField, {
+    type BlocageFrequence,
     type CommandeCandidate,
 } from '@/components/Depenses/CommandeCarburantField.vue';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -30,10 +31,11 @@ const transfert: CommandeCandidate = {
 function repondre(
     candidats: CommandeCandidate[],
     message: string | null = null,
+    blocage_frequence: BlocageFrequence | null = null,
 ) {
     const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ candidats, message }),
+        json: async () => ({ candidats, message, blocage_frequence }),
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -260,6 +262,48 @@ describe('CommandeCarburantField', () => {
 
         await bloquee.trigger('click');
         expect(wrapper.emitted('update:selection')).toBeUndefined();
+    });
+
+    it('aucune commande sélectionnable à cause de la fréquence : bloc « Plein bloqué » à la place du champ', async () => {
+        const motif =
+            'Le véhicule doit faire encore 2 commandes avant son prochain plein.';
+        repondre([{ ...vente, blocage_frequence: motif }], null, {
+            cas: 'precedent',
+            message: motif,
+            plein: { date: '15/12/2026', reference: 'VTE-151226-001' },
+            commandes: 1,
+            seuil: 3,
+            restantes: 2,
+        });
+        const wrapper = monter();
+        await flushPromises();
+
+        const bloc = wrapper.find('[data-testid="commande-carburant-blocage"]');
+        expect(bloc.exists()).toBe(true);
+        expect(bloc.text()).toContain('Plein bloqué');
+        expect(bloc.text()).toContain('VTE-151226-001');
+        expect(bloc.text()).toContain('1 / 3');
+        expect(bloc.text()).toContain('Encore à faire');
+        expect(wrapper.find('input').exists()).toBe(false);
+    });
+
+    it('un plein déjà enregistré après ces commandes : bloc avec le motif du serveur', async () => {
+        const motif =
+            'Un plein est déjà enregistré le 15/12/2026 sur VTE-151226-004, moins de 3 commandes après celle-ci.';
+        repondre([{ ...vente, blocage_frequence: motif }], null, {
+            cas: 'suivant',
+            message: motif,
+            plein: { date: '15/12/2026', reference: 'VTE-151226-004' },
+            commandes: 1,
+            seuil: 3,
+            restantes: 0,
+        });
+        const wrapper = monter();
+        await flushPromises();
+
+        const bloc = wrapper.find('[data-testid="commande-carburant-blocage"]');
+        expect(bloc.text()).toContain('un plein suit déjà ces commandes');
+        expect(bloc.text()).toContain(motif);
     });
 
     it('en modification, transmet la dépense pour ne pas griser sa propre commande', async () => {

@@ -5,6 +5,7 @@ import type {
 } from '@/components/payment/moyensEncaissement';
 import PaymentCard from '@/components/payment/PaymentCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -152,6 +153,8 @@ interface VehiculeOption {
     capacites_manquantes: { categorie_id: number; categorie_nom: string }[];
     livreur_nom: string | null;
     chauffeur_indisponible_motif: string | null;
+    /** Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081). */
+    blocage_surplus?: string | null;
     livreur_telephone: string | null;
     equipe_membres: EquipeMembreOption[];
 }
@@ -1105,6 +1108,7 @@ const canSubmit = computed(
         capaciteVehiculeConforme.value &&
         capacitesManquantesVendues.value.length === 0 &&
         !commandeBloquee.value &&
+        !vehiculeSelectionne.value?.blocage_surplus &&
         !livreurManquantPourDistribution.value &&
         !form.processing,
 );
@@ -1515,6 +1519,10 @@ function confirmerEtCreer() {
                                 {{ livreurManquantPourDistribution }}
                             </p>
 
+                            <AlerteSurplusVehicule
+                                :message="vehiculeSelectionne?.blocage_surplus"
+                            />
+
                             <!-- Solvabilité véhicule — n'est le facteur de blocage QUE si aucun
                             client n'est sélectionné (le client est alors prioritaire, cf.
                             SolvabiliteService et commandeBloquee ci-dessus, décision du
@@ -1626,7 +1634,8 @@ function confirmerEtCreer() {
                                     v-else-if="
                                         vehiculeSolvabilite &&
                                         !vehiculeSolvabilite.has_debt &&
-                                        !vehiculeSolvabilite.blocked
+                                        !vehiculeSolvabilite.blocked &&
+                                        !vehiculeSelectionne?.blocage_surplus
                                     "
                                     class="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
                                 >

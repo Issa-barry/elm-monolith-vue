@@ -9,6 +9,13 @@ import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { flattenCategorieTree } from '@/lib/categorieTree';
+import {
+    chargerApercu,
+    libelleResolution,
+    resumeApercuCategorie,
+    type ApercuCategorie,
+    type ResolutionDestination,
+} from '@/lib/destinationsSortie';
 import { type BreadcrumbItem } from '@/types';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { FolderTree, Pencil, Plus, Power, Trash2 } from 'lucide-vue-next';
@@ -18,7 +25,7 @@ import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface Categorie {
     id: string;
@@ -32,11 +39,14 @@ interface Categorie {
     produits_count: number;
     capacite_vehicule_obligatoire: boolean;
     vehicules_sans_capacite_count: number;
+    sorties_autorisees: string | null;
+    sorties_resolues: ResolutionDestination;
 }
 
 const props = defineProps<{
     categories: Categorie[];
     statuts: { value: string; label: string }[];
+    destinations_sortie: { value: string; label: string }[];
 }>();
 
 const toast = useToast();
@@ -122,6 +132,7 @@ const form = useForm({
     description: null as string | null,
     statut: 'actif',
     capacite_vehicule_obligatoire: false,
+    sorties_autorisees: null as string | null,
 });
 
 // Une catégorie ne peut pas devenir son propre parent ni celui d'un de ses descendants
@@ -156,6 +167,7 @@ function openCreate() {
     form.parent_id = null;
     form.statut = 'actif';
     form.capacite_vehicule_obligatoire = false;
+    form.sorties_autorisees = null;
     showDialog.value = true;
 }
 
@@ -167,8 +179,53 @@ function openEdit(categorie: Categorie) {
     form.statut = categorie.statut;
     form.capacite_vehicule_obligatoire =
         categorie.capacite_vehicule_obligatoire;
+    form.sorties_autorisees = categorie.sorties_autorisees;
     showDialog.value = true;
 }
+
+// ── Aperçu des sorties autorisées (ADR 0079, STK-014) ───────────────────────────
+// Avant d'enregistrer un changement de réglage ou de parent : produits concernés (sous-catégories
+// comprises) et quantité en stock. Information seulement : le serveur applique la règle.
+
+const apercu = ref<ApercuCategorie | null>(null);
+const apercuEnCours = ref(false);
+let apercuDemande = 0;
+
+const reglageModifie = computed(
+    () =>
+        !!editingCategorie.value &&
+        (form.sorties_autorisees !==
+            editingCategorie.value.sorties_autorisees ||
+            form.parent_id !== editingCategorie.value.parent_id),
+);
+
+watch(
+    () => [form.sorties_autorisees, form.parent_id, showDialog.value],
+    async () => {
+        apercu.value = null;
+        if (
+            !showDialog.value ||
+            !reglageModifie.value ||
+            !editingCategorie.value
+        )
+            return;
+
+        const demande = ++apercuDemande;
+        apercuEnCours.value = true;
+        try {
+            const resultat = await chargerApercu<ApercuCategorie>(
+                `/backoffice/produits/categories/${editingCategorie.value.id}/apercu-sorties`,
+                {
+                    sorties_autorisees: form.sorties_autorisees,
+                    parent_id: form.parent_id,
+                },
+            );
+            if (demande === apercuDemande) apercu.value = resultat;
+        } finally {
+            if (demande === apercuDemande) apercuEnCours.value = false;
+        }
+    },
+);
 
 function handleSubmit() {
     if (editingCategorie.value) {
@@ -413,6 +470,22 @@ function destroy(categorie: Categorie) {
                                             sans capacité
                                         </span>
                                     </div>
+                                    <div
+                                        v-if="
+                                            c.source.sorties_resolues
+                                                .destination !== 'aucune' ||
+                                            c.source.sorties_autorisees
+                                        "
+                                        class="mt-0.5 text-xs text-muted-foreground"
+                                        data-testid="categorie-sorties"
+                                    >
+                                        Sorties :
+                                        {{
+                                            libelleResolution(
+                                                c.source.sorties_resolues,
+                                            )
+                                        }}
+                                    </div>
                                 </div>
                             </td>
                             <td
@@ -523,6 +596,54 @@ function destroy(categorie: Categorie) {
                     class="text-xs text-destructive"
                 >
                     {{ form.errors.parent_id }}
+                </p>
+            </div>
+
+            <div class="space-y-1.5">
+                <Label for="cat-sorties">Sorties autorisées</Label>
+                <Dropdown
+                    v-model="form.sorties_autorisees"
+                    input-id="cat-sorties"
+                    :options="destinations_sortie"
+                    option-label="label"
+                    option-value="value"
+                    show-clear
+                    placeholder="Hériter de la catégorie parente"
+                    class="w-full"
+                    :class="form.errors.sorties_autorisees ? 'p-invalid' : ''"
+                    :pt="{
+                        root: { 'data-testid': 'categorie-sorties-select' },
+                    }"
+                />
+                <p class="text-xs text-muted-foreground">
+                    Destinations vers lesquelles les produits de cette catégorie
+                    peuvent sortir du stock. Vide : hérite de la catégorie
+                    parente ; une catégorie racine sans réglage n’autorise
+                    aucune sortie.
+                </p>
+                <p
+                    v-if="form.errors.sorties_autorisees"
+                    class="text-xs text-destructive"
+                >
+                    {{ form.errors.sorties_autorisees }}
+                </p>
+                <p
+                    v-if="reglageModifie && apercuEnCours"
+                    class="text-xs text-muted-foreground"
+                >
+                    Calcul de l’effet du changement…
+                </p>
+                <p
+                    v-else-if="reglageModifie && apercu"
+                    class="text-xs"
+                    :class="
+                        apercu.change && apercu.produits_concernes > 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-muted-foreground'
+                    "
+                    data-testid="categorie-sorties-apercu"
+                >
+                    {{ resumeApercuCategorie(apercu) }}
                 </p>
             </div>
 

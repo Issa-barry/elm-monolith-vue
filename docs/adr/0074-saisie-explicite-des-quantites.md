@@ -2,7 +2,8 @@
 
 - **Date** : 2026-12-01
 - **Statut** : accepté (décisions validées par l'utilisateur le 30/11/2026, périmètre confirmé le
-  01/12/2026)
+  01/12/2026) — **SAISIE-003 remplacé** par l'[ADR 0081](0081-ecarts-de-quantites-logistiques.md)
+  (type d'écart calculé par le serveur, motif choisi dans une liste, 2026-12-15)
 - **Périmètre** : chargement et réception des ventes et des transferts
 - **Complète** : [ADR 0029](0029-retour-au-site-source-sur-transfert-logistique.md) (écart net et
   verrou) et [ADR 0032](0032-signalement-ecarts-reception-transfert.md) (signalement)

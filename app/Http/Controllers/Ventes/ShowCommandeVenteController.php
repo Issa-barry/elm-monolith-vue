@@ -19,8 +19,13 @@ use App\Services\Tresorerie\DetteInterAgencesService;
 use App\Services\Tresorerie\MoyensEncaissementResolver;
 use App\Services\VehiculeCapaciteService;
 use App\Services\Ventes\Regularisation\RegularisationVenteService;
+use App\Services\Ventes\SurplusVenteService;
+use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\MotifEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use App\Support\Ventes\CommandeVenteCommissionStatus;
 use App\Support\Ventes\PrecommandeEcran;
+use App\Support\Ventes\PresentationRetoursVente;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -69,6 +74,9 @@ class ShowCommandeVenteController extends Controller
             'produit_nom' => $l->libelle_snapshot ?? $l->variante?->produit?->nom,
             'quantite_demandee' => $l->quantite_demandee,
             'quantite_chargee' => $l->quantite_chargee,
+            // Précommande : le chargement est plafonné au préparé, la part non préparée est posée par
+            // le serveur (ADR 0081, ECLOG-006) ; null hors précommande.
+            'quantite_preparee' => $commande->est_precommande ? $l->quantite_preparee : null,
             'quantite_livree' => $l->quantite_livree,
             'quantite_retournee' => (int) $l->quantite_retournee,
             'quantite_retournable' => $l->quantite_retournable,
@@ -112,23 +120,8 @@ class ShowCommandeVenteController extends Controller
             'created_at' => $log->created_at->format('d/m/Y H:i'),
         ]);
 
-        $retours = $commande->retours->map(fn ($r) => [
-            'id' => $r->id,
-            'nature' => $r->nature,
-            'created_at' => $r->created_at->format('d/m/Y H:i'),
-            'created_by' => $r->createdBy?->name ?? 'Système',
-            'motif' => $r->motif->value,
-            'motif_label' => $r->motif->label(),
-            'commentaire' => $r->commentaire,
-            'quantite_totale' => $r->quantite_totale,
-            'montant_retourne' => (float) $r->montant_retourne,
-            'retour_total' => $r->retour_total,
-            'lignes' => $r->lignes->map(fn ($rl) => [
-                'produit_nom' => $rl->libelle_snapshot,
-                'quantite' => $rl->quantite_retournee,
-                'montant' => (float) $rl->montant_retourne,
-            ])->values(),
-        ])->values();
+        // Déclaration, réception à l'agence et suivi commercial de chaque retour (ADR 0082).
+        $retours = PresentationRetoursVente::pour($commande, $user);
 
         $activites = $commande->activites->map(fn ($a) => [
             'id' => $a->id,
@@ -150,6 +143,12 @@ class ShowCommandeVenteController extends Controller
             'activites' => $activites,
             'retours' => $retours,
             'motifs_retour' => MotifRetourCommande::options(),
+            // Motifs d'écart proposés selon l'étape et le sens calculé (ADR 0081).
+            'motifs_ecart' => MotifEcart::catalogue(),
+            // Surplus de réception : accepté ou refusé par le client ; un refus reste à régulariser
+            // jusqu'à l'arrivée au site et bloque le véhicule, jamais l'encaissement (21/12/2026).
+            'traitements_surplus' => TraitementSurplus::options(EtapeEcart::RECEPTION_VENTE),
+            'surplus_refuses' => SurplusVenteService::pourFiche($commande, $user),
             'commande' => [
                 'id' => $commande->id,
                 'reference' => $commande->reference,

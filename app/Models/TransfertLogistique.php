@@ -46,6 +46,8 @@ class TransfertLogistique extends Model
         'validated_by',
         'validated_at',
         'validation_motif',
+        'equipe_figee_at',
+        'cloture_automatique',
         'numero',
     ];
 
@@ -61,6 +63,8 @@ class TransfertLogistique extends Model
             'date_arrivee_reelle' => 'date',
             'premiere_reception_at' => 'datetime',
             'validated_at' => 'datetime',
+            'equipe_figee_at' => 'datetime',
+            'cloture_automatique' => 'boolean',
         ];
     }
 
@@ -155,6 +159,23 @@ class TransfertLogistique extends Model
         return $this->belongsTo(EquipeLivraison::class);
     }
 
+    /**
+     * Équipe qui reçoit la commission Livreurs (ADR 0084, TRL-010, même principe que COMM-023) : celle
+     * figée au départ, même supprimée ou passée à un autre véhicule depuis. Sans équipe figée (parti
+     * avant cette règle, ou véhicule sans équipe au départ), l'équipe actuelle du véhicule.
+     */
+    public function equipeLivraisonPourCommission(): ?EquipeLivraison
+    {
+        if ($this->equipe_figee_at !== null && $this->equipe_livraison_id !== null) {
+            $figee = EquipeLivraison::withTrashed()->find($this->equipe_livraison_id);
+            if ($figee !== null) {
+                return $figee;
+            }
+        }
+
+        return $this->vehicule?->equipe;
+    }
+
     public function lignes(): HasMany
     {
         return $this->hasMany(TransfertLigne::class);
@@ -240,7 +261,8 @@ class TransfertLogistique extends Model
      * Source de vérité unique de l'éligibilité au retour (ADR 0029) — relue par la Policy, l'écran
      * et TransfertRetourService. Un retour n'est possible qu'une fois la marchandise partie et
      * avant la clôture : en TRANSIT (quantité retournable = chargée − retournée) ou en RECEPTION
-     * (chargée − reçue − retournée, seul ce qui n'a pas été reçu peut revenir).
+     * (seul ce qui n'a pas été reçu, et depuis l'ADR 0081 seulement les parts « Ramené au site
+     * source » ou « Erreur de chargement » en attente, cf. TransfertLigne::quantite_retournable).
      */
     public function raisonRetourImpossible(): ?string
     {
@@ -254,7 +276,7 @@ class TransfertLogistique extends Model
         if ($this->lignes->every(fn (TransfertLigne $l) => $l->quantite_retournable <= 0)) {
             return $this->isTransit()
                 ? 'Toute la marchandise chargée a déjà été retournée.'
-                : 'Toute la marchandise chargée a été reçue ou déjà retournée.';
+                : 'Rien ne peut revenir au site source : la marchandise a été reçue ou déjà retournée, et seul un écart déclaré « Ramené au site source » ou « Erreur de chargement » revient après la réception.';
         }
 
         return null;

@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\EvenementComptable;
 use App\Enums\StatutCommission;
 use App\Enums\StatutDepense;
+use App\Enums\StatutFichePaiement;
 use App\Enums\StatutPeriodePaiement;
 use App\Enums\StatutPieceComptable;
 use App\Enums\TypePeriodePaiement;
@@ -20,6 +21,7 @@ use App\Models\PieceComptable;
 use App\Models\User;
 use App\Services\Comptabilite\EcritureComptableService;
 use App\Services\Comptabilite\FicheComptabilisationService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -90,36 +92,11 @@ class PeriodeValidationService
         // Tout ou rien : une période ne passe jamais « Validée » sans que ses commissions soient
         // activées. Le 17/10/2026, une requête interrompue en pleine activation avait laissé
         // PAY-202610-P1-LIV validée avec 2 258 commissions encore « À valider ».
-        $validee = DB::transaction(function () use ($periode, $user, $automatique) {
-            // Verrou + relecture : deux validations simultanées (clic et validation automatique,
-            // ou deux onglets) ne valident et n'auditent la période qu'une seule fois.
-            $etatActuel = PaiementPeriode::whereKey($periode->id)->lockForUpdate()->first(['id', 'statut'])?->statut;
-            if ($etatActuel !== StatutPeriodePaiement::CALCULEE) {
-                return false;
-            }
+        $validee = DB::transaction(fn () => $this->validerSousVerrou($periode, $user, $automatique));
 
-            $periode->update([
-                'statut' => StatutPeriodePaiement::VALIDEE->value,
-                'validated_by' => $user?->id,
-                'validated_at' => now(),
-            ]);
-
-            // Seul moment où les commissions encore CREEE de cette période deviennent
-            // payables — cf. CommissionAdjustmentService::activerCommissionsCreees().
-            $nbCommissionsActivees = CommissionAdjustmentService::activerCommissionsCreees($periode)
-                + CommissionAdjustmentService::activerCommissionsLogistiqueCreees($periode);
-
-            app(AuditLogService::class)->record($periode, AuditEvent::VALIDATED, $user, null, null, [
-                'module' => 'periodes_paiement',
-                'site_id' => $periode->site_id,
-                'automatique' => $automatique,
-                'description' => $automatique
-                    ? "Période {$periode->reference} validée automatiquement : toutes ses commissions sont validées ({$nbCommissionsActivees} commission(s) activée(s))"
-                    : "Période {$periode->reference} validée ({$nbCommissionsActivees} commission(s) de vente activée(s))",
-            ]);
-
-            return true;
-        });
+        if (is_array($validee)) {
+            return 'Impossible de valider : le(s) bon(s) de sortie '.implode(', ', $validee).' figure(nt) déjà sur une autre fiche. Recalculez la période.';
+        }
 
         if (! $validee) {
             return 'Seule une période calculée peut être validée.';
@@ -142,6 +119,76 @@ class PeriodeValidationService
         }
 
         return null;
+    }
+
+    /**
+     * Passage à « Validée », sous verrou, dans la transaction de valider().
+     *
+     * @return bool|list<string> faux si la période n'est plus calculée ; numéros des bons de sortie
+     *                           déjà portés par une autre fiche
+     */
+    private function validerSousVerrou(PaiementPeriode $periode, ?User $user, bool $automatique): bool|array
+    {
+        // Verrou + relecture : deux validations simultanées (clic et validation automatique,
+        // ou deux onglets) ne valident et n'auditent la période qu'une seule fois.
+        $etatActuel = PaiementPeriode::whereKey($periode->id)->lockForUpdate()->first(['id', 'statut'])?->statut;
+        if ($etatActuel !== StatutPeriodePaiement::CALCULEE) {
+            return false;
+        }
+
+        // Un bon de sortie n'est retenu que sur une seule fiche (ADR 0079, STK-062), relu sous verrou.
+        $enDouble = app(RetenuesSortiesStockService::class)->enDoublePourPeriode($periode);
+        if ($enDouble !== []) {
+            return $enDouble;
+        }
+
+        $periode->update([
+            'statut' => StatutPeriodePaiement::VALIDEE->value,
+            'validated_by' => $user?->id,
+            'validated_at' => now(),
+        ]);
+
+        $this->reporterNetsNegatifs($periode);
+
+        // Seul moment où les commissions encore CREEE de cette période deviennent
+        // payables — cf. CommissionAdjustmentService::activerCommissionsCreees().
+        $nbCommissionsActivees = CommissionAdjustmentService::activerCommissionsCreees($periode)
+            + CommissionAdjustmentService::activerCommissionsLogistiqueCreees($periode);
+
+        app(AuditLogService::class)->record($periode, AuditEvent::VALIDATED, $user, null, null, [
+            'module' => 'periodes_paiement',
+            'site_id' => $periode->site_id,
+            'automatique' => $automatique,
+            'description' => $automatique
+                ? "Période {$periode->reference} validée automatiquement : toutes ses commissions sont validées ({$nbCommissionsActivees} commission(s) activée(s))"
+                : "Période {$periode->reference} validée ({$nbCommissionsActivees} commission(s) de vente activée(s))",
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Net négatif (ADR 0079, STK-066, P-NEG validé le 18/12/2026) : une fiche dont les déductions
+     * dépassent les gains ne doit rien, et l'excédent est reporté sur la prochaine fiche du
+     * bénéficiaire (ligne « Report de déduction »), comme pour une fiche complémentaire (ADR 0010).
+     * Posé à la validation de la période et non au calcul : tant que la période est ouverte, la
+     * fiche reste recalculable (une dépense annulée en sort). Une fiche déjà figée (paiement reçu
+     * ou report déjà posé) n'est pas touchée. La paie des salariés suit son propre circuit.
+     */
+    private function reporterNetsNegatifs(PaiementPeriode $periode): void
+    {
+        if (! in_array($periode->type, self::TYPES_AUTOMATIQUES, true)) {
+            return;
+        }
+
+        $periode->fiches()->get()
+            ->reject(fn (PaiementFiche $fiche) => $fiche->estFigee())
+            ->each(function (PaiementFiche $fiche) {
+                $excedent = round((float) $fiche->total_deductions - (float) $fiche->montant_brut, 2);
+                if ($excedent > 0.009) {
+                    $fiche->update(['report_a_deduire' => $excedent, 'statut' => StatutFichePaiement::PAYE->value]);
+                }
+            });
     }
 
     /**

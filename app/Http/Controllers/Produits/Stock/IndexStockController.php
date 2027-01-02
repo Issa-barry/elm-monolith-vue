@@ -13,8 +13,11 @@ use App\Models\Site;
 use App\Services\DroitAjustementStockService;
 use App\Services\MouvementStockMotifService;
 use App\Services\SavedFilterService;
+use App\Services\Stock\ActivationSortiesStockService;
+use App\Services\Stock\DestinationsSortieService;
 use App\Services\StockStatutService;
 use App\Support\Stock\EtatStock;
+use App\Support\Ventes\MisesDeCoteRetours;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -45,6 +48,7 @@ class IndexStockController extends Controller
 
         $filters = [
             'search' => trim((string) $request->input('search', '')),
+            'recherche' => trim((string) $request->input('recherche', '')),
             'categorie_id' => $this->premiereValeur($request->input('categorie_id')),
             'stock_statut' => $this->premiereValeur($request->input('stock_statut')),
             'site_ids' => $siteIds,
@@ -75,6 +79,11 @@ class IndexStockController extends Controller
             'saved_view' => $savedView,
             'can_augmenter_stock' => $this->droitService->canAugmenter($user, $orgId),
             'can_diminuer_stock' => $this->droitService->canDiminuer($user, $orgId),
+            // Avertissement de la fenêtre « Ajuster le stock » (ADR 0082, RETREC-024), pour les
+            // produits de la page seulement.
+            'mises_de_cote_retours' => $sitesAjustables->isNotEmpty()
+                ? MisesDeCoteRetours::aSuivre($orgId, collect($stocks->items())->pluck('produit_id'))
+                : [],
         ]);
     }
 
@@ -93,6 +102,24 @@ class IndexStockController extends Controller
             $query->where(fn (Builder $q) => $q
                 ->where('p.nom', 'like', "%{$search}%")
                 ->orWhere('pv.sku', 'like', "%{$search}%"));
+        }
+
+        // Recherche globale de la barre rapide : plus large que « Produit ou SKU » (search).
+        if ($filters['recherche'] !== '') {
+            $terme = '%'.$filters['recherche'].'%';
+            $query->where(fn (Builder $q) => $q
+                ->where('p.nom', 'like', $terme)
+                ->orWhere('pv.sku', 'like', $terme)
+                ->orWhere('pv.code_barres', 'like', $terme)
+                ->orWhere('s.nom', 'like', $terme)
+                ->orWhere('s.code', 'like', $terme)
+                ->orWhere('c.nom', 'like', $terme)
+                ->orWhereExists(fn (Builder $valeurs) => $valeurs
+                    ->selectRaw('1')
+                    ->from('produit_variante_valeurs as pvv')
+                    ->join('produit_option_valeurs as pov', 'pov.id', '=', 'pvv.produit_option_valeur_id')
+                    ->whereColumn('pvv.produit_variante_id', 'pv.id')
+                    ->where('pov.valeur', 'like', $terme)));
         }
 
         if ($filters['categorie_id']) {
@@ -158,7 +185,12 @@ class IndexStockController extends Controller
         // Historique, plutôt que de dupliquer cette résolution ici.
         MouvementStockMotifService::annoter($derniersMouvements);
 
-        $stocks->setCollection($rows->map(function ($row) use ($variantes, $derniersMouvements, $sitesAjustablesIds) {
+        // STK-003 (ADR 0079) : diminution limitée aux motifs d’inventaire selon la catégorie (résolue en
+        // mémoire), seulement une fois le circuit des sorties activé pour l’organisation.
+        $circuitSortiesActive = ActivationSortiesStockService::estActive($orgId);
+        $catalogue = $circuitSortiesActive ? DestinationsSortieService::catalogue($orgId) : [];
+
+        $stocks->setCollection($rows->map(function ($row) use ($variantes, $derniersMouvements, $sitesAjustablesIds, $catalogue, $circuitSortiesActive) {
             $variante = $variantes->get($row->variante_id);
             // L'état (Rupture / Stock faible / Disponible) se base sur le DISPONIBLE — jamais le
             // physique brut : un stock physique positif mais entièrement réservé par des
@@ -179,6 +211,7 @@ class IndexStockController extends Controller
                 'image_url' => $variante?->effective_image_url,
                 'categorie_id' => $row->categorie_id,
                 'categorie_nom' => $row->categorie_nom,
+                'diminution_inventaire_seulement' => $circuitSortiesActive && DestinationsSortieService::resoudreDansCatalogue($row->categorie_id, $catalogue)->destination->autoriseUneDestination(),
                 'variante_id' => $row->variante_id,
                 'variante_libelle' => EtatStock::libelleVariante($variante),
                 'is_default' => (bool) $row->is_default,

@@ -12,8 +12,11 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useClickableTableRow } from '@/composables/useClickableTableRow';
-import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
+import {
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
+} from '@/lib/saisieQuantites';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router } from '@inertiajs/vue3';
@@ -68,6 +71,8 @@ interface Transfert {
     is_editable: boolean;
     can_annuler: boolean;
     can_valider_reception: boolean;
+    can_valider_chargement: boolean;
+    can_modifier: boolean;
     created_at: string;
     quantite_totale: number;
     site_destination_id: string | null;
@@ -112,12 +117,13 @@ const props = defineProps<{
     };
     vue: 'transferts' | 'receptions';
     can_create: boolean;
-    types_ecart: StatutOption[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
     is_admin: boolean;
     user_site_ids: string[];
 }>();
 
-const { can } = usePermissions();
 const toast = useToast();
 
 const { onRowClick, bodyRowPt } = useClickableTableRow<Transfert>(
@@ -714,10 +720,7 @@ const commStatutDot: Record<string, string> = {
                                             </Link>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
-                                            v-if="
-                                                data.is_editable &&
-                                                can('logistique.update')
-                                            "
+                                            v-if="data.can_modifier"
                                             as-child
                                         >
                                             <Link
@@ -732,7 +735,7 @@ const commStatutDot: Record<string, string> = {
                                         <DropdownMenuItem
                                             v-if="
                                                 data.is_brouillon &&
-                                                can('logistique.update')
+                                                data.can_valider_chargement
                                             "
                                             class="cursor-pointer text-blue-600 focus:text-blue-600"
                                             :disabled="
@@ -751,7 +754,7 @@ const commStatutDot: Record<string, string> = {
                                         <DropdownMenuItem
                                             v-if="
                                                 data.statut === 'chargement' &&
-                                                can('logistique.update')
+                                                data.can_valider_chargement
                                             "
                                             class="cursor-pointer text-blue-600 focus:text-blue-600"
                                             as-child
@@ -834,7 +837,8 @@ const commStatutDot: Record<string, string> = {
                 receptionDialogTransfert.site_destination_id
             "
             :lignes="receptionDialogTransfert.lignes_reception"
-            :types-ecart="types_ecart"
+            :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
     </AppLayout>
 </template>

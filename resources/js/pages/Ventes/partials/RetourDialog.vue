@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue';
 import { Button } from '@/components/ui/button';
 import { formatGNF } from '@/lib/utils';
 import { router } from '@inertiajs/vue3';
@@ -106,12 +107,18 @@ const retourTotal = computed(
 
 const commentaireRequis = computed(() => motif.value === 'autre');
 
-const peutValider = computed(
-    () =>
-        quantiteTotale.value > 0 &&
-        motif.value !== null &&
-        (!commentaireRequis.value || commentaire.value.trim() !== ''),
-);
+// Ce qui manque pour déclarer (standard A14) : le bouton reste désactivé tant que la liste n'est
+// pas vide.
+const aCompleter = computed<string[]>(() => {
+    const manques: string[] = [];
+    if (quantiteTotale.value <= 0) manques.push('au moins une quantité');
+    if (motif.value === null) manques.push('motif');
+    if (commentaireRequis.value && commentaire.value.trim() === '')
+        manques.push('commentaire (motif « Autre »)');
+    return manques;
+});
+
+const peutValider = computed(() => aCompleter.value.length === 0);
 
 function toutRetourner(): void {
     retourLignes.value.forEach((l) => {
@@ -167,11 +174,11 @@ function submit(): void {
                 toast.add({
                     severity: 'success',
                     summary: retourTotal.value
-                        ? 'Retour total enregistré'
-                        : 'Retour enregistré',
+                        ? 'Retour total déclaré'
+                        : 'Retour déclaré',
                     detail: retourTotal.value
-                        ? 'La commande est retournée et sa facture annulée.'
-                        : 'Facture recalculée, marchandise remise en stock.',
+                        ? 'La commande est retournée et sa facture annulée ; marchandise à réceptionner à l’agence.'
+                        : 'Facture recalculée ; marchandise à réceptionner à l’agence.',
                     life: 4000,
                 });
             },
@@ -190,7 +197,7 @@ function submit(): void {
     <Dialog
         :visible="visible"
         modal
-        header="Enregistrer un retour de livraison"
+        header="Déclarer un retour de livraison"
         :style="{ width: 'min(900px, 94vw)' }"
         :draggable="true"
         :resizable="false"
@@ -200,11 +207,11 @@ function submit(): void {
         @hide="dialogErrors = []"
     >
         <p class="mb-4 text-sm text-muted-foreground">
-            Le livreur est revenu avec tout ou partie de la marchandise, avant
-            tout encaissement. Indiquez la quantité retournée par produit : la
-            facture est recalculée sur les quantités réellement livrées, la
-            marchandise retournée est remise en stock et la commission est
-            réajustée.
+            Le client a refusé tout ou partie de la marchandise, avant tout
+            encaissement. Indiquez la quantité retournée par produit : la
+            facture est recalculée sur les quantités livrées et la commission
+            est réajustée. La marchandise n’entre en stock qu’à sa réception à
+            l’agence ; d’ici là, le véhicule ne peut pas repartir en chargement.
         </p>
 
         <div
@@ -297,7 +304,7 @@ function submit(): void {
                     class="mb-1 block text-xs font-medium text-muted-foreground"
                     for="retour-motif"
                 >
-                    Motif du retour *
+                    Motif du retour<IndicateurObligatoire class="ml-0.5" />
                 </label>
                 <Select
                     v-model="motif"
@@ -307,6 +314,7 @@ function submit(): void {
                     option-value="value"
                     placeholder="Choisir un motif"
                     :disabled="processing"
+                    :pt="{ label: { 'aria-required': 'true' } }"
                     class="w-full"
                 />
             </div>
@@ -315,13 +323,17 @@ function submit(): void {
                     class="mb-1 block text-xs font-medium text-muted-foreground"
                     for="retour-commentaire"
                 >
-                    Commentaire{{ commentaireRequis ? ' *' : ' (optionnel)' }}
+                    Commentaire<IndicateurObligatoire
+                        v-if="commentaireRequis"
+                        class="ml-0.5"
+                    /><template v-else> (optionnel)</template>
                 </label>
                 <Textarea
                     id="retour-commentaire"
                     v-model="commentaire"
                     rows="2"
                     maxlength="1000"
+                    :required="commentaireRequis"
                     :disabled="processing"
                     class="w-full"
                 />
@@ -360,6 +372,14 @@ function submit(): void {
             annulée et sa commission annulée.
         </div>
 
+        <p
+            v-if="aCompleter.length > 0"
+            class="mt-3 text-right text-xs text-muted-foreground"
+            data-testid="retour-a-completer"
+        >
+            À compléter : {{ aCompleter.join(', ') }}.
+        </p>
+
         <template #footer>
             <Button
                 variant="outline"
@@ -374,7 +394,7 @@ function submit(): void {
                     v-if="processing"
                     class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
                 />
-                {{ processing ? 'Enregistrement…' : 'Enregistrer le retour' }}
+                {{ processing ? 'Enregistrement…' : 'Déclarer le retour' }}
             </Button>
         </template>
     </Dialog>

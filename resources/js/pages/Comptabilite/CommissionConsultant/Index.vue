@@ -17,6 +17,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import {
     ajouterStatutsEtPeriodes,
     libellePeriodes,
+    optionsPeriodes,
 } from '@/lib/commissionFiltres';
 import { formatPhoneDisplay } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
@@ -107,10 +108,7 @@ const filterFields = computed((): FilterField[] => [
         label: 'Période',
         type: 'multi-select' as const,
         searchable: true,
-        options: props.periodes_disponibles.map((p) => ({
-            value: p.code,
-            label: p.label,
-        })),
+        options: optionsPeriodes(props.periodes_disponibles),
     },
     {
         key: 'consultant_id',

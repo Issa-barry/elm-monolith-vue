@@ -8,8 +8,9 @@ use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\LivreurCompteResolver;
-use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
+use App\Support\Logistique\SaisieEcartsApi;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -31,13 +32,23 @@ class ConfirmerDepartController extends Controller
             return response()->json(['message' => 'Le transfert n\'est pas en chargement.'], 422);
         }
 
+        // Quantités déjà enregistrées par PUT /quantites-chargees ; le motif des écarts (un seul par
+        // ligne, D8 révisée) est envoyé avec la validation (ADR 0081, ECLOG-012). Sans elle, l'ancien motif libre est
+        // converti et tracé, ou refusé par le contrôle strict (lot 6).
+        $request->validate([
+            'lignes' => ['sometimes', 'array'],
+            'lignes.*.id' => ['required_with:lignes', 'string'],
+            ...SaisieEcarts::regles(),
+            ...SaisieEcarts::reglesCommentaireGeneral(),
+        ], SaisieEcarts::messages());
+
         try {
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT);
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::CHARGEMENT, ecarts: $request->input('lignes'), viaApi: true, commentaire: SaisieEcarts::commentaireGeneral($request->input('commentaire')));
         } catch (ValidationException $e) {
-            return response()->json(['message' => implode(' ', $e->errors()['statut'] ?? [])], 422);
+            return SaisieEcartsApi::refus($e);
         }
 
-        TransfertActiviteService::log($transfert, 'chargement_valide', [], $user->id);
+        // Étape tracée par le service, dans sa transaction (TracabiliteEtapesTransfert).
 
         $transfert->load([
             'siteSource:id,nom',

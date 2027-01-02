@@ -9,6 +9,11 @@ on:
     branches:
       - pre-prod
   workflow_dispatch:
+    inputs:
+      relance_automatique:
+        description: "Réservé à la relance automatique après un échec réseau SSH : laisser décoché"
+        type: boolean
+        default: false
 
 concurrency:
   group: formation-deploy
@@ -19,11 +24,30 @@ jobs:
     name: Build and Deploy to Hostinger (formation)
     runs-on: ubuntu-latest
     environment: formation_elm
+    # actions: write sert uniquement à la relance automatique (gh workflow run).
+    permissions:
+      contents: read
+      actions: write
+    env:
+      SITE_URL: https://formation.eau-la-maman.com
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Avant la compilation : un secret manquant arrête le déploiement en quelques secondes,
+      # sans aucune connexion au serveur.
+      - name: Préparer la connexion SSH
+        env:
+          SECRET_PREFIX: HOSTINGER_FORMATION
+          ENVIRONNEMENT_GITHUB: formation_elm
+          DEPLOY_HOST: ${{ secrets.HOSTINGER_FORMATION_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.HOSTINGER_FORMATION_SSH_USER }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_FORMATION_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.HOSTINGER_FORMATION_KNOWN_HOSTS }}
+        run: bash .github/scripts/hostinger-ssh-config.sh
 
       - name: Fetch tags
         run: git fetch --force --tags
@@ -58,7 +82,7 @@ jobs:
       - name: Prepare Laravel app for build
         run: |
           cp .env.example .env
-          sed -i "s#^APP_URL=.*#APP_URL=https://formation.eau-la-maman.com#" .env
+          sed -i "s#^APP_URL=.*#APP_URL=${SITE_URL}#" .env
           php artisan key:generate --ansi
 
       - name: Setup Node
@@ -81,69 +105,74 @@ jobs:
           fi
           echo "✅ Build artifacts verified"
 
-      - name: Prepare SSH private key
-        env:
-          HOSTINGER_SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_FORMATION_SSH_PRIVATE_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s' "$HOSTINGER_SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/hostinger_key
-          chmod 600 ~/.ssh/hostinger_key
-          ssh-keygen -y -f ~/.ssh/hostinger_key > /dev/null
+      # Ouvre la connexion partagée par les étapes suivantes. Aucune action sur le serveur ici :
+      # un échec arrête le job avant la mise en maintenance.
+      - name: Contrôle de connexion SSH
+        id: ssh_check
+        run: bash .github/scripts/hostinger-ssh-check.sh
 
-      - name: Add Hostinger host key
+      # Une seule relance, sur un nouveau runner (nouvelle IP), et seulement pour un échec réseau
+      # du contrôle ci-dessus : le site n'a pas été touché. Jamais après la mise en maintenance,
+      # jamais pour une erreur de clé, d'accès, de Composer ou de migration.
+      - name: Échec réseau SSH, relance automatique
+        if: failure() && steps.ssh_check.outputs.resultat == 'reseau'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEJA_RELANCE: ${{ inputs.relance_automatique }}
         run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -p "${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}" -H "${{ secrets.HOSTINGER_FORMATION_HOST }}" >> ~/.ssh/known_hosts
+          if [ "$DEJA_RELANCE" = "true" ]; then
+            echo "::error title=Réseau SSH::Échec aussi après la relance automatique. Site non modifié. Relancer plus tard ou transmettre l'IP du runner au support Hostinger."
+            exit 1
+          fi
+          gh workflow run deploy-hostinger-formation.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f relance_automatique=true
+          echo "::warning title=Relance automatique::Nouveau déploiement de la branche $GITHUB_REF_NAME lancé sur un autre runner (Actions → deploy-hostinger-formation). Ce run reste en échec ; site non modifié."
 
       - name: Enable maintenance mode
+        id: maintenance
         env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_FORMATION_HOST }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_FORMATION_SSH_USER }}
           HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_FORMATION_DEPLOY_PATH }}
         run: |
-          ssh -i ~/.ssh/hostinger_key \
-            -o StrictHostKeyChecking=yes \
-            -o BatchMode=yes \
-            -o ConnectTimeout=30 \
-            -o ServerAliveInterval=60 \
-            -o ServerAliveCountMax=10 \
-            -p "$HOSTINGER_PORT" "$HOSTINGER_USER@$HOSTINGER_HOST" \
-            "cd '$HOSTINGER_DEPLOY_PATH' && php artisan down --render='errors.503' --retry=10 --refresh=30 || true"
+          ssh hostinger "cd '$HOSTINGER_DEPLOY_PATH' && php artisan down --render='errors.503' --retry=10 --refresh=30 || true"
 
+      # rsync peut être relancé sans risque (il ne fait que synchroniser) : nouvel essai seulement
+      # sur une erreur de transport (10, 12, 30, 35, 255), jamais sur une autre erreur.
       - name: Sync files to server
+        env:
+          HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_FORMATION_DEPLOY_PATH }}
         run: |
-          rsync -az --delete \
-            --filter='P /.well-known/***' \
-            --filter='P /.user.ini' \
-            --filter='P /.htpasswd' \
-            --exclude '.git/' \
-            --exclude '.github/' \
-            --exclude 'node_modules/' \
-            --exclude 'vendor/' \
-            --exclude 'tests/' \
-            --exclude 'playwright-report/' \
-            --exclude 'test-results/' \
-            --exclude 'storage/' \
-            --exclude '.env' \
-            -e "ssh -i ~/.ssh/hostinger_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=60 -o ServerAliveCountMax=10 -p ${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}" \
-            ./ "${{ secrets.HOSTINGER_FORMATION_SSH_USER }}@${{ secrets.HOSTINGER_FORMATION_HOST }}:${{ secrets.HOSTINGER_FORMATION_DEPLOY_PATH }}/"
+          for tentative in 1 2 3; do
+            code=0
+            rsync -az --delete \
+              --filter='P /.well-known/***' \
+              --filter='P /.user.ini' \
+              --filter='P /.htpasswd' \
+              --exclude '.git/' \
+              --exclude '.github/' \
+              --exclude 'node_modules/' \
+              --exclude 'vendor/' \
+              --exclude 'tests/' \
+              --exclude 'playwright-report/' \
+              --exclude 'test-results/' \
+              --exclude 'storage/' \
+              --exclude '.env' \
+              -e ssh \
+              ./ "hostinger:${HOSTINGER_DEPLOY_PATH}/" || code=$?
+            [ "$code" -eq 0 ] && exit 0
+            case "$code" in
+              10|12|30|35|255) ;;
+              *) exit "$code" ;;
+            esac
+            echo "⚠️ rsync : erreur de transport (code $code), tentative $tentative/3"
+            [ "$tentative" -lt 3 ] && sleep $((tentative * 15))
+          done
+          exit "$code"
 
       - name: Run remote Laravel commands
+        id: commandes
         env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_FORMATION_HOST }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_FORMATION_SSH_USER }}
           HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_FORMATION_DEPLOY_PATH }}
         run: |
-          ssh -i ~/.ssh/hostinger_key \
-            -o StrictHostKeyChecking=yes \
-            -o BatchMode=yes \
-            -o ConnectTimeout=30 \
-            -o ServerAliveInterval=60 \
-            -o ServerAliveCountMax=10 \
-            -p "$HOSTINGER_PORT" "$HOSTINGER_USER@$HOSTINGER_HOST" "DEPLOY_PATH='$HOSTINGER_DEPLOY_PATH' bash --noprofile --norc -s" <<'EOF'
+          ssh hostinger "DEPLOY_PATH='$HOSTINGER_DEPLOY_PATH' bash --noprofile --norc -s" <<'EOF'
           set -euo pipefail
 
           cd "$DEPLOY_PATH"
@@ -234,15 +263,15 @@ jobs:
           fi
           EOF
 
-      # Runs whether the deploy succeeded or failed — guarantees the app never
-      # stays in maintenance mode.  Three SSH attempts with 30 s back-off cover
-      # transient firewall blocks after a long deployment session.
+      # Dès que la mise en maintenance a été lancée, la remise en ligne est tentée, que le
+      # déploiement ait réussi ou non (Composer, migration…) : le site ne reste jamais bloqué en
+      # maintenance, et le job reste en échec pour que l'incident soit visible. Si la mise en
+      # maintenance n'a pas été lancée (secret manquant, serveur injoignable), rien à remettre en
+      # ligne : l'étape est sautée. Cinq tentatives (15, 30, 60, 90 s) : le site est hors ligne.
       - name: Take site out of maintenance mode
-        if: always()
+        id: remise_en_ligne
+        if: always() && contains(fromJSON('["success", "failure", "cancelled"]'), steps.maintenance.outcome)
         env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_FORMATION_HOST }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_FORMATION_SSH_PORT }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_FORMATION_SSH_USER }}
           HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_FORMATION_DEPLOY_PATH }}
         run: |
           cat > /tmp/artisan_up.sh << 'REMOTESCRIPT'
@@ -266,25 +295,57 @@ jobs:
           echo "✅ Site back online (PHP: $PHP_BIN)"
           REMOTESCRIPT
 
-          succeeded=false
-          for attempt in 1 2 3; do
-            if ssh -i ~/.ssh/hostinger_key \
-                -o StrictHostKeyChecking=yes \
-                -o BatchMode=yes \
-                -o ConnectTimeout=30 \
-                -o ServerAliveInterval=60 \
-                -o ServerAliveCountMax=5 \
-                -p "$HOSTINGER_PORT" "$HOSTINGER_USER@$HOSTINGER_HOST" \
-                "DEPLOY_PATH='$HOSTINGER_DEPLOY_PATH' bash --noprofile --norc -s" \
-                < /tmp/artisan_up.sh; then
-              succeeded=true
-              echo "✅ Maintenance mode disabled (attempt $attempt/3)"
-              break
+          attempt=0
+          for delay in 15 30 60 90 0; do
+            attempt=$((attempt + 1))
+            if ssh hostinger "DEPLOY_PATH='$HOSTINGER_DEPLOY_PATH' bash --noprofile --norc -s" < /tmp/artisan_up.sh; then
+              echo "✅ Maintenance mode disabled (attempt $attempt/5)"
+              exit 0
             fi
-            echo "⚠️ attempt $attempt/3 failed — waiting 30 s…"
-            [ "$attempt" -lt 3 ] && sleep 30
+            if [ "$delay" -gt 0 ]; then
+              echo "⚠️ attempt $attempt/5 failed — waiting $delay s…"
+              sleep "$delay"
+            fi
           done
-          if [ "$succeeded" = "false" ]; then
-            echo "❌ artisan up failed after 3 attempts — check the server"
-            exit 1
+          echo "::error title=Site en maintenance::artisan up a échoué après 5 tentatives : le site formation est resté en maintenance. Lancer « php artisan up » sur le serveur."
+          exit 1
+
+      - name: Vérification HTTP du site
+        id: verification_http
+        if: always() && steps.remise_en_ligne.outcome == 'success'
+        run: |
+          for delay in 0 5 10 20 30; do
+            sleep "$delay"
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_URL/up" || true)"
+            if [ "$code" = "200" ]; then
+              echo "✅ $SITE_URL/up répond 200"
+              exit 0
+            fi
+            echo "⚠️ $SITE_URL/up répond « $code »"
+          done
+          echo "::error title=Vérification HTTP::$SITE_URL/up ne répond pas 200 après la remise en ligne. Vérifier le site et storage/logs/laravel.log."
+          exit 1
+
+      # Distingue une erreur réseau (site non modifié) d'une erreur applicative après la mise en
+      # maintenance.
+      - name: Bilan de l'échec
+        if: failure()
+        env:
+          CONTROLE: ${{ steps.ssh_check.outcome }}
+          MAINTENANCE: ${{ steps.maintenance.outcome }}
+          COMMANDES: ${{ steps.commandes.outcome }}
+          REMISE_EN_LIGNE: ${{ steps.remise_en_ligne.outcome }}
+        run: |
+          if [ "$MAINTENANCE" != "success" ] && [ "$MAINTENANCE" != "failure" ] && [ "$MAINTENANCE" != "cancelled" ]; then
+            if [ "$CONTROLE" = "failure" ]; then
+              echo "::error title=Bilan::Échec de connexion SSH avant toute action. Site formation non modifié."
+            else
+              echo "::error title=Bilan::Échec avant le déploiement (préparation, secrets ou compilation). Site formation non modifié."
+            fi
+          elif [ "$COMMANDES" = "success" ] && [ "$REMISE_EN_LIGNE" = "success" ]; then
+            echo "::error title=Bilan::Déploiement terminé et site remis en ligne, mais $SITE_URL/up ne répond pas 200."
+          elif [ "$REMISE_EN_LIGNE" = "success" ]; then
+            echo "::error title=Bilan::Échec après la mise en maintenance (envoi des fichiers, Composer ou migration : voir l'étape en rouge). Le site formation a été remis en ligne, peut-être avec une mise à jour incomplète."
+          else
+            echo "::error title=Bilan::Échec après la mise en maintenance et remise en ligne impossible : le site formation est en maintenance."
           fi

@@ -174,6 +174,9 @@ use App\Http\Controllers\InstallWizard\VerifyTokenInstallWizardController;
 use App\Http\Controllers\LivreurController;
 use App\Http\Controllers\Livreurs\UpdateLivreurController;
 use App\Http\Controllers\Logistique\ChangerDestinationTransfertController;
+use App\Http\Controllers\Logistique\CompenserRegularisationEcartController;
+use App\Http\Controllers\Logistique\ConfirmerArriveeSurplusController;
+use App\Http\Controllers\Logistique\DeciderRegularisationEcartController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
 use App\Http\Controllers\Logistique\OuvrirTransfertRedirigeController;
@@ -186,7 +189,9 @@ use App\Http\Controllers\Parrains\ParrainController;
 use App\Http\Controllers\PieceIdentiteController;
 use App\Http\Controllers\PrestataireController;
 use App\Http\Controllers\Produits\AjusterStockProduitController;
+use App\Http\Controllers\Produits\ApercuCategorieProduitController;
 use App\Http\Controllers\Produits\ArchiverProduitController;
+use App\Http\Controllers\Produits\Categories\ApercuSortiesCategorieController;
 use App\Http\Controllers\Produits\Categories\DestroyCategorieController;
 use App\Http\Controllers\Produits\Categories\IndexCategorieController;
 use App\Http\Controllers\Produits\Categories\StoreCategorieController;
@@ -218,6 +223,7 @@ use App\Http\Controllers\Produits\Options\StoreValeurOptionCatalogueController;
 use App\Http\Controllers\Produits\Options\UpdateOptionCatalogueController;
 use App\Http\Controllers\Produits\ShowProduitController;
 use App\Http\Controllers\Produits\Stock\IndexStockController;
+use App\Http\Controllers\Produits\Stock\OuvrirValorisationController;
 use App\Http\Controllers\Produits\StoreProduitController;
 use App\Http\Controllers\Produits\Types\DestroyProduitTypeController;
 use App\Http\Controllers\Produits\Types\IndexProduitTypeController;
@@ -329,6 +335,31 @@ use App\Http\Controllers\Sites\Onboarding\StoreOnboardingSiteController;
 use App\Http\Controllers\Sites\ShowSiteController;
 use App\Http\Controllers\Sites\StoreSiteController;
 use App\Http\Controllers\Sites\UpdateSiteController;
+use App\Http\Controllers\Stock\Sorties\ActiverSortiesStockController;
+use App\Http\Controllers\Stock\Sorties\AnnulerSortieStockController;
+use App\Http\Controllers\Stock\Sorties\CreateSortieStockController;
+use App\Http\Controllers\Stock\Sorties\EditSortieStockController;
+use App\Http\Controllers\Stock\Sorties\IndexSortieStockController;
+use App\Http\Controllers\Stock\Sorties\PdfSortieStockController;
+use App\Http\Controllers\Stock\Sorties\PiecesVehiculeController;
+use App\Http\Controllers\Stock\Sorties\RemettreSortieStockController;
+use App\Http\Controllers\Stock\Sorties\ShowSortieStockController;
+use App\Http\Controllers\Stock\Sorties\StoreRetourSortieStockController;
+use App\Http\Controllers\Stock\Sorties\StoreSortieStockController;
+use App\Http\Controllers\Stock\Sorties\UpdateSortieStockController;
+use App\Http\Controllers\Stock\Sorties\ValiderSortieStockController;
+use App\Http\Controllers\Stock\Transferts\AnnulerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\CloturerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\CreateTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\EditTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ExpedierTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\IndexTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\PdfTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ReceptionnerTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ShowTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\StoreTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\UpdateTransfertStockController;
+use App\Http\Controllers\Stock\Transferts\ValiderTransfertStockController;
 use App\Http\Controllers\Testing\CommissionE2eDiagnosticController;
 use App\Http\Controllers\Testing\CommissionE2eFixturesController;
 use App\Http\Controllers\TransfertLogistiqueController;
@@ -362,6 +393,7 @@ use App\Http\Controllers\Ventes\CheckoutPdvController;
 use App\Http\Controllers\Ventes\CheckPartageCommissionCommandeVenteController;
 use App\Http\Controllers\Ventes\CheckSolvabiliteCommandeVenteController;
 use App\Http\Controllers\Ventes\ConfirmerAnnulationExceptionnelleController;
+use App\Http\Controllers\Ventes\ConfirmerArriveeSurplusVenteController;
 use App\Http\Controllers\Ventes\CreateCommandeVenteController;
 use App\Http\Controllers\Ventes\CreatePrecommandeController;
 use App\Http\Controllers\Ventes\DemanderCodeAnnulationExceptionnelleController;
@@ -379,6 +411,7 @@ use App\Http\Controllers\Ventes\Precommandes\ModeRemisePrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\PreparationPrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\RemboursementPrecommandeController;
 use App\Http\Controllers\Ventes\Precommandes\RetraitPrecommandeController;
+use App\Http\Controllers\Ventes\ReceptionnerRetourCommandeVenteController;
 use App\Http\Controllers\Ventes\RechercherFactureAutreAgenceController;
 use App\Http\Controllers\Ventes\Regularisation\ConfirmerRegularisationVenteController;
 use App\Http\Controllers\Ventes\Regularisation\DemanderCodeRegularisationVenteController;
@@ -702,6 +735,10 @@ Route::prefix('backoffice')->group(function () {
             Route::post('ventes/{commande_vente}/statut/avancer', AvancerStatutVenteController::class)->name('ventes.statut.avancer');
             Route::post('ventes/{commande_vente}/statut/annuler', AnnulerStatutVenteController::class)->name('ventes.statut.annuler');
             Route::post('ventes/{commande_vente}/retour', EnregistrerRetourCommandeVenteController::class)->name('ventes.retour.store');
+            // Réception à l'agence d'un retour de livraison déclaré (ADR 0082).
+            Route::post('ventes/{commande_vente}/retours/{retour}/reception', ReceptionnerRetourCommandeVenteController::class)->name('ventes.retours.reception.store');
+            // Surplus refusé par le client à la réception : arrivée au site (ADR 0081, révision du 20/12/2026).
+            Route::post('ventes/{commande_vente}/surplus/{regularisation}/arrivee', ConfirmerArriveeSurplusVenteController::class)->name('ventes.surplus.arrivee.store');
             Route::get('ventes/{commande_vente}/annulation-exceptionnelle', ShowAnnulationExceptionnelleController::class)->name('ventes.annulation-exceptionnelle.show');
             Route::post('ventes/{commande_vente}/annulation-exceptionnelle/code', DemanderCodeAnnulationExceptionnelleController::class)->middleware('throttle:10,1')->name('ventes.annulation-exceptionnelle.code');
             Route::post('ventes/{commande_vente}/annulation-exceptionnelle', ConfirmerAnnulationExceptionnelleController::class)->middleware('throttle:10,1')->name('ventes.annulation-exceptionnelle.confirmer');
@@ -886,6 +923,8 @@ Route::prefix('backoffice')->group(function () {
             Route::get('produits/categories', IndexCategorieController::class)->name('produits.categories.index');
             Route::post('produits/categories', StoreCategorieController::class)->name('produits.categories.store');
             Route::put('produits/categories/{categorie}', UpdateCategorieController::class)->name('produits.categories.update');
+            // Aperçu de l'effet d'un changement de réglage ou de parent (ADR 0079, STK-014).
+            Route::get('produits/categories/{categorie}/apercu-sorties', ApercuSortiesCategorieController::class)->name('produits.categories.apercu-sorties');
             Route::patch('produits/categories/{categorie}/toggle', ToggleCategorieController::class)->name('produits.categories.toggle');
             Route::delete('produits/categories/{categorie}', DestroyCategorieController::class)->name('produits.categories.destroy');
 
@@ -934,6 +973,12 @@ Route::prefix('backoffice')->group(function () {
             Route::delete('produits/{produit}', DestroyProduitController::class)->name('produits.destroy');
             Route::post('produits/{produit}/ajuster-stock', AjusterStockProduitController::class)
                 ->name('produits.ajuster-stock');
+            // Ouverture de la valorisation au CUMP d'une variante (ADR 0079).
+            Route::post('produits/{produit}/variantes/{variante}/ouvrir-valorisation', OuvrirValorisationController::class)
+                ->name('produits.valorisation.ouvrir');
+            // Aperçu de l'effet d'un changement de catégorie sur les sorties (ADR 0079, STK-014).
+            Route::get('produits/{produit}/apercu-categorie', ApercuCategorieProduitController::class)
+                ->name('produits.apercu-categorie');
             Route::get('produits/{produit}/historique', HistoriqueProduitController::class)
                 ->name('produits.historique');
             Route::patch('produits/{produit}/archiver', ArchiverProduitController::class)
@@ -944,6 +989,36 @@ Route::prefix('backoffice')->group(function () {
                 ->name('produits.variantes.index');
             Route::put('produits/{produit}/variantes', BulkUpdateProduitVarianteController::class)
                 ->name('produits.variantes.bulk-update');
+
+            // Bons de sortie de stock vers un véhicule ou un usage interne (ADR 0079, lot 3).
+            Route::get('stock/sorties', IndexSortieStockController::class)->name('stock.sorties.index');
+            Route::post('stock/sorties/activer', ActiverSortiesStockController::class)->name('stock.sorties.activer');
+            Route::get('stock/sorties/create', CreateSortieStockController::class)->name('stock.sorties.create');
+            Route::post('stock/sorties', StoreSortieStockController::class)->name('stock.sorties.store');
+            Route::get('stock/sorties/{sortie}', ShowSortieStockController::class)->name('stock.sorties.show');
+            Route::get('stock/sorties/{sortie}/edit', EditSortieStockController::class)->name('stock.sorties.edit');
+            Route::put('stock/sorties/{sortie}', UpdateSortieStockController::class)->name('stock.sorties.update');
+            Route::patch('stock/sorties/{sortie}/valider', ValiderSortieStockController::class)->name('stock.sorties.valider');
+            Route::patch('stock/sorties/{sortie}/remettre', RemettreSortieStockController::class)->name('stock.sorties.remettre');
+            Route::patch('stock/sorties/{sortie}/annuler', AnnulerSortieStockController::class)->name('stock.sorties.annuler');
+            Route::post('stock/sorties/{sortie}/retours', StoreRetourSortieStockController::class)->name('stock.sorties.retours.store');
+            Route::get('stock/sorties/{sortie}/pdf', PdfSortieStockController::class)->name('stock.sorties.pdf');
+            // Onglet « Pièces » de la fiche véhicule (STK-068) : sorties remises vers ce véhicule.
+            Route::get('vehicules/{vehicule}/pieces', PiecesVehiculeController::class)->name('stock.sorties.pieces-vehicule');
+
+            // Transferts de stock entre sites (ADR 0079, lot 5) : indépendants du circuit des sorties.
+            Route::get('stock/transferts', IndexTransfertStockController::class)->name('stock.transferts.index');
+            Route::get('stock/transferts/create', CreateTransfertStockController::class)->name('stock.transferts.create');
+            Route::post('stock/transferts', StoreTransfertStockController::class)->name('stock.transferts.store');
+            Route::get('stock/transferts/{transfert}', ShowTransfertStockController::class)->name('stock.transferts.show');
+            Route::get('stock/transferts/{transfert}/edit', EditTransfertStockController::class)->name('stock.transferts.edit');
+            Route::put('stock/transferts/{transfert}', UpdateTransfertStockController::class)->name('stock.transferts.update');
+            Route::patch('stock/transferts/{transfert}/valider', ValiderTransfertStockController::class)->name('stock.transferts.valider');
+            Route::patch('stock/transferts/{transfert}/expedier', ExpedierTransfertStockController::class)->name('stock.transferts.expedier');
+            Route::patch('stock/transferts/{transfert}/receptionner', ReceptionnerTransfertStockController::class)->name('stock.transferts.receptionner');
+            Route::patch('stock/transferts/{transfert}/cloturer', CloturerTransfertStockController::class)->name('stock.transferts.cloturer');
+            Route::patch('stock/transferts/{transfert}/annuler', AnnulerTransfertStockController::class)->name('stock.transferts.annuler');
+            Route::get('stock/transferts/{transfert}/pdf', PdfTransfertStockController::class)->name('stock.transferts.pdf');
 
             // Galerie photo produit — indépendante du formulaire principal, cf.
             // Produits\Medias\*.
@@ -1418,6 +1493,11 @@ Route::prefix('backoffice')->group(function () {
 
             // Retour au site source de tout ou partie de la marchandise (ADR 0029)
             Route::post('logistique/{transfert_logistique}/retour', EnregistrerRetourTransfertController::class)->name('logistique.retour.store');
+
+            // Régularisation des écarts de réception et compensation (ADR 0081, REGUL-003, REGUL-005)
+            Route::post('logistique/{transfert_logistique}/ecarts/{part}/regularisations', DeciderRegularisationEcartController::class)->name('logistique.ecarts.regularisations.store');
+            Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/compensation', CompenserRegularisationEcartController::class)->name('logistique.regularisations.compensation.store');
+            Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/arrivee', ConfirmerArriveeSurplusController::class)->name('logistique.regularisations.arrivee.store');
 
             // Changement de destination d'un transfert parti (ADR 0077)
             Route::post('logistique/{transfert_logistique}/destination', ChangerDestinationTransfertController::class)->name('logistique.destination.update');

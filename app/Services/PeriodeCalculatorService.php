@@ -22,9 +22,12 @@ use App\Models\Parrain;
 use App\Models\Prestataire;
 use App\Models\Proprietaire;
 use App\Models\Site;
+use App\Models\SortieStock;
+use App\Models\SortieStockRetour;
 use App\Services\Commission\AgencePayeuseCommissionService;
 use App\Services\Commission\FicheSiteResponsableService;
 use App\Services\Comptabilite\ReportRetenuesService;
+use App\Services\Stock\RetenuesSortiesStockService;
 use App\Support\Fiches\BeneficiaireFiche;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -479,6 +482,16 @@ class PeriodeCalculatorService
                 ->selectRaw('COUNT(*) as n, SUM(montant) as s, MAX(updated_at) as m')->first();
         }
 
+        // Retenues des bons de sortie (ADR 0079) : prises en compte seulement quand il y en a, pour
+        // ne pas changer l'empreinte des périodes existantes (sinon toutes seraient recalculées).
+        // Empreinte de détection de changement, sans usage de sécurité.
+        $sorties = $periode->type === TypePeriodePaiement::PROPRIETAIRE
+            ? app(RetenuesSortiesStockService::class)->empreinte($periode)
+            : [];
+        if (collect($sorties)->contains(fn (?array $e) => (int) ($e['n'] ?? 0) > 0)) {
+            return hash('xxh128', json_encode([$commParts, $logParts, $depenses, $depensesVehicule, $sorties]));
+        }
+
         return md5(json_encode([$commParts, $logParts, $depenses, $depensesVehicule]));
     }
 
@@ -625,7 +638,13 @@ class PeriodeCalculatorService
             ->get()
             ->groupBy(fn ($d) => $d->vehiculeBeneficiaire?->proprietaire_id);
 
-        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->unique();
+        // Retenues des bons de sortie (ADR 0079, STK-060 à STK-064) : P-HF, un propriétaire qui n'a
+        // qu'une retenue en attente reçoit quand même sa fiche.
+        $retenues = app(RetenuesSortiesStockService::class)->pourPeriode($periode)->groupBy('proprietaire_id');
+        // Retours d'une pièce dont la retenue est déjà figée : compensés sur cette période (STK-065).
+        $retoursSorties = app(RetenuesSortiesStockService::class)->retoursACompenser($periode)->groupBy('sortie.proprietaire_id');
+
+        $proprietaireIds = $commParts->keys()->merge($logParts->keys())->merge($retenues->keys())->merge($retoursSorties->keys())->unique();
 
         $count = 0;
 
@@ -696,11 +715,40 @@ class PeriodeCalculatorService
                 ]);
             }
 
+            $siteRetenue = null;
+            foreach ($retenues->get($proprietaireId, collect()) as $sortie) {
+                $montant = app(RetenuesSortiesStockService::class)->montantRetenu($sortie);
+                if ($montant <= 0) {
+                    continue;
+                }
+                $lignes->push([
+                    'source_type' => SortieStock::class,
+                    'source_id' => $sortie->id,
+                    'type_ligne' => TypeLignePaiement::SORTIE_STOCK->value,
+                    'libelle' => "Sortie {$sortie->numero} — {$sortie->vehicule_immatriculation}",
+                    'montant' => -$montant,
+                    'ordre' => $ordre++,
+                ]);
+                $siteRetenue ??= $sortie->vehicule?->site_id;
+            }
+
+            foreach ($retoursSorties->get($proprietaireId, collect()) as $retour) {
+                $lignes->push([
+                    'source_type' => SortieStockRetour::class,
+                    'source_id' => $retour->id,
+                    'type_ligne' => TypeLignePaiement::SORTIE_STOCK_RETOUR->value,
+                    'libelle' => "Retour sortie {$retour->sortie->numero} — {$retour->sortie->vehicule_immatriculation}",
+                    'montant' => (float) $retour->montant,
+                    'ordre' => $ordre++,
+                ]);
+                $siteRetenue ??= $retour->sortie->vehicule?->site_id;
+            }
+
             if ($lignes->isEmpty()) {
                 continue;
             }
 
-            if ($this->prevoirFiche($periode, 'proprietaire', $proprietaireId, $proprietaire->nom_complet, $this->resolveSitePrincipal($montantParSite), $lignes)) {
+            if ($this->prevoirFiche($periode, 'proprietaire', $proprietaireId, $proprietaire->nom_complet, $this->resolveSitePrincipal($montantParSite) ?? $siteRetenue, $lignes)) {
                 $count++;
             }
         }
@@ -1080,8 +1128,7 @@ class PeriodeCalculatorService
         $figees = $this->figeesParBeneficiaire->get("{$type}:{$beneficiaireId}", collect());
         $estComplement = $figees->isNotEmpty();
 
-        $brut = (float) $lignes->where('montant', '>', 0)->sum('montant');
-        $deductions = abs((float) $lignes->where('montant', '<', 0)->sum('montant'));
+        ['brut' => $brut, 'deductions' => $deductions] = TypeLignePaiement::totaux($lignes);
         $net = $brut - $deductions;
         $aReporter = $net < 0 && ($estComplement || $reports->isNotEmpty()) ? round(-$net, 2) : 0.0;
 

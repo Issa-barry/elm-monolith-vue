@@ -11,6 +11,14 @@ export const MOTIFS_AUGMENTATION: MotifOption[] = [
     { label: 'Autre', value: 'autre' },
 ];
 
+/** Motifs d'inventaire seuls permis en diminution quand la catégorie du produit autorise une sortie
+ * (ADR 0079, STK-003 — DestinationsSortieService::MOTIFS_DIMINUTION_INVENTAIRE). */
+export const MOTIFS_DIMINUTION_INVENTAIRE: string[] = [
+    'perte',
+    'casse',
+    'correction_stock',
+];
+
 export const MOTIFS_DIMINUTION: MotifOption[] = [
     { label: 'Perte', value: 'perte' },
     { label: 'Casse', value: 'casse' },

@@ -435,6 +435,43 @@ class FrequenceCarburantTest extends TestCase
         $this->assertNull($blocages['VTE-131226-004']);
     }
 
+    private function resumeBlocage(): ?array
+    {
+        return $this->getJson(route('depenses.commandes-carburant', [
+            'vehicule_id' => $this->vehicule->id,
+            'date_depense' => '2026-12-13',
+            'site_id' => $this->site->id,
+        ]))->assertOk()->json('blocage_frequence');
+    }
+
+    public function test_la_liste_resume_le_blocage_quand_aucune_commande_n_est_selectionnable(): void
+    {
+        $c1 = $this->vente(['reference' => 'VTE-131226-001']);
+        $this->plein($c1);
+        $this->vente(['reference' => 'VTE-131226-002']);
+        $this->vente(['reference' => 'VTE-131226-003']);
+
+        $this->assertSame([
+            'cas' => 'precedent',
+            'message' => $this->blocagesListe()['VTE-131226-003'],
+            'plein' => ['date' => '13/12/2026', 'reference' => 'VTE-131226-001'],
+            'commandes' => 2,
+            'seuil' => 3,
+            'restantes' => 1,
+        ], $this->resumeBlocage());
+    }
+
+    public function test_la_liste_ne_resume_rien_si_une_commande_reste_selectionnable(): void
+    {
+        $c1 = $this->vente(['reference' => 'VTE-131226-001']);
+        $this->plein($c1);
+        $this->vente(['reference' => 'VTE-131226-002']);
+        $this->vente(['reference' => 'VTE-131226-003']);
+        $this->vente(['reference' => 'VTE-131226-004']);
+
+        $this->assertNull($this->resumeBlocage());
+    }
+
     public function test_la_liste_ne_bloque_rien_sans_plein(): void
     {
         $this->vente(['reference' => 'VTE-131226-001']);

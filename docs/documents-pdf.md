@@ -13,6 +13,8 @@ de ce modèle change tous les documents à la fois.
 | Bon de commande fournisseur | `GET /backoffice/achats/{achat}/pdf` (`achats.pdf`) | `BonCommandeAchatDocument` | `pdf/bon_commande_achat` |
 | Facture de vente | `GET /backoffice/factures/{facture_vente}/pdf` (`factures.pdf`) | `FactureVenteDocument` | `pdf/facture_vente` |
 | Bon de commande de vente | `GET /backoffice/ventes/{commande_vente}/pdf` (`ventes.pdf`) | `BonCommandeVenteDocument` | `pdf/bon_commande_vente` |
+| Bon de sortie de stock | `GET /backoffice/stock/sorties/{sortie}/pdf` (`stock.sorties.pdf`) | `BonSortieStockDocument` | `pdf/bon_sortie_stock` |
+| Bon de transfert de stock | `GET /backoffice/stock/transferts/{transfert}/pdf` (`stock.transferts.pdf`) | `BonTransfertStockDocument` | `pdf/bon_transfert_stock` |
 
 Les actions **Voir la facture** et **Voir le bon de commande** ouvrent le PDF dans un nouvel
 onglet (`target="_blank"`, `rel="noopener noreferrer"`), sur ordinateur comme sur mobile. Toutes
@@ -104,6 +106,7 @@ officiels diffèrent.
 | Bon de commande | Agence de livraison et agence payeuse ; fournisseur et agence du snapshot de validation (ACH-006) ; référence des lignes ; encadré de validation (règle de plafond appliquée), d'attente ou d'annulation (motif) ; date de génération. | `NON VALIDÉ`, `ANNULÉ` |
 | Facture de vente | Bloc CLIENT (seulement si un client est associé : nom, adresse, téléphone, email — champs vides masqués ; la fiche client ne porte ni raison sociale, ni RCCM, ni NIF) sur la même ligne que le bloc VÉHICULE ; sans client ni véhicule, aucun bloc ; n° de commande s'il diffère ; statut. Montants et quantités repris du métier, jamais recalculés : quantité ayant servi au dernier calcul de `total_ligne` (livrée, sinon chargée, sinon préparée, sinon demandée), prix du mode de tarification figé, `total_ligne`, `montant_net` (montant brut affiché seulement s'il diffère), encaissé (acomptes compris, « dont acomptes »), remboursé, reste à payer (sauf facture annulée), trop-perçu à rendre (ADR 0019). **Aucune TVA** : la vente n'en porte pas. | `ANNULÉE` |
 | Bon de commande de vente | Mêmes blocs CLIENT / VÉHICULE et même lecture des lignes que la facture de vente (`CommandeVenteDonneesDocument`, partagé par les deux) : quantité ayant servi au dernier calcul de `total_ligne`, prix du mode de tarification figé, `total_ligne` ; quantité commandée rappelée sous la désignation quand elle diffère (« Quantité commandée : 100 » après un chargement partiel ou un retour). Date de création, n° de commande, statut tel qu'affiché à l'écran (`statutAffichage()` : « Commissions à verser », « Retirée »…), date de remise prévue d'une précommande pas encore remise. Total = `total_commande` ; pas d'encaissement (il relève de la facture). **Aucune TVA**. Date de génération en pied. | `BROUILLON`, `ANNULÉE` (annulée ou annulée pour erreur de saisie), `RETOURNÉE` |
+| Bon de transfert de stock | Sites de départ et destinataire ; quantités demandée, expédiée et reçue ; motif d’écart par ligne ; encadré du reliquat clos, de la clôture « non reçu » ou de l’annulation (motif) ; emplacements de signature de l’expéditeur et du réceptionnaire. **Aucun montant** ([stock-transferts.md](stock-transferts.md)). | `NON VALIDÉ`, `ANNULÉ` |
 
 ## Téléchargement d'une facture de vente
 

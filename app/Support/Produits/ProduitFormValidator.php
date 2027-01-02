@@ -17,9 +17,10 @@ final class ProduitFormValidator
     public static function valider(Request $request, ?Produit $produit = null): array
     {
         $orgId = auth()->user()->organization_id;
-        // Variante par défaut du produit édité — exclue de la contrainte d'unicité ci-dessous
-        // (sinon une mise à jour qui ne touche pas au code-barres se rejetterait elle-même).
-        $varianteId = $produit?->variantePrincipale()->first()?->id;
+        // Variante dont le formulaire affiche le code-barres (variante par défaut, sinon première
+        // déclinaison) — exclue de la contrainte d'unicité ci-dessous, sinon une mise à jour qui
+        // ne touche pas au code-barres se rejetterait elle-même.
+        $varianteId = $produit?->varianteDuFormulaire()?->id;
 
         return $request->validate([
             'nom' => 'required|string|max:255',

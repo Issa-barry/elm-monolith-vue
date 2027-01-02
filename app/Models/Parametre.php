@@ -134,6 +134,13 @@ class Parametre extends Model
     public const CLE_VENTES_ANNULATION_EXCEPTIONNELLE_CONFIRMATION = 'ventes_annulation_exceptionnelle_confirmation';
 
     /**
+     * Retour de livraison (ADR 0082, RETREC-014) : le déclarant d'un retour peut-il le réceptionner
+     * lui-même ? Défaut NON (séparation des tâches, super administrateur compris). Modifiable
+     * uniquement avec `parametres.update` ET `ventes.receptionner_retour` ; chaque usage est tracé.
+     */
+    public const CLE_VENTES_RETOUR_RECEPTION_PAR_DECLARANT = 'ventes_retour_reception_par_declarant';
+
+    /**
      * Acompte des précommandes (ADR 0019, décision D6) — règles configurables par l'organisation,
      * jamais une permission ni un taux imposé : « acompte obligatoire » (oui/non) et taux saisi
      * librement. Obligatoire ⇒ taux strictement positif (1 à 100 %) ; non obligatoire ⇒ aucune somme
@@ -261,6 +268,7 @@ class Parametre extends Model
             self::CLE_DECLENCHEUR_COMMISSION_VENTE,
             self::CLE_DECLENCHEUR_COMMISSION_LOGISTIQUE,
             self::CLE_VENTES_ANNULATION_EXCEPTIONNELLE_CONFIRMATION,
+            self::CLE_VENTES_RETOUR_RECEPTION_PAR_DECLARANT,
             self::CLE_VENTES_PRECOMMANDE_ACOMPTE_OBLIGATOIRE,
             self::CLE_VENTES_PRECOMMANDE_ACOMPTE_MIN_PCT,
             self::CLE_LOGISTIQUE_APPROBATION_RECEPTION_OBLIGATOIRE,
@@ -568,6 +576,25 @@ class Parametre extends Model
             ],
         );
         Cache::forget(self::cacheKey($orgId, self::CLE_VENTES_ANNULATION_EXCEPTIONNELLE_CONFIRMATION));
+    }
+
+    public static function isVentesRetourReceptionParDeclarantAutorisee(string $orgId): bool
+    {
+        return (bool) self::get($orgId, self::CLE_VENTES_RETOUR_RECEPTION_PAR_DECLARANT, false);
+    }
+
+    public static function setVentesRetourReceptionParDeclarant(string $orgId, bool $valeur): void
+    {
+        static::updateOrCreate(
+            ['organization_id' => $orgId, 'cle' => self::CLE_VENTES_RETOUR_RECEPTION_PAR_DECLARANT],
+            [
+                'valeur' => $valeur ? '1' : '0',
+                'type' => self::TYPE_BOOLEAN,
+                'groupe' => self::GROUPE_VENTES,
+                'description' => 'Autoriser le déclarant d\'un retour de livraison à le réceptionner',
+            ],
+        );
+        Cache::forget(self::cacheKey($orgId, self::CLE_VENTES_RETOUR_RECEPTION_PAR_DECLARANT));
     }
 
     /**

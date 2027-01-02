@@ -62,6 +62,23 @@ final class FrequenceCarburantService
      */
     public function blocages(string $orgId, string $vehiculeId, Collection $commandes, ?string $exceptDepenseId = null, bool $verrouiller = false): array
     {
+        return array_map(
+            fn (array $d) => $d['message'],
+            $this->details($orgId, $vehiculeId, $commandes, $exceptDepenseId, $verrouiller),
+        );
+    }
+
+    /**
+     * Détail de chaque refus, pour l'affichage : `cas` vaut `precedent` (trop peu de commandes
+     * depuis le dernier plein) ou `suivant` (un plein déjà enregistré suit de trop près), `plein`
+     * est le plein en cause, `commandes` le nombre de commandes comptées entre ce plein et la
+     * commande, `restantes` celles qui manquent encore avant le prochain plein (cas `precedent`).
+     *
+     * @param  Collection<int, CommandeVente|TransfertLogistique>  $commandes
+     * @return array<string, array{cas: string, message: string, plein: array{date: string, reference: string}, commandes: int, seuil: int, restantes: int}>
+     */
+    public function details(string $orgId, string $vehiculeId, Collection $commandes, ?string $exceptDepenseId = null, bool $verrouiller = false): array
+    {
         if ($commandes->isEmpty() || ! RegleRavitaillement::actif($orgId)) {
             return [];
         }
@@ -86,20 +103,35 @@ final class FrequenceCarburantService
             ->get($vehiculeId, []);
         $seuil = RegleRavitaillement::seuil($orgId);
         $commandesTexte = fn (int $n) => $n.' commande'.($n > 1 ? 's' : '');
+        $plein = fn (array $p) => ['date' => $p['date'], 'reference' => $p['reference']];
 
-        $blocages = [];
+        $details = [];
         foreach ($voisins as $cle => $v) {
             if ($v['precedent'] !== null && ($faites = Compteur::compter($commandesVehicule, $v['precedent']['rang'], $v['rang'])) < $seuil) {
-                $blocages[$cle] = 'le véhicule doit faire encore '.$commandesTexte($seuil - $faites)
-                    .' avant son prochain plein (dernier plein le '.$v['precedent']['date'].' sur '.$v['precedent']['reference']
-                    .' ; '.$commandesTexte($seuil).' entre deux pleins).';
-            } elseif ($v['suivant'] !== null && Compteur::compter($commandesVehicule, $v['rang'], $v['suivant']['rang']) < $seuil) {
-                $blocages[$cle] = 'un plein est déjà enregistré le '.$v['suivant']['date'].' sur '.$v['suivant']['reference']
-                    .', moins de '.$commandesTexte($seuil).' après celle-ci.';
+                $details[$cle] = [
+                    'cas' => 'precedent',
+                    'message' => 'le véhicule doit faire encore '.$commandesTexte($seuil - $faites)
+                        .' avant son prochain plein (dernier plein le '.$v['precedent']['date'].' sur '.$v['precedent']['reference']
+                        .' ; '.$commandesTexte($seuil).' entre deux pleins).',
+                    'plein' => $plein($v['precedent']),
+                    'commandes' => $faites,
+                    'seuil' => $seuil,
+                    'restantes' => $seuil - $faites,
+                ];
+            } elseif ($v['suivant'] !== null && ($faites = Compteur::compter($commandesVehicule, $v['rang'], $v['suivant']['rang'])) < $seuil) {
+                $details[$cle] = [
+                    'cas' => 'suivant',
+                    'message' => 'un plein est déjà enregistré le '.$v['suivant']['date'].' sur '.$v['suivant']['reference']
+                        .', moins de '.$commandesTexte($seuil).' après celle-ci.',
+                    'plein' => $plein($v['suivant']),
+                    'commandes' => $faites,
+                    'seuil' => $seuil,
+                    'restantes' => 0,
+                ];
             }
         }
 
-        return $blocages;
+        return $details;
     }
 
     public function cleCommande(CommandeVente|TransfertLogistique $commande): string

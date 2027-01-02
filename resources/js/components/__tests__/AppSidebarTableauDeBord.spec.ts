@@ -87,8 +87,14 @@ function aPlat(liste: NavItem[]): (NavItem & { racine: NavItem })[] {
     return liste.flatMap((item) => parcourir(item, item));
 }
 
+const SOUS_MENU = 'Autres stats';
+
+/** Entrées de premier niveau du groupe, sous-menu « Autres stats » compris. */
+const racines = (liste: NavItem[]) => liste.filter((i) => i.group === GROUPE);
+
+/** Vues statistiques dans l'ordre du menu, sous-menu « Autres stats » déplié. */
 const tableauDeBord = (liste: NavItem[]) =>
-    liste.filter((i) => i.group === GROUPE);
+    racines(liste).flatMap((i) => (i.title === SOUS_MENU ? i.items! : [i]));
 
 describe('AppSidebar — convention « Stat- » du tableau de bord', () => {
     it('préfixe par « Stat- » toutes les entrées du groupe Tableau de bord', () => {
@@ -103,31 +109,52 @@ describe('AppSidebar — convention « Stat- » du tableau de bord', () => {
         }
     });
 
-    it('affiche Stat-Ventes, Stat-Commissions, Stat-Dépenses, Stat-Stock, Stat-RH puis Stat-Véhicules dans le Tableau de bord', () => {
-        const entrees = tableauDeBord(items(TOUT));
+    it('ne montre d’emblée que Stat-Ventes et Stat-Dépenses, les autres dans le sous-menu « Autres stats »', () => {
+        const liste = items(TOUT, {
+            ...TOUS_ACTIFS,
+            ecarts: true,
+            carburant_pneus: true,
+        });
+        const entrees = tableauDeBord(liste);
 
+        expect(racines(liste).map((e) => e.title)).toEqual([
+            'Stat-Ventes',
+            'Stat-Dépenses',
+            SOUS_MENU,
+        ]);
+        expect(racines(liste).every((e) => e.icon !== undefined)).toBe(true);
         expect(entrees.map((e) => e.title)).toEqual([
             'Stat-Ventes',
-            'Stat-Commissions',
             'Stat-Dépenses',
+            'Stat-Commissions',
             'Stat-Stock',
+            'Stat-Écarts',
             'Stat-RH',
             'Stat-Véhicules',
+            'Stat-Carburant & Pneus',
         ]);
         expect(entrees.map((e) => e.href)).toEqual([
             '/backoffice/dashboard',
-            '/backoffice/tableau-de-bord/commissions',
             '/backoffice/tableau-de-bord/depenses',
+            '/backoffice/tableau-de-bord/commissions',
             '/backoffice/tableau-de-bord/stock',
+            '/backoffice/tableau-de-bord/ecarts',
             '/backoffice/tableau-de-bord/rh',
             '/backoffice/tableau-de-bord/vehicules',
+            '/backoffice/tableau-de-bord/carburant-pneus',
         ]);
-        expect(entrees.every((e) => e.icon !== undefined)).toBe(true);
+    });
+
+    it('n’affiche pas « Autres stats » quand il serait vide', () => {
+        expect(
+            racines(items({ 'depenses.read': true })).map((e) => e.title),
+        ).toEqual(['Stat-Ventes', 'Stat-Dépenses']);
     });
 
     it('range toute entrée menant à une vue statistique dans le Tableau de bord, préfixée', () => {
-        const versStats = aPlat(items(TOUT)).filter((i) =>
-            estVueStatistique(i.href),
+        // « Autres stats » n'est pas une vue : seuls les liens sont vérifiés, pas les sous-menus.
+        const versStats = aPlat(items(TOUT)).filter(
+            (i) => !i.items?.length && estVueStatistique(i.href),
         );
 
         expect(versStats.length).toBeGreaterThan(0);
@@ -284,8 +311,8 @@ describe('AppSidebar — activation des tableaux de bord par organisation (ADR 0
     it('retire du menu chaque tableau désactivé, sans changer l’ordre des autres', () => {
         const ordre = [
             ['ventes', 'Stat-Ventes'],
-            ['commissions', 'Stat-Commissions'],
             ['depenses', 'Stat-Dépenses'],
+            ['commissions', 'Stat-Commissions'],
             ['stock', 'Stat-Stock'],
             ['rh', 'Stat-RH'],
             ['vehicules', 'Stat-Véhicules'],

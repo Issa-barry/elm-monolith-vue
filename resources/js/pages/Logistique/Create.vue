@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AlerteSurplusVehicule from '@/components/stock/AlerteSurplusVehicule.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -30,6 +31,8 @@ interface VehiculeOption {
     equipe_livraison_id: number | null;
     equipe_nom: string | null;
     capacites: CapaciteCategorie[];
+    /** Surplus non régularisé : véhicule sélectionnable mais refusé, avec la raison (ADR 0081). */
+    blocage_surplus?: string | null;
 }
 
 interface EquipeOption {
@@ -325,10 +328,26 @@ const canSubmit = computed(
         ) &&
         capaciteVehiculeConforme.value &&
         lignesDansLaLimiteDuStock.value &&
+        !vehiculeSelectionne.value?.blocage_surplus &&
         !form.processing,
 );
 
 // ── Soumission ────────────────────────────────────────────────────────────────
+
+// Erreurs des données reprises sans champ à l'écran (dates prévues, équipe, notes) : affichées dans
+// le bandeau, sinon un refus du serveur resterait invisible.
+const erreursSansChamp = computed(() =>
+    (
+        [
+            'date_depart_prevue',
+            'date_arrivee_prevue',
+            'equipe_livraison_id',
+            'notes',
+        ] as const
+    )
+        .map((champ) => form.errors[champ])
+        .filter((message): message is string => !!message),
+);
 
 function submit() {
     if (isEditing.value) {
@@ -390,6 +409,14 @@ function submit() {
                     class="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
                     Veuillez corriger les erreurs ci-dessous avant de soumettre.
+                    <p
+                        v-for="message in erreursSansChamp"
+                        :key="message"
+                        class="mt-1"
+                        data-testid="erreur-sans-champ"
+                    >
+                        {{ message }}
+                    </p>
                 </div>
 
                 <form
@@ -591,6 +618,9 @@ function submit() {
                             >
                                 {{ form.errors.vehicule_id }}
                             </p>
+                            <AlerteSurplusVehicule
+                                :message="vehiculeSelectionne?.blocage_surplus"
+                            />
                             <!-- Équipe masquée — alimentée automatiquement par le véhicule -->
                         </div>
 

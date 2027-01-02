@@ -1,6 +1,6 @@
 # Tableau de bord carburant et pneus (Stat-Carburant & Pneus)
 
-> **Statut** : en place (02/12/2026, V1) · Menu **Tableau de bord → Stat-Carburant & Pneus**
+> **Statut** : en place (02/12/2026, V1) · Menu **Tableau de bord → Autres stats → Stat-Carburant & Pneus**
 > (`/backoffice/tableau-de-bord/carburant-pneus`, route `dashboard.carburant-pneus`).
 
 Vue **strictement consultative** des dépenses de carburant et de pneus : elle lit la table

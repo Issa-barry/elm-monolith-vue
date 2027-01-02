@@ -103,9 +103,11 @@ même principe de barème dynamique au transfert logistique interne.
   - Écart de réception vs chargement : décision produit du 30/08/2026, la facture est
     **recalculée sur le réceptionné**, jamais figée au chargement — le client n'est jamais facturé
     au-delà de ce qu'il a accepté (garde-fou : refusé si le nouveau total tomberait sous ce qui est
-    déjà encaissé). Contrairement à l'écart de chargement, un écart de réception ne réajuste
+    déjà encaissé). Contrairement à l'écart de chargement, un manquant de réception ne réajuste
     **jamais** le stock physique — les unités refusées restent sorties du stock, leur sort
-    physique est traité hors de ce système.
+    physique est traité hors de ce système. Un surplus accepté par le client (plus que le chargé,
+    ADR 0081, D2 révisée le 17/12/2026) est facturé, commissionné et sort du stock du site à la
+    validation de la réception ([ecarts-logistiques.md](ecarts-logistiques.md), ECLOG-013).
   - Commission d'une commande à réception explicite : la validation de réception est son
     **unique** déclencheur, jamais conditionné au paramètre organisation
     `Parametre::getDeclencheurCommissionVente()` (qui ne régit plus que les commandes sans
@@ -173,7 +175,9 @@ même principe de barème dynamique au transfert logistique interne.
     monitoring traite `retourne` comme `annule` (aucune génération manquante relancée).
 - **COMM-023** (27/10/2026) — La commission Livreurs d'une vente va à l'**équipe qui a chargé**,
   figée sur la commande (`commandes_ventes.equipe_livraison_id`), même si l'équipe du véhicule est
-  remplacée ou supprimée avant le calcul. Cf. section « Équipe figée au chargement » plus bas.
+  remplacée ou supprimée avant le calcul. Cf. section « Équipe figée au chargement » plus bas. Même
+  règle pour un **transfert logistique** depuis le 02/01/2027, avec l'équipe du départ (ADR 0084,
+  TRL-010).
 - **COMM-024** (08/12/2026, [ADR 0078](adr/0078-commission-des-transferts-reservee-aux-produits-fabricables.md))
   — Sur un **transfert logistique**, seules les lignes de produits **Fabricable** ouvrent droit à
   commission, pour **tous** les bénéficiaires (propriétaire, équipe de livraison et parrain, site,
@@ -559,6 +563,17 @@ garde un choix unique.
   tombe dans l'une des périodes cochées (`CommissionPeriodeFilter`). Aucune case cochée = tous les
   statuts / toutes les périodes — sauf la période sur l'écran **Livreurs** : quinzaine en cours et
   quinzaines non soldées, « Toutes les périodes » étant un choix explicite (section dédiée plus bas).
+- **Même filtre Période sur les quatre listes** (15/12/2026) : « Toutes les périodes » (code
+  `toutes`, `CommissionPeriodeFilter::TOUTES`) est le premier choix sur Livreurs, Propriétaires,
+  Agences et Consultants ; il l'emporte sur les périodes cochées avec lui et reste coché au retour
+  de la page. Hors Livreurs, il équivaut à aucune case cochée. Les périodes sont proposées du plus
+  récent au plus ancien : quinzaines (« P1 du 01 au 15 Décembre 2026 ») pour livreurs, agences et
+  consultants, mois (« Décembre 2026 ») pour les propriétaires, payés au mois (décision du
+  15/12/2026 : pas de quinzaine sur l'écran Propriétaires).
+- **Fiches de règlement** (Comptabilité > Paiements livreurs / propriétaires / salariés /
+  parrains, 15/12/2026) : le filtre Période affiche le même libellé (`PaiementPeriode::libelle()`),
+  et non plus la référence `PAY-…` ; il filtre toujours sur la période choisie (`periode_id`). La page suit
+  l'en-tête standard (Exporter, Filtres) ; l'Agence est le champ `site_id` du tiroir.
 - **Même périmètre partout** : les dépenses déduites (`date_depense`), la fiche proposée au bouton
   Payer (`FichePayableResolver`) et les exports Excel/PDF utilisent exactement les mêmes périodes
   que la liste.
@@ -1007,8 +1022,8 @@ passer. Une organisation peut désormais désactiver ce contrôle si elle ne le 
   vérité du montant/partage d'une commission logistique. Une organisation ayant déjà enregistré
   une valeur pour cette clé garde sa ligne `parametres` orpheline en base (jamais nettoyée
   automatiquement, aucune donnée métier n'en dépendait).
-- **Si `true` (défaut)** : rien ne change — un administrateur (`super_admin`/`admin_entreprise`)
-  doit toujours cliquer explicitement « Approuver la réception » (`ReceptionValidationAdminController`
+- **Si `true` (défaut)** : rien ne change — un utilisateur qui a `logistique.approuver_reception`
+  (`admin_entreprise` par défaut, ADR 0084) doit toujours cliquer explicitement « Approuver la réception » (`ReceptionValidationAdminController`
   / `Api\Backoffice\Logistique\ValidationAdminController::handleAccord()`).
 - **Si `false`** : `TransfertLogistiqueService::avancerStatut()` — point d'entrée UNIQUE des
   transitions de statut, partagé par le contrôleur web (`TransfertStatutController`) et l'API
@@ -1737,6 +1752,19 @@ paiement groupé, sur toutes les fiches (livreurs, propriétaires, sites, consul
   dépassent les gains n'est pas due (montant net 0) et reporte le solde (`report_a_deduire`) sur la
   prochaine fiche du bénéficiaire, dans la même période si possible, sinon la suivante (ligne
   « Report de déduction »). Jamais imputé deux fois.
+- **Net négatif d'une fiche ordinaire** (18/12/2026, ADR 0079 STK-066) : même report, posé à la
+  **validation de la période** (la fiche reste recalculable tant que la période est ouverte) ; la
+  fiche passe « Payée » sans rien à payer. Paie des salariés non concernée.
+- **Écriture de la fiche validée** : D charge = brut ; C dette = net (ligne omise si le net est
+  nul) ; C avance (467130 pour un propriétaire) = **déductions appliquées** (brut − net). La part
+  reportée reste au débit de l'avance jusqu'à la fiche qui l'impute. Une fiche sans gain ni net
+  n'écrit aucune pièce. Avant, une fiche dont les déductions atteignaient le brut produisait une
+  pièce déséquilibrée, refusée (fiche validée sans écriture).
+- **Retour de pièce après une retenue figée** (19/12/2026, ADR 0079 STK-065,
+  [stock-sorties.md](stock-sorties.md) SOR-027) : ligne « Retour de sortie de stock », positive,
+  qui **réduit les déductions** sans entrer dans le brut. Si les retours l'emportent, les
+  déductions sont négatives, le net dépasse le brut et l'écriture **débite** l'avance de la
+  différence (aucune charge si le brut est nul) ; même règle pour la régularisation de clôture.
 - Les fiches des périodes déjà validées ont reçu `validated_at` = validation de leur période
   (reprise non destructive).
 - Tests : `tests/Feature/Comptabilite/FicheFigeeEtComplementaireTest.php`.
@@ -1985,8 +2013,17 @@ de partage qu'à partir de sa création, et une relance partielle se fait à la 
 - **Groupe de commission.** Le `CommissionGroupe` du véhicule reste la cible ; ses membres ne sont
   resynchronisés que depuis l'équipe actuelle, jamais depuis une ancienne équipe figée
   (`CommissionGroupeSyncService::groupeEquipeLivraisonVehicule()`).
-- **Hors périmètre.** Transferts logistiques (équipe actuelle du véhicule, inchangé) ; affichage
-  du livreur sur la fiche commande (toujours l'équipe actuelle du véhicule).
+- **Transferts logistiques** (02/01/2027, [ADR 0084](adr/0084-circuit-unique-de-transfert-entre-sites.md),
+  TRL-010). Le départ fige l'équipe du véhicule (`transferts_logistiques.equipe_livraison_id`,
+  `equipe_figee_at`) ; la commission est calculée sur elle
+  (`TransfertLogistique::equipeLivraisonPourCommission()`), même supprimée ou passée à un autre
+  véhicule. Transfert parti avant cette règle, ou véhicule sans équipe au départ : équipe actuelle
+  du véhicule.
+- **Clôture d'un transfert.** Le dernier versement d'une commission clôture le transfert approuvé
+  dont aucun écart n'attend de traitement (TRL-026 à TRL-029, `ClotureTransfertService`). Jamais pour
+  un transfert approuvé avant cette règle.
+- **Hors périmètre.** Affichage du livreur sur la fiche commande (toujours l'équipe actuelle du
+  véhicule).
 - **Régularisation d'une commande antérieure.** Renseigner `equipe_livraison_id` avec l'équipe
   qui a chargé (équipe dont `created_at` ≤ `chargement_valide_at` < `deleted_at`), puis « Relancer
   la génération » depuis la fiche commande : la part Livreurs est créée à la date d'origine.

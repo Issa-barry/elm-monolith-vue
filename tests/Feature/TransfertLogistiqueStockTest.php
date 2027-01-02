@@ -209,12 +209,12 @@ class TransfertLogistiqueStockTest extends TestCase
         $this->seedStock($this->siteDestination, 0);
         $variante = $this->produit->variantePrincipale()->first();
 
-        $transfert = $this->makeTransfertEnChargement(1700);
+        // Depuis l'ADR 0081 (D3), la réception est bornée au chargé : 1 719 chargés, 1 700 d'abord saisis.
+        $transfert = $this->makeTransfertEnChargement(1719);
         TransfertLogistiqueService::avancerStatut($transfert);
         $this->receptionner($transfert, 1700);
 
-        MouvementStockService::supprimerEntreeDestination($transfert->fresh());
-        $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+        TransfertLogistiqueService::invaliderReception($transfert, null);
         $this->assertEquals(0, $this->stockDe($this->siteDestination));
 
         $this->receptionner($transfert, 1719);
@@ -229,7 +229,7 @@ class TransfertLogistiqueStockTest extends TestCase
         $this->assertCount(1, $actives);
         $this->assertEquals(1719, $actives->first()->quantite);
         $this->assertEquals(1, $actives->first()->occurrence);
-        $this->assertEquals(300, $this->stockDe($this->siteSource));
+        $this->assertEquals(281, $this->stockDe($this->siteSource));
     }
 
     public function test_deux_invalidations_successives_puis_reception(): void
@@ -242,8 +242,7 @@ class TransfertLogistiqueStockTest extends TestCase
 
         foreach ([30, 28] as $recue) {
             $this->receptionner($transfert, $recue);
-            MouvementStockService::supprimerEntreeDestination($transfert->fresh());
-            $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+            TransfertLogistiqueService::invaliderReception($transfert, null);
             $this->assertEquals(10, $this->stockDe($this->siteDestination));
         }
 
@@ -294,8 +293,7 @@ class TransfertLogistiqueStockTest extends TestCase
         );
         $this->assertEquals(10, $this->stockDe($this->siteDestination));
 
-        MouvementStockService::supprimerEntreeDestination($transfert->fresh());
-        $transfert->fresh()->update(['statut' => StatutTransfert::TRANSIT->value, 'date_arrivee_reelle' => null]);
+        TransfertLogistiqueService::invaliderReception($transfert, null);
         $this->assertEquals(-20, $this->stockDe($this->siteDestination));
 
         $this->receptionner($transfert, 28);

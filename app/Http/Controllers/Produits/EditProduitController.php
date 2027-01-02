@@ -26,7 +26,9 @@ class EditProduitController extends Controller
         $this->authorize('update', $produit);
 
         $produit->load(['variantes.valeurs.option', 'medias']);
-        $variantePrincipale = $produit->variantes->firstWhere('is_default', true) ?? $produit->variantes->first();
+        // Même variante que celle à laquelle ProduitService::mettreAJourSimple() compare les
+        // valeurs renvoyées par ce formulaire (produit à plusieurs déclinaisons).
+        $variantePrincipale = $produit->varianteDuFormulaire();
         $orgId = $produit->organization_id;
 
         return Inertia::render('Produits/Edit', [

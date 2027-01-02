@@ -9,24 +9,36 @@ use Illuminate\Contracts\Database\Query\Builder;
  * Filtre "Période" des listes de commissions (Livreurs, Propriétaires, Agences, Consultants) :
  * l'utilisateur peut cocher UNE ou PLUSIEURS périodes (décision produit du 18/10/2026). Plusieurs
  * périodes s'unissent — une ligne est retenue dès que sa date tombe dans l'une d'elles, jamais
- * une intersection. Aucune sélection = toutes les périodes.
+ * une intersection. Aucune sélection = toutes les périodes, sauf sur l'écran des livreurs dont la
+ * vue par défaut est PerimetreParDefautLivreurs.
+ *
+ * « Toutes les périodes » (self::TOUTES) est aussi un choix explicite du filtre, proposé sur les
+ * quatre listes comme sur celle des livreurs : il l'emporte sur les périodes cochées avec lui.
  *
  * Le même jeu de codes alimente la liste, les dépenses déduites, la fiche payable et les exports :
  * jamais une période appliquée aux commissions et une autre aux dépenses.
  */
 class CommissionPeriodeFilter
 {
+    /** Code du choix « Toutes les périodes ». */
+    public const TOUTES = 'toutes';
+
     private const FORMAT_CODE = '/^\d{4}-\d{2}-(P1|P2|M)$/';
 
     /**
      * Normalise ?periode=2026-09-P1 (scalaire historique, liens et vues enregistrées) comme
      * ?periode[]=2026-09-P1&periode[]=2026-09-P2 (DataFilters) en tableau de codes valides,
      * sans doublon. Un code mal formé est écarté, jamais transmis à dateRangeForCode().
+     * « Toutes les périodes » cochée : aucune restriction.
      *
      * @return array<int, string>
      */
     public static function normaliserCodes(array|string|null $input): array
     {
+        if (self::toutesChoisie($input)) {
+            return [];
+        }
+
         return collect(is_array($input) ? $input : [$input])
             ->filter(fn ($code) => is_string($code))
             ->map(fn (string $code) => trim($code))
@@ -34,6 +46,22 @@ class CommissionPeriodeFilter
             ->unique()
             ->values()
             ->all();
+    }
+
+    public static function toutesChoisie(array|string|null $input): bool
+    {
+        return in_array(self::TOUTES, is_array($input) ? $input : [$input], true);
+    }
+
+    /**
+     * Sélection restituée à la page pour que le filtre reflète la requête : [TOUTES] si
+     * « Toutes les périodes » est cochée, sinon les codes valides.
+     *
+     * @return array<int, string>
+     */
+    public static function selection(array|string|null $input): array
+    {
+        return self::toutesChoisie($input) ? [self::TOUTES] : self::normaliserCodes($input);
     }
 
     /**

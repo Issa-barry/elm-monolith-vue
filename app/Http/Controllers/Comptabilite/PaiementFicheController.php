@@ -109,7 +109,9 @@ class PaiementFicheController extends Controller
             'periodes' => PaiementPeriode::forOrg($orgId)
                 ->where('type', $type)
                 ->orderByDesc('date_debut')
-                ->get(['id', 'reference']),
+                ->select(['id', 'reference', 'date_debut', 'date_fin'])
+                ->get()
+                ->map(fn (PaiementPeriode $p) => ['id' => $p->id, 'reference' => $p->reference, 'label' => $p->libelle()]),
             'statuts' => StatutFichePaiement::options(),
             'filters' => $filters,
             'stats' => [

@@ -143,9 +143,13 @@ existante n'est pas recréée.
 | Déclencheur | push sur `pre-prod` | fin **réussie** de `auto-release` sur `production` |
 | Environnement GitHub (secrets) | `formation_elm` | `production_elm` |
 | Exécutions simultanées | une à la fois (`formation-deploy`) | une à la fois (`production-admin-deploy`) |
-| Lancement manuel | oui | oui |
+| Lancement manuel | oui | oui, branche `production` uniquement |
+| Échec réseau SSH avant toute action | une relance automatique | une relance automatique |
 
-Les étapes sont identiques ([hostinger.md](../deploiement/hostinger.md#ce-que-fait-le-déploiement-automatique)).
+Les étapes sont identiques ([hostinger.md](../deploiement/hostinger.md#ce-que-fait-le-déploiement-automatique)) ;
+la connexion SSH passe par `.github/scripts/hostinger-ssh-config.sh` et
+`hostinger-ssh-check.sh`, testés par `bash .github/scripts/tests/hostinger-ssh.test.sh` (en
+local, hors CI).
 Les tests ne sont **pas** relancés au déploiement : ils ont tourné sur la pull request.
 
 Particularités de `deploy-hostinger-admin.yml` :
@@ -154,7 +158,9 @@ Particularités de `deploy-hostinger-admin.yml` :
   par défaut du dépôt (**`main`**). Une modification de ce workflow ne prend effet qu'une fois
   arrivée sur `main`.
 - En lancement manuel, il déploie la branche choisie dans « Run workflow » (par défaut `main`) :
-  choisir **`production`**.
+  choisir **`production`**. Toute autre branche est refusée dès la première étape, une fois cette
+  version du workflow arrivée sur `main` (d'ici là, `main` exécute son ancienne version, sans ce
+  contrôle).
 
 ## Secrets et variables
 
@@ -163,9 +169,9 @@ environnement).
 
 | Nom | Type | Utilisé par |
 |---|---|---|
-| `HOSTINGER_ADMIN_HOST`, `_SSH_PORT`, `_SSH_USER`, `_SSH_PRIVATE_KEY`, `_DEPLOY_PATH` | secrets de l'environnement `production_elm` | `deploy-hostinger-admin.yml` |
-| `HOSTINGER_FORMATION_HOST`, `_SSH_PORT`, `_SSH_USER`, `_SSH_PRIVATE_KEY`, `_DEPLOY_PATH` | secrets de l'environnement `formation_elm` | `deploy-hostinger-formation.yml` |
-| `GITHUB_TOKEN` | fourni par GitHub | `auto-release.yml` (tags, release), `tests.yml` (recherche de l'artefact `phpunit-passed-*`) |
+| `HOSTINGER_ADMIN_HOST`, `_SSH_PORT`, `_SSH_USER`, `_SSH_PRIVATE_KEY`, `_DEPLOY_PATH`, `_KNOWN_HOSTS` | secrets de l'environnement `production_elm` | `deploy-hostinger-admin.yml` |
+| `HOSTINGER_FORMATION_HOST`, `_SSH_PORT`, `_SSH_USER`, `_SSH_PRIVATE_KEY`, `_DEPLOY_PATH`, `_KNOWN_HOSTS` | secrets de l'environnement `formation_elm` | `deploy-hostinger-formation.yml` |
+| `GITHUB_TOKEN` | fourni par GitHub | `auto-release.yml` (tags, release), `tests.yml` (recherche de l'artefact `phpunit-passed-*`), déploiements Hostinger (`actions: write`, pour la relance automatique) |
 
 ## Hors GitHub Actions
 

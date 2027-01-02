@@ -10,6 +10,7 @@ use App\Services\Search\Providers\ContactSearchProvider;
 use App\Services\Search\Providers\FactureVenteSearchProvider;
 use App\Services\Search\Providers\LivreurSearchProvider;
 use App\Services\Search\Providers\ProprietaireSearchProvider;
+use App\Services\Search\Providers\TransfertLogistiqueSearchProvider;
 use App\Services\Search\Providers\VehiculeSearchProvider;
 
 class GlobalSearchService
@@ -33,6 +34,7 @@ class GlobalSearchService
             new ClientSearchProvider,
             new CommandeVenteSearchProvider,
             new FactureVenteSearchProvider,
+            new TransfertLogistiqueSearchProvider,
             new VehiculeSearchProvider,
             new ProprietaireSearchProvider,
             new LivreurSearchProvider,

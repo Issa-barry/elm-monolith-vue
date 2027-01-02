@@ -8,6 +8,7 @@ use App\Models\VarianteStock;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\HasProduitVariante;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\TestCase;
 
 /**
@@ -34,6 +35,7 @@ use Tests\TestCase;
 class VarianteStockConcurrenceTest extends TestCase
 {
     use HasProduitVariante;
+    use UtiliseUneBaseDeConcurrenceTemporaire;
 
     private const CONNECTION = 'mysql_testing';
 
@@ -44,6 +46,7 @@ class VarianteStockConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         if (! $this->mysqlTestingDisponible()) {
             $this->markTestSkipped(

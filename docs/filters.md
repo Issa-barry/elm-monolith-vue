@@ -366,8 +366,8 @@ Pour ajouter des contrôles directement dans la barre (hors drawer) :
 Deux façons de placer le bouton **Filtres** dans l'en-tête de page, à côté de « Nouveau » :
 
 - **`trigger-only`** — tous les champs vont dans le tiroir et la page n'a pas de barre de filtres
-  (Produits, Supports…). Ventes ajoute `quick-bar` : ses champs `inline` vont dans la barre rapide
-  du tableau (cf. « Barre rapide du tableau »).
+  (Produits, Supports…). Ventes et Stock ajoutent `quick-bar` : leurs champs `inline` vont dans la
+  barre rapide du tableau (cf. « Barre rapide du tableau »).
 - **`triggerTarget`** — la page garde des champs directement dans la barre (`inline: true`) **et** déplace
   le bouton **Filtres** (donc le tiroir des champs sans `inline`) dans l'en-tête. C'est **une seule instance**
   de `DataFilters` : le bouton est simplement téléporté (`<Teleport>`), l'état reste partagé. Le bouton
@@ -400,9 +400,11 @@ const filtresHote = ref<HTMLElement | null>(null)
 
 ## Barre rapide du tableau (`QuickFilters.vue` + `quick-bar`)
 
-Mise en place le 25/10/2026 sur la liste **Ventes** (`/backoffice/ventes`) uniquement, en première
-étape. Distribution et Précommandes, servies par la même page, gardent tous leurs critères dans le
-panneau.
+Mise en place le 25/10/2026 sur la liste **Ventes** (`/backoffice/ventes`), en première étape.
+Distribution et Précommandes, servies par la même page, gardent tous leurs critères dans le
+panneau. Étendue le 25/12/2026, à la demande explicite du propriétaire du produit, au **Stock**
+(`/backoffice/produits/stock`), qui reprend le tableau des Ventes (mêmes composants `QuickFilters`
+et `DataTable`, lignes alternées, pagination PrimeVue côté serveur) ; seuls les champs changent.
 
 ```
 ┌ carte du tableau ───────────────────────────────────────────────────────────────┐
@@ -426,6 +428,11 @@ panneau.
   croix d'un champ n'efface que ce champ ; « Effacer » vide la barre et garde le panneau.
 - Aucun filtrage local : sur Ventes, la recherche mobile passe aussi par `recherche` côté serveur.
   Le panneau reste dans la barre mobile, à côté de la recherche.
+- Champs de la barre : texte (saisie différée) ou liste `select` / `multi-select` (appliquée dès le
+  choix, `FilterMultiSelect` ouvert dans la page pour ne pas être coupé par le cadre du tableau).
+  Toutes les options cochées valent « aucun filtre ». Une liste `disabled` est verrouillée (Agence
+  imposée par le serveur). Une Agence déclarée comme champ `site_ids` (Stock) remplace le
+  sélecteur générique du panneau (`hide-agence-selector`) et n'est jamais comptée deux fois.
 - La recherche s'appelle **`recherche`**, jamais `search`. Elle est traitée par le contrôleur sur les
   champs métier, dans un seul `OR` regroupé qui n'élargit jamais le périmètre (organisation,
   agences, nature de la liste).
@@ -433,6 +440,7 @@ panneau.
 | Liste | Recherche (`recherche`) | Filtres rapides | Panneau « Filtres » |
 |---|---|---|---|
 | Ventes | référence, client (nom, téléphone), véhicule (nom, immatriculation), livreur de l'équipe (nom, téléphone) | `numero_commande` (référence de la vente), `livreur`, `vehicule` | Agence (`site_ids[]`), Statut commande, Statut facture, Statut commission, Période, Propriétaire, Client |
+| Stock | produit, SKU, code-barres, variante (valeurs d'options), agence (nom, code), catégorie | Agence (`site_ids[]`, liste multiple, verrouillée hors vision toutes agences), `search` (Produit ou SKU, champ historique), `categorie_id` (liste) | État du stock |
 
 ```vue
 <ListPageActions>

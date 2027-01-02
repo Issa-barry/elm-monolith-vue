@@ -4,6 +4,8 @@ export interface StockRow {
     image_url: string | null;
     categorie_id: string | null;
     categorie_nom: string | null;
+    /** Circuit des sorties activé et catégorie qui autorise une sortie : diminution pour motif d'inventaire seulement (ADR 0079, STK-003). */
+    diminution_inventaire_seulement: boolean;
     variante_id: string;
     variante_libelle: string;
     is_default: boolean;

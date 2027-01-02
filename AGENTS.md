@@ -23,26 +23,34 @@ Contrôlés en CI par `npm run lint:standards` (une violation bloque la pull req
 5. Un filtre `type: 'date-range'` ou une liste de périodes codée en dur : utiliser
    `type: 'period'` et le moteur `Periode` côté serveur (ADR 0057).
 6. Une copie locale de `formatGNF` dans un `.vue` : importer celle de `@/lib/utils`.
+7. Un astérisque de champ obligatoire écrit à la main : utiliser `<Label required>` ou
+   `<IndicateurObligatoire />`, avec `required` / `aria-required` sur le champ (standard A13). Tout
+   nouveau formulaire l'applique.
 
 Vérifiés en revue de code ou par PHPUnit :
 
-7. Calculer des bornes de période hors de `App\Support\Periodes\Periode`.
-8. Un contrôleur avec une autre méthode publique que `__invoke()` (hors constructeur et
+8. Calculer des bornes de période hors de `App\Support\Periodes\Periode`.
+9. Un contrôleur avec une autre méthode publique que `__invoke()` (hors constructeur et
    `middleware()`), un contrôleur qui appelle un autre contrôleur, ou un nouveau service à la
    racine de `app/Services/` (`OrganisationArchitectureTest`, section B7 du document des
    standards).
-9. Une vue PDF de facture ou de bon avec son propre HTML/CSS : utiliser `<x-pdf.document>`.
-10. Une action (créer, modifier, supprimer, valider…) visible sans `can('…')` correspondant
+10. Une vue PDF de facture ou de bon avec son propre HTML/CSS : utiliser `<x-pdf.document>`.
+11. Une action (créer, modifier, supprimer, valider…) visible sans `can('…')` correspondant
     exactement à la permission serveur.
-11. Une règle métier contrôlée seulement dans le front : le serveur fait foi.
-12. Une carte ou un bloc ajouté à un écran sans demande explicite.
-13. Un mot de passe, jeton, clé ou numéro de téléphone réel dans le dépôt (il est public).
+12. Une règle métier contrôlée seulement dans le front : le serveur fait foi.
+13. Une carte ou un bloc ajouté à un écran sans demande explicite.
+14. Un mot de passe, jeton, clé ou numéro de téléphone réel dans le dépôt (il est public).
+15. Écart de quantité logistique (chargement, réception ; web, API, applications) qualifié par
+    plusieurs motifs choisis, par une répartition manuelle ou par un commentaire par ligne : un seul
+    motif choisi par ligne, sans commentaire obligatoire pour « Autre », et un commentaire général
+    facultatif par opération (ADR 0081, D8 et ECLOG-005 révisées le 20/12/2026 ; section A11 du
+    document des standards). Le serveur refuse plusieurs motifs : ne jamais relâcher ce contrôle.
 
 ## Échappatoires
 
 `ui-standard-ignore-file` (avec une courte justification) désactive les contrôles 1, 2 et 4 pour
 un fichier. `periode-standard-ignore: <raison>` désactive le contrôle 5 (dérogation à documenter
-dans `docs/periodes.md`). Rien ne désactive les contrôles 3 et 6.
+dans `docs/periodes.md`). Rien ne désactive les contrôles 3, 6 et 7.
 
 ## Avant de livrer
 

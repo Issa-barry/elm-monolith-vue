@@ -518,8 +518,13 @@ class CommandeVenteStatutTest extends TestCase
         // 1 × prix_vente_snapshot (2000) = 2000, pas 4000 (basé sur la quantité demandée)
         $this->assertEquals(2000, (float) $freshLigne->total_ligne);
         $this->assertEquals(2000, (float) $freshCommande->total_commande);
-        // Journal : la quantité réellement chargée, pas la demandée.
-        $this->assertSame(['quantite' => 1], $commande->activites()->where('action', 'chargement_valide')->firstOrFail()->details);
+        // Journal : la quantité réellement chargée, pas la demandée, avec le détail figé du produit,
+        // du motif et du montant recalculé (traçabilité des étapes du 17/12/2026).
+        $details = $commande->activites()->where('action', 'chargement_valide')->sole()->details;
+        $this->assertSame(1, $details['quantite']);
+        $this->assertSame([2, 1, -1], [$details['lignes'][0]['reference'], $details['lignes'][0]['quantite'], $details['lignes'][0]['ecart']]);
+        $this->assertSame('Casse', $details['lignes'][0]['motifs'][0]['commentaire']);
+        $this->assertEquals([4000, 2000], [$details['montant_avant'], $details['montant_apres']]);
 
         $this->assertDatabaseHas('factures_ventes', [
             'commande_vente_id' => $commande->id,

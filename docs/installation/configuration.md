@@ -68,7 +68,7 @@ ou constatée dans les modèles.
 | `DB_DATABASE` | Nom de la base | oui | texte | Local : au choix ; E2E : `elm_monolithe_e2e` ; tests : `:memory:` |
 | `DB_USERNAME`, `DB_PASSWORD` | Identifiants | oui | secret | Laragon : `root` sans mot de passe |
 | `DB_CHARSET`, `DB_COLLATION` | Encodage | non | `utf8mb4`, `utf8mb4_unicode_ci` | — |
-| `DB_TESTING_*` | Base MySQL des tests de concurrence (`*ConcurrenceTest.php`) | non | défaut : base `elm_monolithe_concurrency_test` sur le MySQL de `DB_HOST` | Tests seulement |
+| `DB_TESTING_*` | Serveur MySQL des tests de concurrence (`*ConcurrenceTest.php`) : hôte, port, compte (droit de créer une base). La base elle-même est temporaire, créée et supprimée par chaque classe de test ; `DB_TESTING_CONCURRENCY_DATABASE` ne sert plus qu'aux commandes manuelles | non | défaut : MySQL de `DB_HOST` | Tests seulement |
 
 Garde-fou : quand `APP_ENV=testing`, `bootstrap/app.php` refuse de démarrer si la base n'est pas
 SQLite en mémoire ([tests.md](../developpement/tests.md)).

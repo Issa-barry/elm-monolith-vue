@@ -128,3 +128,67 @@ describe('PrecommandeActions — emplacement des actions', () => {
         fiche.unmount();
     });
 });
+
+describe('PrecommandeActions — véhicule bloqué par un surplus', () => {
+    it('le véhicule se choisit, le blocage s’affiche et le passage en livraison est désactivé', async () => {
+        largeurEcran(false);
+        const fiche = mount(PrecommandeActions, {
+            props: {
+                commandeId: 'c1',
+                reference: 'VTE-051026-003',
+                statut: 'preparee',
+                precommande: {
+                    ...precommande,
+                    vehicules_livraison: [
+                        {
+                            id: 'v1',
+                            nom: 'Camion 1',
+                            blocage_surplus: 'Chargement impossible : surplus',
+                        },
+                        { id: 'v2', nom: 'Camion 2', blocage_surplus: null },
+                    ],
+                },
+            },
+            global: {
+                stubs: {
+                    Dialog: {
+                        props: ['visible'],
+                        template:
+                            '<div v-if="visible"><slot /><slot name="footer" /></div>',
+                    },
+                    PaymentCard: true,
+                    Select: {
+                        name: 'Select',
+                        props: ['modelValue', 'options'],
+                        emits: ['update:modelValue'],
+                        template: '<div />',
+                    },
+                },
+            },
+        });
+        await fiche
+            .get('[data-testid="precommande-changer-mode"]')
+            .trigger('click');
+        const select = fiche.getComponent({ name: 'Select' });
+        const valider = () =>
+            fiche
+                .findAll('button')
+                .filter((b) => b.text() === 'Passer en livraison')
+                .at(-1)!;
+
+        select.vm.$emit('update:modelValue', 'v1');
+        await nextTick();
+        expect(
+            fiche.get('[data-testid="blocage-surplus-vehicule"]').text(),
+        ).toContain('Chargement impossible : surplus');
+        expect(valider().attributes('disabled')).toBeDefined();
+
+        select.vm.$emit('update:modelValue', 'v2');
+        await nextTick();
+        expect(
+            fiche.find('[data-testid="blocage-surplus-vehicule"]').exists(),
+        ).toBe(false);
+        expect(valider().attributes('disabled')).toBeUndefined();
+        fiche.unmount();
+    });
+});

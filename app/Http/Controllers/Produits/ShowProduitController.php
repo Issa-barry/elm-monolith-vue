@@ -12,10 +12,14 @@ use App\Models\Site;
 use App\Models\VarianteStock;
 use App\Services\DroitAjustementStockService;
 use App\Services\MouvementStockMotifService;
+use App\Services\Stock\DestinationsSortieService;
 use App\Services\StockStatutService;
 use App\Support\Produits\ProduitFormOptions;
 use App\Support\Produits\ProduitModificationsHistory;
 use App\Support\Produits\ProduitVarianteOptionsFormatter;
+use App\Support\Stock\EtatStock;
+use App\Support\Stock\Valorisation\PresentationValorisation;
+use App\Support\Ventes\MisesDeCoteRetours;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -47,14 +51,29 @@ class ShowProduitController extends Controller
 
         $varianteIds = $produit->variantes->pluck('id')->all();
 
+        // AG-05 (ADR 0079) : stock et mouvements des seules agences consultables (toutes avec
+        // sites.lecture_toutes_agences, sinon les agences de rattachement), comme l'historique.
+        $voitToutesLesAgences = $user->voitToutesLesAgences();
+        $sitesConsultables = EtatStock::sitesConsultables($user, $orgId)->pluck('id')->all();
+
         $varianteStocksRaw = VarianteStock::whereIn('produit_variante_id', $varianteIds)
+            ->whereIn('site_id', $sitesConsultables)
             ->with('site:id,nom,code')
             ->get();
 
         // Grain variante+site — consommé par AjusterStockModal.vue pour afficher/pré-remplir
         // le stock réel de la variante sélectionnée (stocksParSite ci-dessous est un agrégat
         // toutes variantes confondues, insuffisant dès qu'on ajuste une variante précise).
-        $varianteStocksParSiteEtVariante = $varianteStocksRaw
+        // Fenêtre « Ajuster le stock » : aussi les agences où le rôle peut ajuster (droit d'ajustement
+        // par rôle), même sans rattachement, pour ne pas y afficher 0 au lieu du stock réel.
+        $sitesAjustementHorsPerimetre = $sitesAutorisesRaw->pluck('id')->diff($sitesConsultables)->values()->all();
+        $varianteStocksAjustement = $sitesAjustementHorsPerimetre === []
+            ? $varianteStocksRaw
+            : $varianteStocksRaw->concat(
+                VarianteStock::whereIn('produit_variante_id', $varianteIds)->whereIn('site_id', $sitesAjustementHorsPerimetre)->get()
+            );
+
+        $varianteStocksParSiteEtVariante = $varianteStocksAjustement
             ->map(fn (VarianteStock $s) => [
                 'variante_id' => $s->produit_variante_id,
                 'site_id' => $s->site_id,
@@ -62,7 +81,10 @@ class ShowProduitController extends Controller
             ])
             ->values();
 
-        $totalStock = $varianteStocksRaw->isNotEmpty() ? $varianteStocksRaw->sum('qte_stock') : (int) ($produit->qte_stock ?? 0);
+        // Le stock global du produit (ancien champ, sans agence) n'est montré qu'à qui voit toutes les agences.
+        $totalStock = $varianteStocksRaw->isNotEmpty() || ! $voitToutesLesAgences
+            ? $varianteStocksRaw->sum('qte_stock')
+            : (int) ($produit->qte_stock ?? 0);
 
         // Seuil résolu PAR SITE, évalué pour CHAQUE couple variante × site individuellement —
         // jamais sur le total agrégé (cf. décision produit : un stock élevé ailleurs — autre
@@ -130,7 +152,9 @@ class ShowProduitController extends Controller
             })
             ->values();
 
-        $mouvementsBaseQuery = MouvementStock::whereIn('produit_variante_id', $varianteIds);
+        $mouvementsBaseQuery = MouvementStock::whereIn('produit_variante_id', $varianteIds)
+            ->where('organization_id', $orgId)
+            ->whereIn('site_id', $sitesConsultables);
         $motifsDisponibles = MouvementStockMotifService::optionsDisponibles(clone $mouvementsBaseQuery);
 
         $mouvementsCollection = (clone $mouvementsBaseQuery)
@@ -160,7 +184,7 @@ class ShowProduitController extends Controller
                     ? trim(($m->createur->prenom ?? '').' '.($m->createur->nom ?? ''))
                     : null,
                 'is_initial' => false,
-            ])
+            ] + PresentationValorisation::mouvement($m))
             ->toArray();
 
         $creation = AuditLog::where('auditable_type', Produit::class)
@@ -168,7 +192,7 @@ class ShowProduitController extends Controller
             ->where('event_code', 'CREATED')
             ->first();
 
-        if ($creation && isset($creation->new_values['qte_stock']) && (float) $creation->new_values['qte_stock'] > 0) {
+        if ($voitToutesLesAgences && $creation && isset($creation->new_values['qte_stock']) && (float) $creation->new_values['qte_stock'] > 0) {
             $mouvements[] = [
                 'id' => 'initial-'.$produit->id,
                 'type' => 'entree',
@@ -184,11 +208,21 @@ class ShowProduitController extends Controller
                 'created_at' => $creation->created_at?->toISOString(),
                 'createur_nom' => $creation->actor_name_snapshot,
                 'is_initial' => true,
+                'valorisation_nature' => null,
+                'valeur_unitaire' => null,
+                'valeur_totale' => null,
+                'valorisation_quantite' => null,
+                'valorisation_valeur' => null,
             ];
             $motifsDisponibles[] = ['value' => 'stock_initial', 'label' => 'Stock initial'];
         }
 
         $variantePrincipale = $produit->variantes->firstWhere('is_default', true) ?? $produit->variantes->first();
+
+        // Valorisation au CUMP (ADR 0079) : par variante ; la valeur du stock n'additionne que les
+        // variantes ouvertes, jamais une valeur supposée pour les autres.
+        $valorisations = PresentationValorisation::variantes($produit);
+        $ouvertes = collect($valorisations)->where('ouverte', true);
 
         // Badges d'en-tête ("Rupture" / "Stock faible — N alerte(s)") : surface d'ALERTE, filtrée
         // aux couples variante × site à la fois disponibles ET avec alerte active — un site en
@@ -250,6 +284,10 @@ class ShowProduitController extends Controller
                 'updated_at' => $produit->updated_at?->toISOString(),
                 'stocks_par_site' => $stocksParSite,
                 'variante_stocks_detail' => $varianteStocksDetail,
+                // STK-003 (ADR 0079), une fois le circuit des sorties activé : catégorie qui autorise une sortie → diminution pour motif d'inventaire seulement.
+                'diminution_inventaire_seulement' => DestinationsSortieService::diminutionInventaireSeulement($produit),
+                'valeur_stock' => $ouvertes->isNotEmpty() ? round($ouvertes->sum(fn (array $v) => $v['valorisation']['valeur']), 2) : null,
+                'valorisation_partielle' => $ouvertes->isNotEmpty() && $ouvertes->count() < count($valorisations),
                 'medias' => $produit->medias->map(fn ($m) => [
                     'id' => $m->id,
                     'url' => $m->url,
@@ -282,6 +320,15 @@ class ShowProduitController extends Controller
             'can_diminuer_stock' => $canDiminuer,
             'sites_autorises' => $sitesAutorisesRaw->values(),
             'variante_stocks' => $varianteStocksParSiteEtVariante,
+            // Avertissement de la fenêtre « Ajuster le stock » (ADR 0082, RETREC-024).
+            'mises_de_cote_retours' => $canAjuster
+                ? array_values(array_filter(
+                    MisesDeCoteRetours::aSuivre($orgId, [$produit->id]),
+                    fn (array $miseDeCote) => in_array($miseDeCote['site_id'], [...$sitesConsultables, ...$sitesAjustementHorsPerimetre], true),
+                ))
+                : [],
+            'valorisations' => $valorisations,
+            'can_ouvrir_valorisation' => $hasStock && $user->can('produits.ouvrir_valorisation'),
             'limites' => ProduitFormOptions::limites($orgId),
         ]);
     }

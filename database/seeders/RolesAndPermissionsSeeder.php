@@ -120,6 +120,8 @@ class RolesAndPermissionsSeeder extends Seeder
             'ventes.changer_mode_remise',
             'ventes.annuler_precommande', 'ventes.annuler_precommande_preparee',
             'ventes.valider_reception', 'ventes.enregistrer_retour', 'ventes.exporter',
+            // Réception d'un retour de livraison (ADR 0082) : préréglage de l'administrateur seul.
+            'ventes.receptionner_retour',
             'achats.create',            'achats.read',            'achats.update',            'achats.delete',
             'achats.valider',           'achats.annuler',
             'factures-fournisseurs.create', 'factures-fournisseurs.read', 'factures-fournisseurs.update', 'factures-fournisseurs.delete',
@@ -134,8 +136,10 @@ class RolesAndPermissionsSeeder extends Seeder
             // Opérations
             'logistique.create',        'logistique.read',        'logistique.update',        'logistique.delete',
             'logistique.commission.verser',
-            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
-            'logistique.changer_destination',
+            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.approuver_reception', 'logistique.annuler',
+            'logistique.enregistrer_retour', 'logistique.changer_destination',
+            // Régularisation des écarts de transfert (ADR 0081) : préréglage de l'administrateur seul.
+            'logistique.regulariser_ecarts', 'logistique.regulariser_ecarts_sans_provenance', 'logistique.annuler_regularisation',
             'transferts.create',        'transferts.read',        'transferts.update',        'transferts.delete',
             'receptions.create',        'receptions.read',        'receptions.update',        'receptions.delete',
             // Finances
@@ -223,8 +227,8 @@ class RolesAndPermissionsSeeder extends Seeder
             // Opérations
             'logistique.create',        'logistique.read',        'logistique.update',
             'logistique.commission.verser',
-            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
-            'logistique.changer_destination',
+            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.annuler',
+            'logistique.enregistrer_retour', 'logistique.changer_destination',
             'transferts.create',        'transferts.read',        'transferts.update',
             'receptions.create',        'receptions.read',        'receptions.update',
             // Finances

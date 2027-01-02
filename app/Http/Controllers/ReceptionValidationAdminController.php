@@ -2,24 +2,22 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\StatutTransfert;
-use App\Models\CommissionEnveloppe;
 use App\Models\TransfertLogistique;
-use App\Services\CommissionTriggerService;
-use App\Services\MouvementStockService;
+use App\Services\Logistique\ApprobationReceptionService;
 use App\Services\TransfertActiviteService;
-use App\Services\TransfertEcartReceptionService;
+use App\Services\TransfertLogistiqueService;
+use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\TraitementSurplus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class ReceptionValidationAdminController extends Controller
 {
     /**
      * POST /logistique/{transfert}/validation-reception
      *
-     * Décision admin sur une réception saisie :
-     *  - accord    → commission auto-générée, idempotent
+     * Approbation d'une réception saisie (`logistique.approuver_reception`, ADR 0084) :
+     *  - accord    → commission auto-générée, idempotent ; clôture si plus rien n'est dû
      *  - refus     → décision enregistrée (soft, sans revert)
      *  - invalider → revert statut RECEPTION → TRANSIT pour permettre une nouvelle saisie
      */
@@ -30,49 +28,34 @@ class ReceptionValidationAdminController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:accord,refus,invalider'],
             'motif' => ['required_if:decision,refus', 'nullable', 'string', 'max:1000'],
+            // Traitement des surplus retenu à l'accord, par part ; à défaut, celui proposé à la réception.
+            'traitements' => ['sometimes', 'array'],
+            'traitements.*.traitement' => ['nullable', 'string', 'in:'.implode(',', array_column(TraitementSurplus::pour(EtapeEcart::RECEPTION_TRANSFERT), 'value'))],
+            'traitements.*.commentaire' => ['nullable', 'string', 'max:500'],
         ], [
             'decision.required' => 'La décision est obligatoire.',
             'decision.in' => 'Décision invalide.',
             'motif.required_if' => 'Le motif de refus est obligatoire.',
         ]);
 
+        // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut. Un
+        // transfert clôturé ne se refuse ni ne se renvoie (TRL-030).
+        if (! $transfert_logistique->isReception() && $data['decision'] !== 'invalider') {
+            return back()->withErrors(['decision' => ApprobationReceptionService::MESSAGE_PAS_EN_RECEPTION]);
+        }
+
         if ($data['decision'] === 'accord') {
-            // Accord et génération dans une seule transaction, comme l'API mobile
-            // (ValidationAdminController::handleAccord()) : un accord n'est jamais enregistré sans
-            // que sa génération ait laissé une trace (incident TRF-271026-016) — sinon le bouton
-            // « Approuver » disparaît et le monitoring ne voit rien.
-            DB::transaction(function () use ($transfert_logistique) {
-                $transfert_logistique->update([
-                    'validation_reception' => 'accord',
-                    'validated_by' => auth()->id(),
-                    'validated_at' => now(),
-                    'validation_motif' => null,
-                ]);
+            $restes = ApprobationReceptionService::approuver(
+                $transfert_logistique,
+                $request->user(),
+                $data['traitements'] ?? [],
+                'validation_admin_accord',
+            );
 
-                // Déclencheur configurable (cf. CommissionTriggerService) : ne génère que si le
-                // paramètre organisation est RECEPTION_EFFECTUEE (défaut, comportement historique)
-                // — sous CHARGEMENT_VALIDE, la commission existe déjà depuis le départ du transfert
-                // (aucune régénération, cf. idempotence de CommissionEnveloppeGenerator). Montant
-                // toujours résolu par CommissionRegle (Paramètres > Commissions > Transferts
-                // logistiques), plus aucune saisie manuelle par transfert depuis le 03/09/2026.
-                CommissionTriggerService::onTransfertReceptionEffectuee($transfert_logistique);
-            });
-
-            $enveloppe = CommissionEnveloppe::where('source_type', TransfertLogistique::class)
-                ->where('source_id', $transfert_logistique->id)
-                ->first();
-
-            if ($enveloppe) {
-                TransfertActiviteService::log($transfert_logistique, 'validation_admin_accord', [
-                    'commission_enveloppe_id' => $enveloppe->id,
-                    'montant_total' => $enveloppe->montant_total,
-                ]);
-            } else {
-                TransfertActiviteService::log($transfert_logistique, 'validation_admin_accord');
-            }
-
-            return redirect()->route('logistique.show', $transfert_logistique)
+            $redirection = redirect()->route('logistique.show', $transfert_logistique)
                 ->with('success', 'Réception approuvée. Commission générée automatiquement.');
+
+            return $restes === [] ? $redirection : $redirection->with('warning', implode(' ', $restes));
         }
 
         if ($data['decision'] === 'refus') {
@@ -91,32 +74,9 @@ class ReceptionValidationAdminController extends Controller
                 ->with('info', 'Réception refusée.');
         }
 
-        // decision = invalider : remettre en TRANSIT pour permettre une nouvelle réception. Les
-        // retours déjà enregistrés restent acquis (ADR 0029, A2) : la nouvelle réception est bornée
-        // à chargé − retourné (TransfertLogistiqueService::checkReception()). Sous le verrou du
-        // transfert, comme la réception et le retour ; statut revérifié (Gate::before du super admin).
-        $invalide = DB::transaction(function () use ($transfert_logistique) {
-            $transfert = TransfertLogistique::whereKey($transfert_logistique->id)->lockForUpdate()->firstOrFail();
-            if (! $transfert->isReception()) {
-                return false;
-            }
-
-            MouvementStockService::supprimerEntreeDestination($transfert);
-            TransfertEcartReceptionService::retirerSignalements($transfert);
-
-            $transfert->update([
-                'statut' => StatutTransfert::TRANSIT,
-                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
-                'premiere_reception_at' => $transfert->premiereReceptionAConserver(),
-                'date_arrivee_reelle' => null,
-                'validation_reception' => null,
-                'validated_by' => null,
-                'validated_at' => null,
-                'validation_motif' => null,
-            ]);
-
-            return true;
-        });
+        // decision = invalider : remettre en TRANSIT pour permettre une nouvelle réception, sous le
+        // verrou du transfert ; statut revérifié (Gate::before du super admin). Même service que l'API.
+        $invalide = TransfertLogistiqueService::invaliderReception($transfert_logistique, auth()->id());
 
         if (! $invalide) {
             return back()->withErrors([
@@ -124,8 +84,7 @@ class ReceptionValidationAdminController extends Controller
             ]);
         }
 
-        TransfertActiviteService::log($transfert_logistique, 'reception_invalidee');
-
+        // Invalidation tracée par le service, dans sa transaction, avec les quantités annulées.
         return redirect()->route('logistique.show', $transfert_logistique)
             ->with('info', 'Réception renvoyée. Le transfert est de nouveau en livraison.');
     }

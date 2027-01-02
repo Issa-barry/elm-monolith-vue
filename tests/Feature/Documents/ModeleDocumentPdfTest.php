@@ -4,8 +4,10 @@ namespace Tests\Feature\Documents;
 
 use App\Enums\CategorieTypeRemuneration;
 use App\Enums\Civilite;
+use App\Enums\DestinationSortie;
 use App\Enums\ModeCalculRemuneration;
 use App\Enums\ModeTarification;
+use App\Enums\MotifSortieStock;
 use App\Enums\NatureMontantRemuneration;
 use App\Enums\PeriodiciteRemuneration;
 use App\Enums\StatutCommandeAchat;
@@ -13,6 +15,8 @@ use App\Enums\StatutCommandeVente;
 use App\Enums\StatutContrat;
 use App\Enums\StatutFactureFournisseur;
 use App\Enums\StatutFactureVente;
+use App\Enums\StatutSortieStock;
+use App\Enums\StatutTransfertStock;
 use App\Enums\TypeContrat;
 use App\Models\AffectationRemuneration;
 use App\Models\Client;
@@ -33,6 +37,11 @@ use App\Models\Organization;
 use App\Models\Personne;
 use App\Models\ServiceRh;
 use App\Models\Site;
+use App\Models\SortieStock;
+use App\Models\SortieStockLigne;
+use App\Models\SortieStockRetour;
+use App\Models\TransfertStock;
+use App\Models\TransfertStockLigne;
 use App\Models\TypeRemuneration;
 use App\Models\User;
 use App\Models\Vehicule;
@@ -40,6 +49,8 @@ use App\Services\Rh\DocumentContratService;
 use App\Services\Rh\PdgService;
 use App\Support\Documents\BonCommandeAchatDocument;
 use App\Support\Documents\BonCommandeVenteDocument;
+use App\Support\Documents\BonSortieStockDocument;
+use App\Support\Documents\BonTransfertStockDocument;
 use App\Support\Documents\CharteDocument;
 use App\Support\Documents\ContratDocument;
 use App\Support\Documents\DocumentPdf;
@@ -87,6 +98,8 @@ class ModeleDocumentPdfTest extends TestCase
             'facture_vente' => FactureVenteDocument::depuis($this->factureVente(), $this->org),
             'bon_commande_vente' => BonCommandeVenteDocument::depuis($this->commandeVente(), $this->org),
             'contrat_travail' => ContratDocument::depuis($this->instantaneContrat(), $this->org),
+            'bon_sortie_stock' => BonSortieStockDocument::depuis($this->bonSortie(), $this->org),
+            'bon_transfert_stock' => BonTransfertStockDocument::depuis($this->bonTransfert(), $this->org),
         ];
     }
 
@@ -643,6 +656,94 @@ class ModeleDocumentPdfTest extends TestCase
         ]));
 
         return app(DocumentContratService::class)->instantane($contrat, $this->org, $modele, collect([$prime]), 1);
+    }
+
+    private function bonSortie(): SortieStock
+    {
+        $sortie = (new SortieStock)->forceFill([
+            'numero' => 'BS-181226-001', 'statut' => StatutSortieStock::REMISE, 'destination' => DestinationSortie::VEHICULE,
+            'motif' => MotifSortieStock::CREVAISON_DOMMAGE, 'date_intervention' => '2026-12-18', 'date_remise' => '2026-12-18',
+            'site_nom' => 'Kaloum', 'vehicule_immatriculation' => 'RC-1234-A', 'proprietaire_nom' => 'Mamadou Diallo',
+            'imputation' => SortieStock::IMPUTATION_RETENUE_PROPRIETAIRE, 'montant' => 900000,
+            'validee_at' => '2026-12-18 09:00:00', 'remise_at' => '2026-12-18 10:00:00',
+            'regle_validation_snapshot' => ['role' => 'super_admin', 'role_label' => 'Super administrateur', 'plafond' => null, 'plafond_illimite' => true],
+        ]);
+        $ligne = new SortieStockLigne([
+            'libelle_snapshot' => 'Pneu 185/65 R15', 'reference_snapshot' => 'PNEU-185', 'quantite' => 2, 'qte_retournee' => 1,
+            'numero_serie' => 'SN-001', 'repere' => 'AV gauche', 'categorie_nom' => 'Pneus', 'valeur_unitaire' => 450000, 'montant' => 900000,
+        ]);
+        $ligne->setRelation('variante', null);
+        $sortie->setRelation('lignes', collect([$ligne]));
+        $sortie->setRelation('site', new Site(['nom' => 'Kaloum']));
+        $sortie->setRelation('vehicule', new Vehicule(['nom_vehicule' => 'Thierno-Moto', 'immatriculation' => 'RC-9999-Z']));
+        $sortie->setRelation('siteBeneficiaire', null);
+        $retour = (new SortieStockRetour)->forceFill([
+            'quantite' => 1, 'date' => '2026-12-19', 'motif' => 'Pneu non monté', 'created_at' => '2026-12-19 08:30:00',
+        ]);
+        $retour->setRelation('ligne', $ligne);
+        $retour->setRelation('auteur', $this->utilisateur('Mamadou', 'Diallo'));
+        $sortie->setRelation('retours', collect([$retour]));
+        $sortie->setRelation('demandeur', $this->utilisateur('Issa', 'Barry'));
+        $sortie->setRelation('validateur', $this->utilisateur('Aïssatou', 'Bah'));
+        $sortie->setRelation('remetteur', $this->utilisateur('Issa', 'Barry'));
+        $sortie->setRelation('annulateur', null);
+
+        return $sortie;
+    }
+
+    private function bonTransfert(): TransfertStock
+    {
+        $transfert = (new TransfertStock)->forceFill([
+            'numero' => 'TS-191226-001', 'statut' => StatutTransfertStock::RECU, 'created_at' => '2026-12-18 08:00:00',
+            'date_expedition' => '2026-12-18', 'date_reception' => '2026-12-19',
+            'expediee_at' => '2026-12-18 10:00:00', 'recue_at' => '2026-12-19 09:00:00',
+        ]);
+        $ligne = (new TransfertStockLigne)->forceFill([
+            'libelle_snapshot' => 'Pneu 185/65 R15', 'qte_demandee' => 4, 'qte_validee' => 4, 'qte_expediee' => 4, 'qte_recue' => 3,
+            'motif_ecart' => 'Un pneu abîmé en route',
+        ]);
+        $ligne->setRelation('variante', null);
+        $transfert->setRelation('lignes', collect([$ligne]));
+        $transfert->setRelation('siteSource', new Site(['nom' => 'Dépôt central']));
+        $transfert->setRelation('siteDestination', new Site(['nom' => 'Kaloum']));
+        $transfert->setRelation('demandeur', $this->utilisateur('Issa', 'Barry'));
+        $transfert->setRelation('validateur', $this->utilisateur('Aïssatou', 'Bah'));
+        $transfert->setRelation('expediteur', $this->utilisateur('Issa', 'Barry'));
+        $transfert->setRelation('receptionnaire', $this->utilisateur('Mamadou', 'Diallo'));
+        foreach (['cloturateur', 'annulateur'] as $relation) {
+            $transfert->setRelation($relation, null);
+        }
+
+        return $transfert;
+    }
+
+    public function test_bon_de_sortie_remis_nomme_le_vehicule_explique_les_dates_et_trace_les_retours(): void
+    {
+        $document = BonSortieStockDocument::depuis($this->bonSortie(), $this->org);
+        $html = $this->rendre($document);
+
+        $this->assertSame(['Véhicule : Thierno-Moto — RC-1234-A', 'Propriétaire : Mamadou Diallo', 'Imputation : retenue sur le propriétaire'], $document->parties[0]['lignes']);
+        $this->assertSame(['DATE D’INTERVENTION', 'DATE DE REMISE'], array_column(array_slice($document->metadonnees, 0, 2), 'cle'));
+        $this->assertSame(['Désignation', 'Quantité', 'Retournée', 'Prix unitaire', 'Valeur'], array_column($document->colonnes, 'libelle'));
+        $this->assertSame(['Pneu 185/65 R15', '2', '1', '450 000 GNF', '900 000 GNF'], $document->lignes[0]['cellules']);
+        $this->assertStringNotContainsString('retourné(s)', (string) $document->lignes[0]['detail']);
+        $this->assertSame([
+            'Remise enregistrée le 18/12/2026 à 10:00 par Issa Barry — pièces remises le 18/12/2026',
+            'Retour de 1 × Pneu 185/65 R15 le 19/12/2026, enregistré le 19/12/2026 à 08:30 par Mamadou Diallo — motif : Pneu non monté',
+        ], array_slice($document->encadre['lignes'], 2));
+        $this->assertStringContainsString('Retournée', $html);
+        $this->assertStringContainsString('Retour de 1 × Pneu 185/65 R15', $html);
+    }
+
+    public function test_bon_de_transfert_reprend_les_quantites_l_ecart_et_les_signatures(): void
+    {
+        $html = $this->rendre(BonTransfertStockDocument::depuis($this->bonTransfert(), $this->org));
+
+        $this->assertStringContainsString('BON DE TRANSFERT DE STOCK', $html);
+        $this->assertStringContainsString('De Dépôt central vers Kaloum', $html);
+        $this->assertStringContainsString('Écart : Un pneu abîmé en route', $html);
+        $this->assertStringContainsString('Réceptionnaire', $html);
+        $this->assertStringNotContainsString('GNF', $html, 'Le bon de transfert ne porte aucun montant.');
     }
 
     private function utilisateur(string $prenom, string $nom): User

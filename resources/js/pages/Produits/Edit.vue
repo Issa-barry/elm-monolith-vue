@@ -240,6 +240,8 @@ function submit() {
                 :processing="form.processing"
                 :current-image-url="produit.image_url"
                 :current-sku="produit.sku"
+                :produit-id="String(produit.id)"
+                :categorie-initiale-id="produit.categorie_id"
                 :allow-declinaisons="false"
                 :existing-variantes="produit.variantes"
                 @update:form="Object.assign(form, $event)"

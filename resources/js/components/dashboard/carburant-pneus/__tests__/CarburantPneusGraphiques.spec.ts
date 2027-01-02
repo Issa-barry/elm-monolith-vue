@@ -50,8 +50,13 @@ describe('CarburantPneusEvolutionWidget', () => {
         });
 
         expect(wrapper.find('canvas').exists()).toBe(false);
-        expect(wrapper.find('[data-testid="evolution-vide"]').text()).toBe(
+        // Encart vide en deux lignes depuis le 15/12/2026 : le titre, puis le texte d'aide.
+        const encart = wrapper.find('[data-testid="evolution-vide"]');
+        expect(encart.find('p').text()).toBe(
             'Aucune dépense validée sur la période',
+        );
+        expect(encart.text()).toContain(
+            'Les données apparaîtront ici lorsqu’une dépense sera validée.',
         );
     });
 

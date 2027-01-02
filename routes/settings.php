@@ -28,6 +28,8 @@ use App\Http\Controllers\Settings\Profile\EditProfileController;
 use App\Http\Controllers\Settings\Profile\UpdateProfileController;
 use App\Http\Controllers\Settings\ReconfigurationPartagesController;
 use App\Http\Controllers\Settings\ShowTwoFactorAuthenticationController;
+use App\Http\Controllers\Settings\SortiesStock\EditSortiesStockParametrageController;
+use App\Http\Controllers\Settings\SortiesStock\UpdateSortiesStockParametrageController;
 use App\Http\Controllers\Settings\StockAjustementController;
 use App\Http\Controllers\Settings\TableauxDeBord\EditTableauxDeBordController;
 use App\Http\Controllers\Settings\TableauxDeBord\UpdateTableauDeBordController;
@@ -111,6 +113,9 @@ Route::middleware('auth')->group(function () {
 
     Route::get('settings/achats', EditAchatParametrageController::class)->name('settings.achats');
     Route::put('settings/achats/validation', UpdateAchatParametrageController::class)->name('settings.achats.validation');
+
+    Route::get('settings/sorties-stock', EditSortiesStockParametrageController::class)->name('settings.sorties-stock');
+    Route::put('settings/sorties-stock/validation', UpdateSortiesStockParametrageController::class)->name('settings.sorties-stock.validation');
 
     // La gestion des types de dépense a déménagé dans le module Dépenses (cf.
     // routes/web.php, groupe module:depenses) — cette page n'existe plus dans

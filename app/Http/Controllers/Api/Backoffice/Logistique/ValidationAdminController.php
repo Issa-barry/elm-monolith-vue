@@ -8,13 +8,11 @@ use App\Http\Requests\Api\Logistique\ValidationAdminRequest;
 use App\Http\Resources\Api\Logistique\TransfertResource;
 use App\Models\TransfertLogistique;
 use App\Models\User;
-use App\Services\CommissionTriggerService;
-use App\Services\MouvementStockService;
+use App\Services\Logistique\ApprobationReceptionService;
 use App\Services\TransfertActiviteService;
-use App\Services\TransfertEcartReceptionService;
+use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 
 class ValidationAdminController extends Controller
 {
@@ -35,7 +33,7 @@ class ValidationAdminController extends Controller
                 return response()->json(['message' => SaisieQuantites::MESSAGE_ETAPE_CHANGEE], 422);
             }
         } elseif ($decision === 'accord') {
-            $this->handleAccord($transfert, $user);
+            ApprobationReceptionService::approuver($transfert, $user, $request->validated()['traitements'] ?? [], 'validation_accord');
         } else {
             $this->handleRefus($transfert, $motif, $user);
         }
@@ -57,25 +55,6 @@ class ValidationAdminController extends Controller
         return response()->json(new TransfertResource($transfert->fresh()));
     }
 
-    private function handleAccord(TransfertLogistique $transfert, User $user): void
-    {
-        DB::transaction(function () use ($transfert, $user) {
-            $transfert->update([
-                'validation_reception' => 'accord',
-                'validation_motif' => null,
-                'validated_by' => $user->id,
-                'validated_at' => now(),
-            ]);
-
-            // Déclencheur configurable (cf. CommissionTriggerService) : ne génère que
-            // si le paramètre organisation est RECEPTION_EFFECTUEE (défaut, comportement
-            // historique) — sous CHARGEMENT_VALIDE, la commission existe déjà.
-            CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
-        });
-
-        TransfertActiviteService::log($transfert, 'validation_accord', [], $user->id);
-    }
-
     private function handleRefus(TransfertLogistique $transfert, ?string $motif, User $user): void
     {
         $transfert->update([
@@ -90,35 +69,9 @@ class ValidationAdminController extends Controller
 
     private function handleInvalider(TransfertLogistique $transfert, User $user): bool
     {
-        $invalide = DB::transaction(function () use ($transfert) {
-            // Même verrou que la réception et le retour (ADR 0029) ; les retours restent acquis.
-            // Statut revérifié sous ce verrou, comme sur le web (ADR 0074).
-            $verrouille = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
-            if (! $verrouille->isReception()) {
-                return false;
-            }
-
-            $transfert->update([
-                'validation_reception' => null,
-                'validation_motif' => null,
-                'validated_by' => null,
-                'validated_at' => null,
-                'statut' => StatutTransfert::TRANSIT->value,
-                // La première réception reste datée : plus aucun changement de destination (ADR 0077)
-                'premiere_reception_at' => $verrouille->premiereReceptionAConserver(),
-                'date_arrivee_reelle' => null,
-            ]);
-
-            MouvementStockService::supprimerEntreeDestination($transfert);
-            TransfertEcartReceptionService::retirerSignalements($transfert);
-
-            return true;
-        });
-
-        if ($invalide) {
-            TransfertActiviteService::log($transfert, 'reception_invalidee', [], $user->id);
-        }
-
-        return $invalide;
+        // Même service que le web : verrou du transfert, statut revérifié, saisies de réception
+        // remplacées au journal des écarts (ADR 0081) ; les retours restent acquis.
+        // L'invalidation est tracée par le service, dans sa transaction, avec les quantités annulées.
+        return TransfertLogistiqueService::invaliderReception($transfert, $user->id);
     }
 }

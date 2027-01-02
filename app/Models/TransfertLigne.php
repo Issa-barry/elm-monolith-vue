@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
+use App\Services\Stock\RegularisationEcartsService;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -82,7 +83,9 @@ class TransfertLigne extends Model
      * Quantité pouvant encore revenir au site source (ADR 0029). En TRANSIT la réception n'est pas
      * effective — une quantité reçue déjà saisie (brouillon de réception, ou reliquat d'une
      * réception invalidée) n'est pas déduite ; en RECEPTION seul ce qui n'a pas été reçu peut
-     * revenir. 0 dans tout autre statut.
+     * revenir, et seulement les parts « Ramené au site source » ou « Erreur de chargement » encore
+     * en attente d'une réception au journal (ADR 0081, D18) : une marchandise cassée, perdue ou dont
+     * l'écart est seulement documenté ne revient jamais en stock. 0 dans tout autre statut.
      */
     public function getQuantiteRetournableAttribute(): int
     {
@@ -92,7 +95,10 @@ class TransfertLigne extends Model
 
         $retournable = match ($statut) {
             StatutTransfert::TRANSIT => $chargee - $retournee,
-            StatutTransfert::RECEPTION => $chargee - (int) $this->quantite_recue - $retournee,
+            StatutTransfert::RECEPTION => min(
+                $chargee - (int) $this->quantite_recue - $retournee,
+                RegularisationEcartsService::quantiteRetournableApresReception($this) ?? PHP_INT_MAX,
+            ),
             default => 0,
         };
 

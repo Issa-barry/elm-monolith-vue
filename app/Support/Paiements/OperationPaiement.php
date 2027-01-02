@@ -32,12 +32,20 @@ final class OperationPaiement
      */
     public static function depuisRequete(Request $request, array $parametres): self
     {
-        $cle = trim((string) $request->header(self::ENTETE, ''));
-        if (preg_match('/^[A-Za-z0-9._:-]{8,64}$/', $cle) !== 1) {
+        $cle = self::cleDeLaRequete($request);
+        if ($cle === null) {
             throw ValidationException::withMessages(['operation' => self::MESSAGE_CLE_ABSENTE]);
         }
 
         return new self($cle, self::empreinte($parametres));
+    }
+
+    /** Clé d'idempotence de l'en-tête, ou null si elle est absente ou mal formée. */
+    public static function cleDeLaRequete(Request $request): ?string
+    {
+        $cle = trim((string) $request->header(self::ENTETE, ''));
+
+        return preg_match('/^[A-Za-z0-9._:-]{8,64}$/', $cle) === 1 ? $cle : null;
     }
 
     /** Empreinte stable : l'ordre des clés et la forme des montants (« 50000 », 50000.0) n'y changent rien. */

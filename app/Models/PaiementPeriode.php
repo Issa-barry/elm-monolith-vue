@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\StatutPeriodePaiement;
 use App\Enums\TypePeriodePaiement;
+use App\Services\PeriodeComptableService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -107,6 +108,28 @@ class PaiementPeriode extends Model
     public function getStatutLabelAttribute(): string
     {
         return $this->statut instanceof StatutPeriodePaiement ? $this->statut->label() : '';
+    }
+
+    /**
+     * Libellé lisible, le même que celui des filtres de commissions (« P1 du 01 au 15 Décembre
+     * 2026 », « Décembre 2026 »), déduit des dates ; la référence si elles ne forment ni une
+     * quinzaine ni un mois.
+     */
+    public function libelle(): string
+    {
+        if ($this->date_debut === null || $this->date_fin === null) {
+            return $this->reference;
+        }
+
+        $mois = $this->date_debut->format('Y-m');
+        foreach ([PeriodeComptableService::PART_P1, PeriodeComptableService::PART_P2, PeriodeComptableService::PART_M] as $part) {
+            [$debut, $fin] = PeriodeComptableService::dateRangeForCode("{$mois}-{$part}");
+            if ($debut->isSameDay($this->date_debut) && $fin->isSameDay($this->date_fin)) {
+                return PeriodeComptableService::labelForCode("{$mois}-{$part}");
+            }
+        }
+
+        return $this->reference;
     }
 
     // ── État ──────────────────────────────────────────────────────────────────

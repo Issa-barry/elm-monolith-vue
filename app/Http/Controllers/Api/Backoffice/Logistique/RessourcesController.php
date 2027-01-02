@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Site;
 use App\Models\User;
 use App\Models\Vehicule;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -35,6 +36,11 @@ class RessourcesController extends Controller
             ->orderBy('nom_vehicule')
             ->get(['id', 'nom_vehicule', 'immatriculation']);
 
+        // Véhicule bloqué (surplus non régularisé, ADR 0081 ECLOG-014 ; retour non réceptionné,
+        // ADR 0082) : il reste proposé, avec la raison. Le champ garde son nom `blocage_surplus`
+        // pour les applications publiées.
+        $blocages = BlocageChargementVehiculeService::messagesParVehicule($user->organization_id, $vehicules->pluck('id'));
+
         return response()->json([
             'user_site' => $userSite ? [
                 'id' => $userSite->id,
@@ -48,7 +54,12 @@ class RessourcesController extends Controller
                 'code' => $s->code ?? '',
                 'type' => $s->type?->value ?? '',
             ])->values(),
-            'vehicules' => $vehicules,
+            'vehicules' => $vehicules->map(fn (Vehicule $v) => [
+                'id' => $v->id,
+                'nom_vehicule' => $v->nom_vehicule,
+                'immatriculation' => $v->immatriculation,
+                'blocage_surplus' => $blocages->get($v->id),
+            ])->values(),
         ]);
     }
 }

@@ -56,23 +56,28 @@ php artisan test --parallel --processes=4 --configuration=phpunit.shard.xml
 
 ### Tests de concurrence (MySQL)
 
-Cinq fichiers `*ConcurrenceTest.php` (stock, factures fournisseur, compte Mobile Money, paiements
-de fiche, solde des supports de trésorerie) prouvent le comportement avec plusieurs connexions MySQL réelles. Ils utilisent les connexions `mysql_testing` et
-`mysql_testing_2` (`config/database.php`) sur une base dédiée, **`elm_monolithe_concurrency_test`**
-par défaut (variables `DB_TESTING_*`, [configuration.md](../installation/configuration.md#base-de-données)),
-jamais la base de développement.
+Dix fichiers `*ConcurrenceTest.php` (stock, valorisation, sorties de stock, changement de destination
+d'un transfert, factures fournisseur, compte Mobile Money, paiements de fiche et de salaire, retenues
+de paie, solde des supports de trésorerie) prouvent le comportement avec plusieurs connexions MySQL
+réelles (`mysql_testing` et `mysql_testing_2`, `config/database.php`), souvent avec un second
+processus PHP (`tests/Support/concurrence_*.php`).
 
-Sans MySQL accessible ou sans cette base migrée, ils sont **ignorés** (`skipped`), pas en échec :
-c'est le cas en CI. Pour les lancer en local, créer la base puis la migrer, par exemple avec
-`php artisan migrate --database=mysql_testing` (commande non rejouée pour ce document).
+**Base temporaire, jamais partagée** (20/12/2026) : chaque classe crée sa propre base
+`elm_concurrence_tmp_<hasard>`, la migre, la désigne aux deux connexions et aux sous-processus
+(variable `DB_TESTING_CONCURRENCY_DATABASE`, héritée), puis la supprime à la fin de la classe, ou à
+l'arrêt de PHP si la classe est interrompue (`tests/Concerns/UtiliseUneBaseDeConcurrenceTemporaire.php`).
+Organisations, rôles, permissions et toutes les autres lignes créées par les tests disparaissent
+avec elle ; seule une base portant ce nom généré peut être supprimée. La valeur de
+`DB_TESTING_CONCURRENCY_DATABASE` éventuellement définie (`elm_monolithe_concurrency_test` par
+défaut) n'est plus utilisée par ces tests. Décision prise après qu'une base partagée entre sessions
+de développement eut reçu, du 15 au 20/12/2026, les données laissées par ces tests.
 
-Si cette base contient des restes d'anciens tests qui bloquent une migration, en utiliser une neuve
-plutôt que de la vider : `DB_TESTING_CONCURRENCY_DATABASE=<nouvelle base>` (créée vide), puis
-`migrate --database=mysql_testing` et le test, avec la même variable. Pour la remettre en état :
-sauvegarde complète (`mysqldump`), vérification de la sauvegarde par restauration dans une base
-temporaire, puis recréation de cette seule base et `migrate --database=mysql_testing`. Fait le
-20/11/2026 : `FactureFournisseurConcurrenceTest` ne nettoie pas ses données, et ses commandes d'achat
-orphelines bloquaient une migration.
+Le compte MySQL doit pouvoir créer et supprimer une base. Sans serveur MySQL joignable ou sans ce
+droit, les tests sont **ignorés** (`skipped`), pas en échec ; une migration qui échoue les fait
+échouer. **Absents de la CI** : le job PHPUnit n'a pas de serveur MySQL, ils y sont toujours
+ignorés ; la concurrence réelle n'est donc vérifiée qu'en local, par exemple
+`vendor/bin/phpunit tests/Feature/Stock/SortiesStockIdempotenceConcurrenceTest.php` (une minute de
+migration environ par classe).
 
 Les tests de paiement préparent l'organisation comme en production avant les requêtes
 simultanées : compteurs de numérotation des journaux (`AmorceNumerotationComptable`) et modules

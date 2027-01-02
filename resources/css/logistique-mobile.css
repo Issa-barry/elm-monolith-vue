@@ -1,4 +1,4 @@
-/* Fiche et dialogues logistiques : styles limités à ces composants. */
+/* Fiche et dialogues logistiques, et fenêtre commune de saisie des quantités (ventes comprises) : styles limités à ces composants. */
 @media (max-width: 639px) {
     .logistique-detail [data-mobile-cards],
     .logistique-dialog [data-mobile-cards],
@@ -55,7 +55,11 @@
     }
 
     .logistique-detail [data-mobile-cards] tbody td:first-child::before,
-    .logistique-dialog [data-mobile-cards] tbody td:first-child::before {
+    .logistique-dialog [data-mobile-cards] tbody td:first-child::before,
+    .logistique-dialog
+        [data-mobile-cards]
+        tbody
+        td[data-libelle-visible]::before {
         display: none;
     }
 

@@ -9,7 +9,6 @@ use App\Enums\StatutFactureVente;
 use App\Models\CommandeVente;
 use App\Models\CommandeVenteLigne;
 use App\Models\CommandeVenteRetour;
-use App\Models\CommandeVenteRetourLigne;
 use App\Services\Comptabilite\VenteComptabilisationService;
 use App\Services\Ventes\PrecommandeService;
 use Illuminate\Support\Facades\Auth;
@@ -18,16 +17,19 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Retour de livraison d'une vente standard AVANT tout encaissement (décision produit du
- * 23/09/2026, cf. docs/retour-commande.md) : le livreur revient avec tout ou partie de la
+ * Déclaration d'un retour de livraison d'une vente standard AVANT tout encaissement (décision
+ * produit du 23/09/2026, cf. docs/retour-commande.md) : le client a refusé tout ou partie de la
  * marchandise chargée. Un retour est un mouvement métier tracé, jamais une simple modification de
  * quantité — les quantités demandée et chargée d'origine ne changent jamais.
  *
- * Règle centrale : quantité livrée = quantité chargée - quantité retournée. Un retour enregistré
+ * Règle centrale : quantité livrée = quantité chargée - quantité retournée. Un retour déclaré
  * (par un utilisateur habilité, cf. CommandeVentePolicy::enregistrerRetour()) :
  *  - diminue la quantité livrée des lignes concernées et recalcule la facture sur ces quantités ;
- *  - réintègre automatiquement la marchandise retournée au stock disponible du site, par une ENTRÉE
- *    distincte de la SORTIE du chargement (cf. MouvementStockService::reintegrerRetour()) ;
+ *  - ne touche PAS au stock (ADR 0082, RETREC-003) : la déclaration peut reposer sur un simple
+ *    appel du livreur. Le retour naît « en attente de réception » ; seule la part saine constatée
+ *    à l'agence entre en stock, à la réception (cf. Ventes\ReceptionRetourVenteService). En
+ *    attendant, le véhicule de la vente ne prépare aucun nouveau chargement
+ *    (cf. Vehicules\BlocageChargementVehiculeService) ;
  *  - réajuste la commission de vente encore CREEE sur la quantité facturée, ou l'annule en cas de
  *    retour total (cf. CommissionTriggerService::onRetourEnregistre()) ;
  *  - régularise l'écriture comptable de la vente facturée (cf. VenteComptabilisationService::
@@ -64,7 +66,7 @@ class CommandeVenteRetourService
             // Relecture sous verrou : deux retours concurrents sur la même commande se
             // sérialisent, le second voit les quantités déjà retournées par le premier.
             $commande = CommandeVente::whereKey($commande->id)->lockForUpdate()->firstOrFail();
-            $commande->load('lignes.variante.produit.produitType', 'facture');
+            $commande->load('lignes.variante.produit.produitType', 'facture', 'vehicule.equipe.livreurs');
 
             $raison = $commande->raisonRetourImpossible()
                 ?? CommissionTriggerService::raisonCommissionsNonRegularisables($commande);
@@ -87,6 +89,8 @@ class CommandeVenteRetourService
                 'quantite_totale' => 0,
                 'montant_retourne' => 0,
                 'retour_total' => false,
+                'statut_reception' => CommandeVenteRetour::RECEPTION_EN_ATTENTE,
+                'livreur_id' => self::chauffeurId($commande),
                 'created_by' => $userId,
             ]);
 
@@ -100,7 +104,7 @@ class CommandeVenteRetourService
                 $prixUnitaire = (float) $ligne->{$prixField};
                 $montant = round($quantite * $prixUnitaire, 2);
 
-                $retourLigne = $retour->lignes()->create([
+                $retour->lignes()->create([
                     'commande_vente_ligne_id' => $ligne->id,
                     'variante_id' => $ligne->variante_id,
                     'quantite_retournee' => $quantite,
@@ -116,8 +120,6 @@ class CommandeVenteRetourService
                     'quantite_livree' => $nouvelleLivree,
                     'total_ligne' => $nouvelleLivree * $prixUnitaire,
                 ]);
-
-                self::reintegrerStock($commande, $ligne, $retourLigne, $userId);
 
                 $quantiteTotale += $quantite;
                 $montantTotal += $montant;
@@ -218,29 +220,14 @@ class CommandeVenteRetourService
     }
 
     /**
-     * ENTRÉE de stock distincte rattachée à la ligne de retour — ignore les lignes dont le produit
-     * ne gère pas de stock (type service), même convention que CommandeVenteService::
-     * decrementerStock() (la sortie du chargement n'a jamais eu lieu pour elles).
+     * Chauffeur de l'équipe du véhicule au moment de la déclaration, figé sur le retour : l'équipe
+     * peut changer avant la réception (ADR 0082, RETREC-015).
      */
-    private static function reintegrerStock(
-        CommandeVente $commande,
-        CommandeVenteLigne $ligne,
-        CommandeVenteRetourLigne $retourLigne,
-        ?string $userId,
-    ): void {
-        if (! $ligne->variante?->produit?->produitType?->gere_stock) {
-            return;
-        }
-
-        MouvementStockService::reintegrerRetour(
-            varianteId: $ligne->variante_id,
-            siteId: $commande->site_id,
-            orgId: $commande->organization_id,
-            quantite: $retourLigne->quantite_retournee,
-            sourceType: CommandeVenteRetourLigne::class,
-            sourceId: $retourLigne->id,
-            userId: $userId,
-        );
+    private static function chauffeurId(CommandeVente $commande): ?string
+    {
+        return $commande->vehicule?->equipe?->livreurs
+            ->first(fn ($livreur) => ($livreur->pivot->role ?? null) === 'chauffeur')
+            ?->id;
     }
 
     /**

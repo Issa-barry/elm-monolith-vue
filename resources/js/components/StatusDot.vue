@@ -32,8 +32,12 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     couvert: 'bg-emerald-500',
     recu: 'bg-emerald-500',
     verse: 'bg-emerald-500',
-    // Partage préparé conforme au nouveau barème (reconfiguration groupée, ADR 0006).
+    // Partage préparé conforme au nouveau barème (reconfiguration groupée, ADR 0006) ; quantité
+    // saisie égale à la référence (sens d'un écart logistique, ADR 0081).
     conforme: 'bg-emerald-500',
+    // Sens calculé d'un écart logistique (ADR 0081) : l'écart est permis, avec un motif.
+    surplus: 'bg-amber-500',
+    manquant: 'bg-amber-500',
     // Écart de commission après régularisation de vente, réglé (ADR 0043).
     regularise: 'bg-emerald-500',
     // Écart de commission encore à régulariser (ADR 0043) : attention, rien n'est bloqué
@@ -55,6 +59,10 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     fausse_alerte: 'bg-zinc-400 dark:bg-zinc-500',
     // Monitoring des commissions (CommissionAnomalieStatut) : commission finalement générée.
     regularisee: 'bg-emerald-500',
+    // Surplus de réception renvoyé au site source, arrivée pas encore confirmée.
+    retour_en_cours: 'bg-blue-500',
+    // Écart de transfert classé sans suite (ADR 0081) : traité, sans mouvement.
+    classee_sans_suite: 'bg-zinc-400 dark:bg-zinc-500',
     // Contrôle des encaissements (StatutAnomalieEncaissement, ADR 0036) : clôturée après disparition
     // de l'écart ; alerte envoyée (AnomalieEncaissementNotification).
     resolue: 'bg-emerald-500',
@@ -88,6 +96,8 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     preparee: 'bg-teal-500',
     // Précommande remise au client par retrait (CommandeVente::statutAffichage(), affichage seul).
     retiree: 'bg-emerald-500',
+    // Bon de sortie de stock remis : pièces sorties du stock (StatutSortieStock::REMISE, ADR 0079).
+    remise: 'bg-emerald-500',
     // MessageLog.status (App\Enums\MessageLogStatus) — "sent" = Nimba a accepté
     // l'envoi, jamais une confirmation de livraison (pas de statut "delivered"
     // en P1, cf. docblock de l'enum) : même couleur "en cours" que "envoye".
@@ -170,6 +180,13 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     partiellement_paye: 'bg-orange-500',
     partiellement_verse: 'bg-orange-500',
     en_attente: 'bg-orange-500',
+    // Bon de sortie de stock en attente de validation (StatutSortieStock::DEMANDEE, ADR 0079).
+    demandee: 'bg-orange-500',
+    // Transfert de stock entre sites (StatutTransfertStock, ADR 0079, lot 5) : demande à valider,
+    // marchandise en transit (information), clos non reçu (perte constatée, opération terminée).
+    demande: 'bg-orange-500',
+    expedie: 'bg-blue-500',
+    non_recu: 'bg-amber-500',
     // Contrôle des encaissements : anomalie détectée, pas encore prise en charge.
     nouvelle: 'bg-amber-500',
     // Précommande en cours de préparation (StatutCommandeVente::A_PREPARER).
@@ -233,6 +250,10 @@ const STATUS_COLOR_MAP: Record<string, string> = {
     suspendu_salarie_sorti: 'bg-amber-500',
     suspendu_depense_retiree: 'bg-amber-500',
     report_desactive: 'bg-zinc-400 dark:bg-zinc-500',
+    // Retour de livraison (ADR 0082) : déclaré, la marchandise attend sa réception à l'agence et
+    // bloque le véhicule ; réceptionné, la partie logistique est close.
+    en_attente_reception: 'bg-amber-500',
+    receptionne: 'bg-emerald-500',
 };
 
 const DEFAULT_DOT_CLASS = 'bg-zinc-400 dark:bg-zinc-500';

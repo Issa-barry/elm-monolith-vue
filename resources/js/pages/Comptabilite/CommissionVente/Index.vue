@@ -22,6 +22,8 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import {
     ajouterStatutsEtPeriodes,
     libellePeriodes,
+    optionsPeriodes,
+    TOUTES_PERIODES,
 } from '@/lib/commissionFiltres';
 import { filtrerParMotCle } from '@/lib/tableKeywordSearch';
 import { traiterParLots } from '@/lib/traiterParLots';
@@ -130,9 +132,6 @@ const props = defineProps<{
     can_payer: boolean;
 }>();
 
-/** Code du choix « Toutes les périodes » (PerimetreParDefautLivreurs::TOUTES). */
-const TOUTES_PERIODES = 'toutes';
-
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Tableau de bord', href: '/backoffice/dashboard' },
     { title: 'Comptabilité' },
@@ -197,13 +196,7 @@ const filterFields = computed((): FilterField[] => [
         searchable: true,
         // Sans choix : quinzaine en cours et quinzaines non soldées (vue par défaut, calculée
         // par le serveur) ; « Toutes les périodes » est un choix explicite.
-        options: [
-            { value: TOUTES_PERIODES, label: 'Toutes les périodes' },
-            ...props.periodes_disponibles.map((p) => ({
-                value: p.code,
-                label: p.label,
-            })),
-        ],
+        options: optionsPeriodes(props.periodes_disponibles),
     },
 ]);
 

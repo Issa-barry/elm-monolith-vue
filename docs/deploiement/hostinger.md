@@ -1,8 +1,8 @@
 # Déploiement sur Hostinger
 
-> **Statut** : en place (hébergement actuel) · **Dernière vérification** : 22/11/2026, d'après les
-> workflows `deploy-hostinger-admin.yml` et `deploy-hostinger-formation.yml`, et hPanel (cron,
-> configuration PHP) sur les deux sites
+> **Statut** : en place (hébergement actuel) · **Dernière vérification** : 19/12/2026, d'après les
+> workflows `deploy-hostinger-admin.yml` et `deploy-hostinger-formation.yml` et les scripts
+> `.github/scripts/hostinger-ssh-*.sh` ; hPanel (cron, configuration PHP) vérifié le 22/11/2026
 >
 > Remplace `DEPLOY-HOSTINGER-CICD.md` et les sections « Déploiement » de l'ancien README. Un
 > passage sur VPS est envisagé : tant qu'il n'est pas fait, cette procédure reste la référence.
@@ -21,13 +21,23 @@ flux des branches est décrit dans [workflow-git.md](../developpement/workflow-g
 
 **Sur GitHub Actions** (PHP 8.4, Node 22) :
 
-1. Écrit la dernière version taguée dans `VERSION` et la date dans `RELEASED_AT`.
-2. `composer install --no-dev --optimize-autoloader`, puis `npm ci` et `npm run build`. Le
+1. Prépare la connexion SSH sans contacter le serveur (`.github/scripts/hostinger-ssh-config.sh`) :
+   clé privée, clé du serveur lue **uniquement** dans le secret `KNOWN_HOSTS` (voir
+   [Clé du serveur](#clé-du-serveur-known_hosts)), configuration commune à `ssh` et `rsync`. Un
+   secret absent ou qui ne contient pas ce serveur arrête le déploiement dès cette étape.
+2. Écrit la dernière version taguée dans `VERSION` et la date dans `RELEASED_AT`.
+3. `composer install --no-dev --optimize-autoloader`, puis `npm ci` et `npm run build`. Le
    déploiement échoue si `public/build/manifest.json` est absent.
-3. Met le site en maintenance (`php artisan down`, page `errors.503`).
-4. Envoie les fichiers par `rsync --delete`. Ne sont **jamais** envoyés : `.git/`, `.github/`,
-   `node_modules/`, `vendor/`, `tests/`, `playwright-report/`, `test-results/`, `storage/`, `.env`.
-   Sont **préservés** sur le serveur : `.well-known/`, `.user.ini`, `.htpasswd`.
+4. **Contrôle de connexion SSH** (`.github/scripts/hostinger-ssh-check.sh`), avant toute action
+   sur le serveur : jusqu'à six essais espacés de 10, 20, 40, 60 et 90 s (environ 6 min) si le
+   serveur est injoignable ; aucun nouvel essai si la clé du serveur ou l'accès est refusé. Cette
+   connexion reste ouverte et sert à toutes les étapes suivantes (une seule connexion par
+   déploiement tant qu'elle tient). Voir [Incidents de connexion](#incidents-de-connexion).
+5. Met le site en maintenance (`php artisan down`, page `errors.503`).
+6. Envoie les fichiers par `rsync --delete` (trois essais en cas d'erreur de transport). Ne sont
+   **jamais** envoyés : `.git/`, `.github/`, `node_modules/`, `vendor/`, `tests/`,
+   `playwright-report/`, `test-results/`, `storage/`, `.env`. Sont **préservés** sur le serveur :
+   `.well-known/`, `.user.ini`, `.htpasswd`.
 
 **Sur le serveur**, avec le premier binaire PHP 8.4 (ou plus récent) trouvé :
 
@@ -43,8 +53,16 @@ php artisan optimize
 ```
 
 Puis il crée le lien `public/storage → storage/app/public`. Si l'hébergeur refuse le lien
-symbolique, il copie les fichiers à la place. Enfin `php artisan up` (trois tentatives) : le site
-ne reste jamais bloqué en maintenance.
+symbolique, il copie les fichiers à la place.
+
+**Remise en ligne** : dès que la mise en maintenance a été lancée, `php artisan up` est tenté (cinq
+essais espacés de 15, 30, 60 et 90 s), **même si une étape a échoué** (Composer, migration…) : le
+site ne reste pas bloqué en maintenance, et le job reste en échec pour que l'incident soit
+visible. Le site peut alors tourner avec une mise à jour incomplète : corriger puis redéployer. Si
+la mise en maintenance n'a pas été lancée, rien n'est remis en ligne : le site n'a pas été touché.
+
+**Vérification** : `https://<site>/up` doit répondre 200 (cinq essais). Une dernière étape,
+« Bilan de l'échec », indique en cas d'échec si le site a été touché ou non.
 
 Le fichier `.htaccess` à la racine renvoie toutes les requêtes vers `public/` : les autres dossiers
 envoyés ne sont pas accessibles depuis le web.
@@ -52,6 +70,13 @@ envoyés ne sont pas accessibles depuis le web.
 ### Lancer un déploiement à la main
 
 GitHub → **Actions** → `deploy-hostinger-admin` ou `deploy-hostinger-formation` → **Run workflow**.
+Laisser décochée la case « Réservé à la relance automatique » : cochée, elle désactive seulement
+la relance automatique.
+
+- **Production** : choisir la branche **`production`**. Le workflow refuse toute autre branche
+  (`main`, proposée par défaut, est en retard sur la production). Ce refus n'est actif qu'une fois
+  le workflow arrivé sur `main` : d'ici là, choisir `production` reste une consigne.
+- **Formation** : la branche choisie est déployée sur formation (pratique pour une recette).
 
 ### Secrets GitHub
 
@@ -65,6 +90,73 @@ Définis dans chaque environnement GitHub (`production_elm`, `formation_elm`), a
 | `SSH_USER` | Utilisateur SSH |
 | `SSH_PRIVATE_KEY` | Clé privée SSH (format OpenSSH) |
 | `DEPLOY_PATH` | Dossier de l'application sur le serveur |
+| `KNOWN_HOSTS` | Clé publique du serveur, vérifiée à la main (voir ci-dessous). **Obligatoire** : sans lui, le déploiement s'arrête avant toute connexion |
+
+### Clé du serveur (known_hosts)
+
+Le déploiement n'accepte que la clé du serveur enregistrée dans le secret `KNOWN_HOSTS`. Il ne lit
+jamais cette clé sur le réseau au moment du déploiement et n'accepte jamais une nouvelle clé
+automatiquement : une clé différente est refusée (erreur « Clé du serveur »), le site n'est pas
+touché. Le journal n'affiche ni l'empreinte ni l'adresse IP du serveur (dépôt public).
+
+**Enregistrer ou remplacer la clé** (à faire une fois par site, et à refaire si Hostinger change la
+clé de son serveur, par exemple après une migration de machine). Hôte, port et utilisateur :
+hPanel → **Avancé** → **Accès SSH** du site. Dans Git Bash, dans le dossier du dépôt :
+
+```bash
+# 1. Lire la clé publiée par le serveur (remplacer HOTE et PORT)
+ssh-keyscan -p PORT HOTE 2>/dev/null > known_hosts_formation
+ssh-keygen -lf known_hosts_formation      # empreintes SHA256 lues depuis ce poste
+```
+
+2. **Faire confirmer l'empreinte par une source de confiance** : la lecture de l'étape 1 passe par le
+   réseau et ne prouve pas l'identité du serveur. L'une des deux sources suivantes doit donner
+   exactement les mêmes empreintes `SHA256:` pour le même type de clé (ED25519, RSA, ECDSA) :
+   - **le support Hostinger** (source à privilégier), qui communique les empreintes du serveur ;
+   - **le terminal de hPanel**, s'il est proposé : il s'ouvre dans la session hPanel authentifiée,
+     sans passer par SSH :
+     `for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done`.
+
+   Une seconde lecture par `ssh-keyscan` depuis un autre réseau (partage 4G, par exemple) écarte
+   seulement une interception sur le réseau local : c'est un complément, jamais une confirmation
+   suffisante. Si une empreinte diffère, ou si aucune source de confiance n'est disponible : ne
+   rien enregistrer, et prévenir Hostinger.
+3. Enregistrer le secret (les secrets existants ne sont pas touchés), puis supprimer le fichier :
+
+```bash
+gh secret set HOSTINGER_FORMATION_KNOWN_HOSTS --env formation_elm < known_hosts_formation
+rm known_hosts_formation
+```
+
+Pour la production : même procédure avec `known_hosts_admin`, le secret
+`HOSTINGER_ADMIN_KNOWN_HOSTS` et `--env production_elm`. Ne jamais recopier une empreinte depuis un
+journal de GitHub Actions.
+
+### Incidents de connexion
+
+Le titre de l'erreur, en tête du run, dit ce qui s'est passé :
+
+| Titre | Cause | Site touché ? | Que faire |
+|---|---|---|---|
+| Secret manquant / Secret invalide | Secret absent de l'environnement GitHub, ou illisible | Non | Créer ou corriger le secret ([Clé du serveur](#clé-du-serveur-known_hosts)) |
+| Réseau SSH | Serveur injoignable après tous les essais (délai dépassé, refus, coupure) | Non | Rien : relance automatique (voir ci-dessous) |
+| Clé du serveur | La clé présentée ne correspond pas au secret `KNOWN_HOSTS` | Non | Faire confirmer la nouvelle empreinte par Hostinger (ou le terminal hPanel) avant de remplacer le secret |
+| Accès SSH | Clé privée refusée ou compte SSH désactivé | Non | Vérifier l'accès SSH du site dans hPanel |
+| Site en maintenance | `php artisan up` impossible après la mise en maintenance | **Oui**, hors ligne | Lancer `php artisan up` sur le serveur |
+| Vérification HTTP | `/up` ne répond pas 200 après la remise en ligne | Oui | Consulter `storage/logs/laravel.log` |
+
+**Relance automatique** : sur une erreur « Réseau SSH », et seulement elle, le workflow relance
+**une seule fois** un nouveau déploiement de la même branche (dernier commit de `pre-prod` ou de
+`production`), qui tourne sur un nouveau runner et donc avec une autre adresse IP. Le premier run
+reste en échec ; le second apparaît dans Actions. Il n'y a jamais de relance après la mise en
+maintenance, ni pour une erreur de clé, d'accès, de Composer ou de migration. Si la relance échoue
+aussi, son journal donne l'IP publique du runner, à transmettre au support Hostinger si les échecs
+se répètent.
+
+Constat à l'origine de ce mécanisme (13/12 et 19/12/2026, formation) : le port SSH ne répondait pas
+depuis le runner GitHub, pendant au moins 2 min 30 le 19/12, alors qu'une relance sur un autre
+runner passait en une seconde. Cela fait penser à un blocage par adresse IP côté Hostinger, sans
+que ce soit prouvé.
 
 ## Premier déploiement d'un site (une seule fois)
 

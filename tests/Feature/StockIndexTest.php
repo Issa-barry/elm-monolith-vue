@@ -7,6 +7,8 @@ use App\Models\Categorie;
 use App\Models\DroitAjustementStock;
 use App\Models\MouvementStock;
 use App\Models\Organization;
+use App\Models\ProduitOption;
+use App\Models\ProduitOptionValeur;
 use App\Models\ProduitSeuilAlerte;
 use App\Models\ProduitType;
 use App\Models\ProduitVariante;
@@ -425,6 +427,89 @@ class StockIndexTest extends TestCase
             ->where('stocks.data.1.image_url', Storage::disk('public')->url('produits/variante.jpg'))
             ->where('stocks.data.2.image_url', Storage::disk('public')->url('produits/principale.jpg'))
             ->where('stocks.data.3.image_url', Storage::disk('public')->url('produits/principale.jpg')));
+    }
+
+    public function test_la_recherche_globale_couvre_produit_sku_reference_variante_agence_et_categorie(): void
+    {
+        $this->siteB->update(['code' => 'BTA77']);
+        $boissons = Categorie::create([
+            'organization_id' => $this->organization->id,
+            'nom' => 'Boissons fraîches',
+        ]);
+        $eau = $this->makeProduitAvecVariante($this->organization, [
+            'nom' => 'Eau minérale',
+            'categorie_id' => $boissons->id,
+        ], ['sku' => 'EAU-RG-001', 'code_barres' => '3760000000017']);
+        $carton = $this->makeProduitAvecVariante($this->organization, [
+            'nom' => 'Carton vide',
+        ], ['sku' => 'CRT-RG-002']);
+        $option = ProduitOption::create([
+            'organization_id' => $this->organization->id,
+            'produit_id' => $carton->id,
+            'nom' => 'Conditionnement',
+            'position' => 1,
+        ]);
+        $valeur = ProduitOptionValeur::create([
+            'organization_id' => $this->organization->id,
+            'produit_option_id' => $option->id,
+            'valeur' => 'Lot de six',
+            'position' => 1,
+        ]);
+        $lot = $this->makeVariante($carton, [
+            'is_default' => false,
+            'sku' => 'CRT-RG-LOT',
+            'combo_hash' => 'lot-de-six',
+        ]);
+        $lot->valeurs()->attach($valeur->id, ['produit_option_id' => $option->id]);
+
+        // Données homonymes d'une autre organisation : jamais retournées.
+        $autreOrganisation = Organization::factory()->create();
+        ProduitTypeDefaultSeeder::seedPourOrganisation($autreOrganisation->id);
+        Site::factory()->create(['organization_id' => $autreOrganisation->id, 'nom' => 'Agence Beta']);
+        $this->makeProduitAvecVariante($autreOrganisation, ['nom' => 'Eau minérale'], ['sku' => 'EAU-RG-001']);
+
+        $lignes = fn (string $recherche) => collect(
+            $this->actingAs($this->admin)
+                ->get(route('produits.stock.index', ['recherche' => $recherche]))
+                ->assertOk()
+                ->viewData('page')['props']['stocks']['data']
+        )->map(fn (array $ligne) => $ligne['variante_id'].'@'.$ligne['site_id'])->sort()->values()->all();
+
+        $varianteEau = $eau->variantePrincipale()->first()->id;
+        $varianteCarton = $carton->variantePrincipale()->first()->id;
+        $surLesDeuxSites = fn (string $variante) => [$variante.'@'.$this->siteA->id, $variante.'@'.$this->siteB->id];
+        $trie = fn (array $valeurs) => collect($valeurs)->sort()->values()->all();
+
+        $this->assertSame($trie($surLesDeuxSites($varianteEau)), $lignes('minérale'), 'nom du produit');
+        $this->assertSame($trie($surLesDeuxSites($varianteEau)), $lignes('EAU-RG'), 'SKU');
+        $this->assertSame($trie($surLesDeuxSites($varianteEau)), $lignes('3760000000017'), 'code-barres');
+        $this->assertSame($trie($surLesDeuxSites($varianteEau)), $lignes('fraîches'), 'catégorie');
+        $this->assertSame($trie($surLesDeuxSites($lot->id)), $lignes('Lot de six'), 'variante');
+        $this->assertSame(
+            $trie([$varianteEau.'@'.$this->siteB->id, $varianteCarton.'@'.$this->siteB->id, $lot->id.'@'.$this->siteB->id]),
+            $lignes('Beta'),
+            'nom de l’agence',
+        );
+        $this->assertSame($lignes('Beta'), $lignes('BTA77'), 'code de l’agence');
+        $this->assertSame([], $lignes('introuvable-xyz'));
+    }
+
+    public function test_la_recherche_globale_se_combine_avec_les_autres_filtres_et_est_renvoyee(): void
+    {
+        $produit = $this->makeProduitAvecVariante($this->organization, ['nom' => 'Eau minérale'], ['sku' => 'EAU-CB-001']);
+        $this->stock($produit->variantePrincipale()->first(), $this->siteA, 5);
+
+        $this->actingAs($this->admin)
+            ->get(route('produits.stock.index', [
+                'recherche' => 'Eau',
+                'site_ids' => [$this->siteA->id],
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('stocks.data', 1)
+                ->where('stocks.data.0.site_id', $this->siteA->id)
+                ->where('filters.recherche', 'Eau')
+            );
     }
 
     private function stock(ProduitVariante $variante, Site $site, int $quantite): void

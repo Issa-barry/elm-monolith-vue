@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import IndicateurObligatoire from '@/components/IndicateurObligatoire.vue'
 import { cn } from '@/lib/utils'
 import { Label, type LabelProps } from 'reka-ui'
 import { computed, type HTMLAttributes } from 'vue'
 
-const props = defineProps<LabelProps & { class?: HTMLAttributes['class'] }>()
+const props = defineProps<LabelProps & {
+  class?: HTMLAttributes['class']
+  /** Champ obligatoire : astérisque rouge après le libellé (standard A13). */
+  required?: boolean
+}>()
 
 const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props
+  const { class: _, required: __, ...delegated } = props
 
   return delegated
 })
@@ -24,5 +29,6 @@ const delegatedProps = computed(() => {
     "
   >
     <slot />
+    <IndicateurObligatoire v-if="required" class="-ml-1" />
   </Label>
 </template>

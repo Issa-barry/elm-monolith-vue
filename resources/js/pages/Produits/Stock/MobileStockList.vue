@@ -107,7 +107,7 @@ defineExpose({ returnToDetails });
 </script>
 
 <template>
-    <section class="space-y-2.5 md:hidden" aria-label="Liste du stock">
+    <section class="space-y-2.5 sm:hidden" aria-label="Liste du stock">
         <div
             v-if="!stocks.length"
             class="rounded-xl border bg-card px-6 py-16 text-center"

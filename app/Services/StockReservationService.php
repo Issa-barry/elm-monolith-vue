@@ -89,6 +89,60 @@ class StockReservationService
     }
 
     /**
+     * Réserve pour une source qui a pu être réservée puis libérée (bon de sortie revenu à
+     * « Demandée » puis validé à nouveau, ADR 0079, STK-046). L'index unique (source × site) n'admet
+     * qu'une réservation par source : une réservation LIBEREE est réactivée avec la nouvelle quantité,
+     * sous le même contrôle de disponibilité que reserver(). Sans réservation existante, équivaut à
+     * reserver(). Une réservation encore active ou consommée n'est jamais touchée.
+     *
+     * @throws ValidationException si la quantité dépasse le disponible
+     */
+    public static function reserverOuReactiver(
+        string $varianteId,
+        string $siteId,
+        string $orgId,
+        int $quantite,
+        string $sourceType,
+        string $sourceId,
+        ?string $userId,
+    ): void {
+        $existante = StockReservation::where('organization_id', $orgId)
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('site_id', $siteId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($existante === null) {
+            self::reserver($varianteId, $siteId, $orgId, $quantite, $sourceType, $sourceId, $userId);
+
+            return;
+        }
+
+        if ($existante->statut !== StatutReservationStock::LIBEREE || $quantite <= 0) {
+            return;
+        }
+
+        $varianteStock = VarianteStock::lockOuCreer($varianteId, $siteId, $orgId);
+        $disponible = $varianteStock->qte_stock - $varianteStock->qte_reservee;
+
+        if ($quantite > $disponible) {
+            throw ValidationException::withMessages([
+                'stock' => "Stock insuffisant pour réserver : {$quantite} demandés, {$disponible} disponibles.",
+            ]);
+        }
+
+        $varianteStock->update(['qte_reservee' => $varianteStock->qte_reservee + $quantite]);
+        $existante->update([
+            'quantite' => $quantite,
+            'statut' => StatutReservationStock::ACTIVE,
+            'created_by' => $userId,
+            'reserved_at' => now(),
+            'released_at' => null,
+        ]);
+    }
+
+    /**
      * Libère une réservation active sans jamais décrémenter le stock physique — utilisé quand
      * une commande est annulée avant chargement. Décrémente qte_reservee (jamais sous 0) et
      * marque la réservation LIBEREE. Idempotent : no-op si aucune réservation active pour cette

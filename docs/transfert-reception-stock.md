@@ -1,6 +1,6 @@
 # Stock d'un transfert : départ, réception, invalidation
 
-> **Statut** : en place · **Dernière vérification** : 07/12/2026, d'après
+> **Statut** : en place · **Dernière vérification** : 15/12/2026, d'après
 > `MouvementStockService`, `tests/Feature/TransfertLogistiqueStockTest.php`,
 > `tests/Unit/MouvementStockServiceTest.php` et
 > `tests/Feature/TransfertLogistiqueChangementDestinationTest.php`
@@ -49,6 +49,11 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
   du réceptionnaire
   sur la destination en cours : après une redirection, la réception ouverte par l'ancienne
   destination est refusée et rien n'entre en stock.
+- **TRF-STOCK-010** — Valorisation (ADR 0079, variante ouverte seulement) : le départ et la
+  réception ne changent ni la quantité ni la valeur valorisées ; la quantité non reçue est une perte
+  comptée une seule fois à la réception, reprise par l'invalidation. Une ligne reçue à 0 d'une
+  variante valorisée écrit une ENTRÉE de quantité 0 qui porte cette perte
+  ([stock-valorisation.md](stock-valorisation.md), VAL-008 à VAL-010).
 
 La saisie des quantités (champs vides, motif d'un écart, double envoi) suit
 [saisie-quantites.md](saisie-quantites.md).

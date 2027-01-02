@@ -8,6 +8,7 @@ use App\Models\Produit;
 use App\Models\Site;
 use App\Services\MouvementStockMotifService;
 use App\Support\Produits\ProduitModificationsHistory;
+use App\Support\Stock\Valorisation\PresentationValorisation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -74,7 +75,7 @@ class HistoriqueProduitController extends Controller
                 // created_at, l'horodatage technique de création affiché séparément ci-dessous.
                 'date' => $m->date?->format('d/m/Y'),
                 'created_at' => $m->created_at?->format('d/m/Y H:i'),
-            ]);
+            ] + PresentationValorisation::mouvement($m));
 
         return response()->json([
             'ajustements' => $ajustements,

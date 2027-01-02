@@ -98,7 +98,7 @@ class CommissionSiteController extends Controller
             'filtre_site_type' => $meta['filtre_site_type'],
             'filtre_processus' => $meta['filtre_processus'],
             'processus_options' => CommissionProcessusFilter::options(),
-            'selected_periodes' => $meta['filtre_periodes'],
+            'selected_periodes' => CommissionPeriodeFilter::selection($request->input('periode', [])),
             'periodes_disponibles' => $periodesDisponibles,
             'sites' => Site::where('organization_id', $orgId)->orderBy('nom')->get(['id', 'nom']),
             'categories' => Categorie::where('organization_id', $orgId)->orderBy('nom')->get(['id', 'nom']),

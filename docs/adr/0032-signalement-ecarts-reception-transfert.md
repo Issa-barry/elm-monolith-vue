@@ -1,7 +1,8 @@
 # ADR 0032 — Signalement des écarts de réception d'un transfert logistique
 
 - **Date** : 2026-10-18
-- **Statut** : accepté le 2026-10-18 — livré le 2026-10-18
+- **Statut** : accepté le 2026-10-18 — livré le 2026-10-18 — point 2 complété par
+  l'[ADR 0081](0081-ecarts-de-quantites-logistiques.md) (2026-12-15)
 - **Périmètre** : `TransfertLogistique`, réception (TRANSIT → RECEPTION) — cf.
   [retour-transfert.md](../retour-transfert.md), section « Réception et écarts »
 - **Complète** : [ADR 0029](0029-retour-au-site-source-sur-transfert-logistique.md) (définition de
@@ -18,7 +19,10 @@ manuellement. Personne n'était prévenu : l'écart n'apparaissait que sur la fi
 1. **Signalement seulement.** Aucun stock, mouvement, commission, statut ni étape du workflow n'est
    modifié. Pas de retour, de réintégration ni de régularisation automatique.
 2. **Ligne en écart** : écart net (reçu + retourné − chargé, ADR 0029) non nul, **ou** type d'écart
-   déclaré autre que « Conforme » (casse ou perte comptée comme reçue). Le surplus est signalé. La
+   autre que « Conforme », **ou** excédent déclaré à part (ADR 0081, ECLOG-010). Depuis l'ADR 0081,
+   le type est le sens calculé et la quantité reçue ne compte que la marchandise saine : une casse
+   est un manquant de motif « Casse », et la déclarer sans écart est refusé (D1). Les réceptions
+   antérieures déclarées « casse » ou « perte » sans écart restent signalées telles quelles. La
    marchandise revenue au site source n'est pas un écart. Une réception sans aucune ligne en écart
    ne signale rien.
 3. **Un signalement par réception et par destinataire**, regroupant toutes les lignes en écart :
@@ -30,10 +34,10 @@ manuellement. Personne n'était prévenu : l'écart n'apparaissait que sur la fi
      trace ;
    - le **créateur** du transfert (`created_by`) ;
    - l'**agence source** : utilisateurs actifs rattachés au site source ayant `logistique.update`,
-     la permission que la policy vérifie pour gérer un transfert depuis son agence. Le transfert ne
+     la permission que la policy vérifie pour modifier un transfert depuis son agence. Le transfert ne
      mémorise pas d'« agence créatrice » : le site source est imposé au créateur non administrateur
-     (son site par défaut). `logistique.valider_reception` existe au catalogue mais n'est vérifiée
-     par aucune policy : elle n'est pas utilisée ;
+     (son site par défaut). `logistique.valider_reception`, vérifiée depuis l'ADR 0084 pour
+     réceptionner, n'entre pas dans ce choix de destinataires ;
    - les **administrateurs** (`super_admin`, `admin_entreprise`) de l'organisation, comme les alertes
      de stock.
 

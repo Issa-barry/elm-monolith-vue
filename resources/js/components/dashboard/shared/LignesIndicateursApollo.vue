@@ -13,6 +13,8 @@ defineProps<{
     lignes: LigneIndicateurs[];
     /** Préfixe des `data-testid` des titres de section (`rh`, `stock`). */
     prefixe: string;
+    /** Masque le titre si le contexte de la page identifie déjà la section. */
+    sansTitre?: boolean;
 }>();
 
 const COULEUR_DETAIL: Record<TonIndicateur, string> = {
@@ -25,6 +27,7 @@ const COULEUR_DETAIL: Record<TonIndicateur, string> = {
 <template>
     <template v-for="ligne in lignes" :key="ligne.id">
         <h2
+            v-if="!sansTitre"
             class="col-span-12 -mb-3.5 font-apollo leading-[24.5px]"
             :data-testid="`${prefixe}-ligne-${ligne.id}`"
         >

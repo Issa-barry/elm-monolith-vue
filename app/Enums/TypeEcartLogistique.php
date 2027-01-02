@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Stock\Ecarts\SensEcart;
+
 enum TypeEcartLogistique: string
 {
     case CONFORME = 'conforme';
@@ -9,6 +11,12 @@ enum TypeEcartLogistique: string
     case PERTE = 'perte';
     case SURPLUS = 'surplus';
     case MANQUANT = 'manquant';
+
+    /** Valeur écrite sur les lignes depuis l'ADR 0081 : le sens calculé, jamais casse ni perte. */
+    public static function pourSens(SensEcart $sens): self
+    {
+        return self::from($sens->value);
+    }
 
     public function label(): string
     {

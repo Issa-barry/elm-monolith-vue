@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\StatutReservationStock;
 use App\Models\CashbackSolde;
 use App\Models\CashbackTransaction;
 use App\Models\CommandeAchat;
@@ -12,17 +13,27 @@ use App\Models\CommandeVenteRetourLigne;
 use App\Models\CommissionEnveloppe;
 use App\Models\CommissionLogistique;
 use App\Models\CommissionPayment;
+use App\Models\EcartRepartition;
+use App\Models\EcartSaisie;
 use App\Models\MouvementStock;
 use App\Models\Organization;
 use App\Models\PieceComptable;
 use App\Models\ReceptionAchatLigne;
+use App\Models\SortieStock;
+use App\Models\SortieStockLigne;
+use App\Models\SortieStockRetour;
+use App\Models\StockReservation;
+use App\Models\ValorisationOuverture;
 use App\Models\VarianteStock;
+use App\Models\VarianteValorisation;
+use App\Services\StockReservationService;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Efface les ventes, achats, commissions (vente + logistique) et leurs données
- * dérivées (cashback, stock, écritures comptables) — sans jamais toucher aux
+ * Efface les ventes, achats, commissions (vente + logistique), bons de sortie de stock et leurs
+ * données dérivées (cashback, stock, écritures comptables) — sans jamais toucher aux
  * comptes, sites, produits, véhicules, livreurs, propriétaires, clients, dépenses
  * ni à la paie/RH.
  *
@@ -40,7 +51,7 @@ class PurgeTransactionsCommand extends Command
         {--organization= : ID ou slug d\'organisation ; toutes si omis}
         {--force : Ne pas demander de confirmation interactive}';
 
-    protected $description = 'Efface ventes, achats, commissions et données dérivées (cashback, stock, écritures comptables) — conserve comptes/sites/produits/véhicules/livreurs/propriétaires/clients/dépenses/RH';
+    protected $description = 'Efface ventes, achats, commissions, bons de sortie et données dérivées (cashback, stock, écritures comptables) — conserve comptes/sites/produits/véhicules/livreurs/propriétaires/clients/dépenses/RH';
 
     /**
      * Événements compta (compta_pieces.type_evenement) générés par les sources que cette
@@ -62,6 +73,9 @@ class PurgeTransactionsCommand extends Command
         CommandeVenteRetourLigne::class,
         CommandeAchatLigne::class,
         ReceptionAchatLigne::class,
+        // Bons de sortie de stock (ADR 0079) : remises et retours.
+        SortieStockLigne::class,
+        SortieStockRetour::class,
     ];
 
     public function handle(): int
@@ -86,7 +100,10 @@ class PurgeTransactionsCommand extends Command
             'commission_enveloppes' => $scoped(CommissionEnveloppe::query())->count(),
             'commission_payments' => $scoped(CommissionPayment::query())->count(),
             'cashback_transactions' => $scoped(CashbackTransaction::query())->count(),
+            'sorties_stock' => $scoped(SortieStock::query())->count(),
             'mouvements_stock (vente/achat)' => $scoped(MouvementStock::whereIn('source_type', self::SOURCES_STOCK_A_EFFACER))->count(),
+            'mouvements_stock (pertes au chargement des ventes)' => $scoped(self::mouvementsPertesVentes())->count(),
+            'ecarts_saisies (ventes)' => $scoped(self::saisiesEcartsVentes())->count(),
             'compta_pieces (vente/commission/cashback)' => $scoped(PieceComptable::whereIn('type_evenement', self::EVENEMENTS_COMPTA_A_EFFACER))->count(),
         ];
 
@@ -153,9 +170,34 @@ class PurgeTransactionsCommand extends Command
             // concernés, transferts_logistiques reste intact.
             $scoped(MouvementStock::whereIn('source_type', self::SOURCES_STOCK_A_EFFACER))->delete();
 
+            // Bons de sortie de stock (ADR 0079) : réservations encore actives libérées (compteur
+            // réservé du site), puis bons effacés ; lignes, retours et opérations des étapes
+            // (sortie_stock_operations) suivent (ON DELETE CASCADE).
+            // Les lignes des fiches de paiement qui les retiennent restent, comme celles des
+            // commissions effacées ci-dessus.
+            $scoped(StockReservation::query())
+                ->where('source_type', SortieStockLigne::class)
+                ->where('statut', StatutReservationStock::ACTIVE->value)
+                ->get(['source_type', 'source_id', 'site_id', 'organization_id'])
+                ->each(fn (StockReservation $r) => StockReservationService::liberer($r->source_type, $r->source_id, $r->site_id, $r->organization_id));
+            $scoped(StockReservation::query())->where('source_type', SortieStockLigne::class)->delete();
+            $scoped(SortieStock::query())->delete();
+
+            // Pertes déclarées au chargement des ventes (ADR 0081, ECLOG-008), puis le journal des
+            // écarts des ventes (requêtes groupées : le modèle interdit la suppression unitaire,
+            // seule cette purge efface). Le journal et les pertes des transferts restent intacts.
+            $scoped(self::mouvementsPertesVentes())->delete();
+            $scoped(EcartRepartition::whereIn('ecart_saisie_id', $scoped(self::saisiesEcartsVentes())->select('id')))->delete();
+            $scoped(self::saisiesEcartsVentes())->delete();
+
             // Quantités en stock remises à zéro — conséquence logique de l'effacement de
             // l'historique des ventes/achats qui les faisait bouger.
             $scoped(VarianteStock::query())->update(['qte_stock' => 0]);
+
+            // Valorisation au CUMP (ADR 0079) : elle décrit les stocks remis à zéro ci-dessus,
+            // elle est effacée avec eux. Une variante redevient non valorisée.
+            $scoped(VarianteValorisation::query())->delete();
+            $scoped(ValorisationOuverture::query())->delete();
 
             // Compteurs de numérotation des commandes (périodes YYYY-MM) — partagés entre
             // toutes les organisations, donc uniquement remis à zéro sur une purge globale
@@ -171,8 +213,24 @@ class PurgeTransactionsCommand extends Command
             $scoped(PieceComptable::whereIn('type_evenement', self::EVENEMENTS_COMPTA_A_EFFACER))->delete();
         });
 
-        $this->info('Ventes, achats, commissions et données dérivées effacés.');
+        $this->info('Ventes, achats, commissions, bons de sortie et données dérivées effacés.');
 
         return self::SUCCESS;
+    }
+
+    /** @return Builder<EcartSaisie> saisies du journal des écarts dont l'opération est une vente */
+    private static function saisiesEcartsVentes(): Builder
+    {
+        return EcartSaisie::query()->where('operation_type', (new CommandeVente)->getMorphClass());
+    }
+
+    /** @return Builder<MouvementStock> sorties des pertes déclarées au chargement d'une vente et leurs annulations */
+    private static function mouvementsPertesVentes(): Builder
+    {
+        return MouvementStock::query()
+            ->where('source_type', EcartRepartition::class)
+            ->whereIn('source_id', EcartRepartition::query()
+                ->whereIn('ecart_saisie_id', self::saisiesEcartsVentes()->select('id'))
+                ->select('id'));
     }
 }

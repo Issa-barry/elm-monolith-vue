@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\StatutFichePaiement;
+use App\Enums\TypeLignePaiement;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -185,9 +186,7 @@ class PaiementFiche extends Model
             throw new \LogicException("La fiche {$this->reference} a déjà reçu un paiement : ses totaux ne peuvent plus être recalculés.");
         }
 
-        $lignes = $this->lignes()->get();
-        $brut = (float) $lignes->where('montant', '>', 0)->sum('montant');
-        $deductions = abs((float) $lignes->where('montant', '<', 0)->sum('montant'));
+        ['brut' => $brut, 'deductions' => $deductions] = TypeLignePaiement::totaux($this->lignes()->get());
 
         $this->montant_brut = $brut;
         $this->total_deductions = $deductions;

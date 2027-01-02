@@ -25,6 +25,7 @@ class Categorie extends Model
         'description',
         'statut',
         'capacite_vehicule_obligatoire',
+        'sorties_autorisees',
         'position',
         'created_by',
         'updated_by',

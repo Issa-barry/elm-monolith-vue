@@ -14,6 +14,7 @@ use App\Models\Organization;
 use App\Models\Parametre;
 use App\Models\Site;
 use App\Models\TransfertLogistique;
+use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -149,6 +150,13 @@ class ReferenceMetierParPrefixeTest extends TestCase
             ['nom' => 'Sachet API', 'categorie_id' => $this->defaultCategorie()->id],
             ['prix_vente' => 1000],
         );
+        // L'API exige le stock du site de départ, comme le web (ADR 0084).
+        VarianteStock::create([
+            'organization_id' => $this->org->id,
+            'produit_variante_id' => $produit->variantePrincipale()->first()->id,
+            'site_id' => $this->defaultSite->id,
+            'qte_stock' => 10,
+        ]);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('api.backoffice.logistique.transferts.store'), [

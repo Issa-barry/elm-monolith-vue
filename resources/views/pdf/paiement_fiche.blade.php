@@ -94,7 +94,7 @@
         </tr>
         <tr>
             <td>Total déductions</td>
-            <td class="right deduction">- {{ number_format((float) $fiche->total_deductions, 0, ',', ' ') }}</td>
+            <td class="right {{ (float) $fiche->total_deductions < 0 ? 'gain' : 'deduction' }}">{{ (float) $fiche->total_deductions < 0 ? '+' : '-' }} {{ number_format(abs((float) $fiche->total_deductions), 0, ',', ' ') }}</td>
         </tr>
         <tr class="net">
             <td>Net à payer</td>

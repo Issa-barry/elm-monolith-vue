@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
 import { stripHtml } from '@/lib/stripHtml';
+import { formatGNF } from '@/lib/utils';
 import { useMediaQuery } from '@vueuse/core';
 import { ArrowDown, ArrowUp, Loader2 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
@@ -33,6 +34,12 @@ interface StockMouvement {
     /** Horodatage technique de création — distinct de `date`, cf. colonne Date du tableau. */
     created_at: string;
     is_initial?: boolean;
+    /** Valorisation au coût moyen (ADR 0079) : null pour un mouvement non valorisé. */
+    valorisation_nature?: string | null;
+    valeur_unitaire?: number | null;
+    valeur_totale?: number | null;
+    valorisation_quantite?: number | null;
+    valorisation_valeur?: number | null;
 }
 
 interface MotifOption {
@@ -140,6 +147,7 @@ const FIELD_LABELS: Record<string, string> = {
     description: 'Description',
     code_barres: 'Code-barres',
     fournisseur: 'Fournisseur',
+    categorie: 'Catégorie',
 };
 
 function formatVal(key: string, val: unknown): string {
@@ -167,6 +175,40 @@ function diffRows(entry: AuditEntry) {
 function formatQte(val: number | null | undefined): string {
     if (val === null || val === undefined) return '—';
     return new Intl.NumberFormat('fr-FR').format(val);
+}
+
+/** Valeur du mouvement au coût moyen ; null si la variante n'était pas valorisée (ADR 0079). */
+// Notes techniques d'un contre-mouvement (« Contre-mouvement — annule le mouvement <id> ») : jamais
+// affichées, le motif « Annulation — … » du serveur dit déjà ce qui est annulé (L2-06).
+function notesAffichees(m: StockMouvement): string | null {
+    return m.notes && !m.notes.startsWith('Contre-mouvement') ? m.notes : null;
+}
+
+function valeurMouvement(m: StockMouvement): string | null {
+    if (m.valeur_totale === null || m.valeur_totale === undefined) return null;
+    return formatGNF(m.valeur_totale);
+}
+
+/**
+ * Effet sur la valeur du stock de l'organisation, affiché seulement quand il diffère de la valeur
+ * du mouvement : transfert (sans effet), perte en transit, annulation.
+ */
+function effetValeur(m: StockMouvement): string | null {
+    const effet = m.valorisation_valeur;
+    if (effet === null || effet === undefined || m.valeur_totale == null) {
+        return null;
+    }
+    const signe = m.type === 'entree' ? 1 : -1;
+    if (Math.abs(effet - signe * m.valeur_totale) < 0.5) return null;
+    if (Math.abs(effet) < 0.5) return 'Sans effet sur la valeur du stock';
+    return `Effet sur la valeur du stock : ${effet > 0 ? '+' : ''}${formatGNF(effet)}`;
+}
+
+function titreValeur(m: StockMouvement): string {
+    if (m.valeur_unitaire === null || m.valeur_unitaire === undefined) {
+        return '';
+    }
+    return `${m.valorisation_nature ?? 'Valeur'} — ${formatGNF(m.valeur_unitaire)} l'unité`;
 }
 </script>
 
@@ -307,6 +349,11 @@ function formatQte(val: number | null | undefined): string {
                                             Après
                                         </th>
                                         <th
+                                            class="px-4 py-3 text-right font-medium"
+                                        >
+                                            Valeur
+                                        </th>
+                                        <th
                                             class="px-4 py-3 text-left font-medium"
                                         >
                                             Motif
@@ -382,6 +429,27 @@ function formatQte(val: number | null | undefined): string {
                                             class="px-4 py-3 text-right font-semibold tabular-nums"
                                         >
                                             {{ formatQte(m.stock_apres) }}
+                                        </td>
+                                        <td
+                                            class="px-4 py-3 text-right text-xs tabular-nums"
+                                            :title="titreValeur(m)"
+                                            data-testid="mouvement-valeur"
+                                        >
+                                            <span
+                                                v-if="valeurMouvement(m)"
+                                                class="whitespace-nowrap"
+                                                >{{ valeurMouvement(m) }}</span
+                                            >
+                                            <span
+                                                v-else
+                                                class="text-muted-foreground"
+                                                >—</span
+                                            >
+                                            <span
+                                                v-if="effetValeur(m)"
+                                                class="block text-[11px] text-muted-foreground"
+                                                >{{ effetValeur(m) }}</span
+                                            >
                                         </td>
                                         <td
                                             class="px-4 py-3 text-xs text-muted-foreground"
@@ -478,10 +546,24 @@ function formatQte(val: number | null | undefined): string {
                                     </div>
                                 </dl>
                                 <p
-                                    v-if="m.notes"
-                                    class="mt-3 text-xs leading-5 break-words whitespace-pre-wrap"
+                                    v-if="valeurMouvement(m)"
+                                    class="mt-2 text-xs leading-5 text-muted-foreground"
                                 >
-                                    {{ m.notes }}
+                                    Valeur :
+                                    <span
+                                        class="font-medium text-foreground tabular-nums"
+                                        >{{ valeurMouvement(m) }}</span
+                                    >
+                                    <span v-if="effetValeur(m)" class="block">{{
+                                        effetValeur(m)
+                                    }}</span>
+                                </p>
+                                <p
+                                    v-if="notesAffichees(m)"
+                                    class="mt-3 text-xs leading-5 break-words whitespace-pre-wrap"
+                                    data-testid="historique-notes"
+                                >
+                                    {{ notesAffichees(m) }}
                                 </p>
                                 <p
                                     class="mt-2 text-[11px] leading-4 text-muted-foreground"

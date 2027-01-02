@@ -11,9 +11,9 @@ use App\Notifications\TransfertReceptionneeNotification;
 use App\Services\Notification\BeneficiaireUserResolver;
 use App\Services\Notification\NotificationDispatcher;
 use App\Services\Notification\PushBodyFormatter;
-use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Logistique\DestinationAttendueReception;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -35,15 +35,26 @@ class ValiderReceptionController extends Controller
         // obligatoire une fois la transition des applications mobiles terminée.
         $destinationAttendueId = DestinationAttendueReception::lire($request, $transfert);
 
+        // Motif des écarts (un seul par ligne, D8 révisée) et excédent envoyés avec la validation
+        // (ADR 0081, ECLOG-012) ; sans eux, l'ancien type et le motif libre de PUT /reception sont
+        // convertis et tracés, ou refusés par le contrôle strict (lot 6).
+        $request->validate([
+            'lignes' => ['sometimes', 'array'],
+            'lignes.*.id' => ['required_with:lignes', 'string'],
+            ...SaisieEcarts::regles(),
+            ...SaisieEcarts::reglesExcedent(),
+            ...SaisieEcarts::reglesCommentaireGeneral(),
+        ], SaisieEcarts::messages());
+
         try {
             // Saisie déjà enregistrée par PUT /reception ; la destination vue et les droits du
             // réceptionnaire sont relus sous le verrou de la transition (ADR 0077).
-            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user);
+            $transfert = TransfertLogistiqueService::avancerStatut($transfert, StatutTransfert::TRANSIT, null, $destinationAttendueId, $user, $request->input('lignes'), viaApi: true, commentaire: SaisieEcarts::commentaireGeneral($request->input('commentaire')));
         } catch (ValidationException $e) {
             return DestinationAttendueReception::refus($e);
         }
 
-        TransfertActiviteService::log($transfert, 'reception_validee', [], $user->id);
+        // Étape tracée par le service, dans sa transaction (TracabiliteEtapesTransfert).
 
         $this->notifierReception($transfert);
 

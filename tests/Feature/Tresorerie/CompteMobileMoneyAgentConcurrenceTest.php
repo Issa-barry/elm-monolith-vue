@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Comptabilite\PlanComptableBootstrapService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\UtiliseUneBaseDeConcurrenceTemporaire;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,8 @@ use Tests\TestCase;
  */
 class CompteMobileMoneyAgentConcurrenceTest extends TestCase
 {
+    use UtiliseUneBaseDeConcurrenceTemporaire;
+
     private const CONNECTION = 'mysql_testing';
 
     private ?string $dossier = null;
@@ -33,6 +36,7 @@ class CompteMobileMoneyAgentConcurrenceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->utiliserUneBaseDeConcurrenceTemporaire();
 
         if (! $this->baseDisponible()) {
             $this->markTestSkipped(

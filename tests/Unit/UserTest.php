@@ -125,7 +125,16 @@ class UserTest extends TestCase
      * `comptabilite.annuler_paiement_salaire` (02/12/2026, annulation motivée d'un paiement de salaire,
      * décision D9, PAIE-011) = 262,
      * puis `logistique.changer_destination` (07/12/2026, changement de destination d'un transfert parti,
-     * ADR 0077) = 263.
+     * ADR 0077) = 263,
+     * puis `produits.ouvrir_valorisation` (15/12/2026, ouverture de la valorisation au CUMP,
+     * ADR 0079) = 264,
+     * puis `logistique.regulariser_ecarts`, `logistique.regulariser_ecarts_sans_provenance` et
+     * `logistique.annuler_regularisation` (18/12/2026, régularisation des écarts, ADR 0081) = 267,
+     * puis les 8 droits `sorties-stock.*` (18/12/2026, circuit des bons de sortie, ADR 0079 lot 3) = 275,
+     * puis les 8 droits `transferts-stock.*` (19/12/2026, transferts de stock, ADR 0079 lot 5) = 283,
+     * puis `ventes.receptionner_retour` (26/12/2026, réception d'un retour de livraison, ADR 0082) = 284,
+     * puis `logistique.annuler` et `logistique.approuver_reception`, moins `logistique.cloturer`
+     * (02/01/2027, une permission par étape d'un transfert, ADR 0084) = 285.
      */
     public function test_permissions_map_returns_211_keys(): void
     {
@@ -135,7 +144,33 @@ class UserTest extends TestCase
         $map = $user->permissionsMap();
 
         $this->assertCount(PermissionCatalog::totalCount(), $map);
-        $this->assertCount(263, $map);
+        $this->assertCount(285, $map);
+
+        // Les derniers ajouts, nommément : une permission perdue à une fusion est désignée par son nom.
+        foreach ([
+            'logistique.regulariser_ecarts',
+            'logistique.regulariser_ecarts_sans_provenance',
+            'logistique.annuler_regularisation',
+            'sorties-stock.read',
+            'sorties-stock.create',
+            'sorties-stock.update',
+            'sorties-stock.valider',
+            'sorties-stock.remettre',
+            'sorties-stock.annuler',
+            'sorties-stock.retour',
+            'sorties-stock.activer',
+            'transferts-stock.read',
+            'transferts-stock.create',
+            'transferts-stock.update',
+            'transferts-stock.valider',
+            'transferts-stock.expedier',
+            'transferts-stock.receptionner',
+            'transferts-stock.annuler',
+            'transferts-stock.cloturer',
+            'ventes.receptionner_retour',
+        ] as $permission) {
+            $this->assertArrayHasKey($permission, $map);
+        }
     }
 
     public function test_permissions_map_keys_follow_resource_dot_action_format(): void

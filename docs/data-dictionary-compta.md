@@ -660,8 +660,8 @@ carte « Caisses dédiées » ne compte que les caisses en espèces.
 `FinancementAgenceServiceTest` et `RapportActiviteTest`, le parcours E2E « créer le compte Mobile
 Money dédié à un agent » (`tresorerie-financement-flow.spec.ts`) et
 `CompteMobileMoneyAgentConcurrenceTest` — créations réellement simultanées, un processus PHP et une
-connexion MySQL par création, sur la base dédiée `elm_monolithe_concurrency_test` (il se saute si
-elle est absente, comme `VarianteStockConcurrenceTest`).
+connexion MySQL par création, sur une base temporaire propre au test, créée puis supprimée (il se
+saute sans serveur MySQL, comme `VarianteStockConcurrenceTest`).
 
 ### Transfert vers le Mobile Money de l'agence (ADR 0027, lot 2)
 

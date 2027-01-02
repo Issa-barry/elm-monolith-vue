@@ -37,7 +37,11 @@ final class CommandeCarburantService
     public function __construct(private readonly FrequenceCarburantService $frequence) {}
 
     /**
-     * @return array{candidats: list<array<string, mixed>>, message: ?string}
+     * `blocage_frequence` résume le refus de fréquence quand aucune commande listée n'est
+     * sélectionnable et qu'au moins une l'est pour cette raison : l'écran l'affiche à la place du
+     * champ (situation la plus récente du véhicule, c'est-à-dire le moins de commandes manquantes).
+     *
+     * @return array{candidats: list<array<string, mixed>>, message: ?string, blocage_frequence: ?array<string, mixed>}
      */
     public function candidats(string $orgId, string $vehiculeId, CarbonInterface $dateDepense, ?string $siteId, ?string $exceptDepenseId = null): array
     {
@@ -54,12 +58,13 @@ final class CommandeCarburantService
                 ->orWhere('site_destination_id', $siteId)))
             ->get();
 
-        $blocages = $this->frequence->blocages($orgId, $vehiculeId, $ventes->concat($transferts), $exceptDepenseId);
-        $candidats = $this->serialiser($ventes, $transferts, $exceptDepenseId, $blocages);
+        $details = $this->frequence->details($orgId, $vehiculeId, $ventes->concat($transferts), $exceptDepenseId);
+        $candidats = $this->serialiser($ventes, $transferts, $exceptDepenseId, array_map(fn (array $d) => $d['message'], $details));
 
         return [
             'candidats' => $candidats,
             'message' => $candidats === [] ? $this->messageAucune($orgId, $dateDepense, $siteId) : null,
+            'blocage_frequence' => $this->resumeBlocageFrequence($candidats, $details),
         ];
     }
 
@@ -219,6 +224,23 @@ final class CommandeCarburantService
         return TransfertLogistique::where('organization_id', $orgId)
             ->where('vehicule_id', $vehiculeId)
             ->where('statut', '!=', StatutTransfert::ANNULE->value);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $candidats
+     * @param  array<string, array<string, mixed>>  $details  détail de fréquence par `vente:<id>` / `transfert:<id>`
+     * @return ?array<string, mixed>
+     */
+    private function resumeBlocageFrequence(array $candidats, array $details): ?array
+    {
+        $disponible = collect($candidats)->contains(fn (array $c) => ! $c['depenses_liees'] && ! $c['blocage_frequence']);
+        if ($details === [] || $disponible) {
+            return null;
+        }
+
+        $retenu = collect($details)->sortBy(fn (array $d) => [$d['cas'] === 'precedent' ? 0 : 1, $d['restantes']])->first();
+
+        return [...$retenu, 'message' => ucfirst($retenu['message'])];
     }
 
     /**

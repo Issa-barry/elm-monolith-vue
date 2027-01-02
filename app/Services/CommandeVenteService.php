@@ -14,7 +14,16 @@ use App\Models\FactureVente;
 use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Services\Comptabilite\VenteComptabilisationService;
+use App\Services\Stock\JournalEcartsService;
+use App\Services\Stock\PertesChargementService;
+use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Services\Ventes\PrecommandeService;
+use App\Services\Ventes\SurplusVenteService;
+use App\Services\Ventes\TracabiliteEtapesVente;
+use App\Support\Stock\Ecarts\EcartQualifie;
+use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\ReferenceEcart;
+use App\Support\Stock\Ecarts\SaisieEcarts;
 use App\Support\Stock\SaisieQuantites;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -89,13 +98,13 @@ class CommandeVenteService
      *
      * @throws ValidationException si les pré-conditions ne sont pas satisfaites
      */
-    public static function avancerStatut(CommandeVente $commande, array $lignesData = []): CommandeVente
+    public static function avancerStatut(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): CommandeVente
     {
         match ($commande->statut) {
             StatutCommandeVente::BROUILLON => self::confirmer($commande),
             StatutCommandeVente::A_CHARGER => self::demarrerChargement($commande),
-            StatutCommandeVente::CHARGEMENT_EN_COURS => self::validerChargement($commande, $lignesData),
-            StatutCommandeVente::LIVRAISON_EN_COURS => self::validerReception($commande, $lignesData),
+            StatutCommandeVente::CHARGEMENT_EN_COURS => self::validerChargement($commande, $lignesData, $commentaire),
+            StatutCommandeVente::LIVRAISON_EN_COURS => self::validerReception($commande, $lignesData, $commentaire),
             default => abort(422, 'Impossible d\'avancer depuis ce statut.'),
         };
 
@@ -366,11 +375,13 @@ class CommandeVenteService
      * A_CHARGER → CHARGEMENT_EN_COURS.
      * La facture existe déjà depuis confirmer() ; cette étape ne fait
      * qu'avancer le statut (sécurité : recrée la facture si jamais manquante,
-     * pour les commandes créées avant ce correctif).
+     * pour les commandes créées avant ce correctif). Le véhicule est recontrôlé ici : un surplus (ADR 0081) ou
+     * un retour non réceptionné (ADR 0082) a pu apparaître depuis la création de la commande.
      */
     public static function demarrerChargement(CommandeVente $commande): void
     {
         abort_if(! $commande->isACharger(), 422, 'La commande doit être en statut « À charger ».');
+        BlocageChargementVehiculeService::exigerChargeable($commande->organization_id, $commande->vehicule_id, 'statut');
 
         DB::transaction(function () use ($commande) {
             self::creerFactureInitiale($commande);
@@ -396,25 +407,29 @@ class CommandeVenteService
      * + Livraison), onChargementValide() est un no-op : sa commission naît exclusivement à la
      * validation de réception, cf. validerReception().
      *
-     * Chaque ligne a une quantité saisie (0 accepté) et tout écart chargé − demandé un motif ; le
-     * statut est revérifié sous verrou (ADR 0074).
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart chargé − demandé a un seul motif
+     * choisi (D8 révisée), écrit au journal des écarts (ADR 0081) ; le statut est revérifié sous
+     * verrou (ADR 0074).
      *
-     * @param  array<array{id: string, quantite_chargee?: int|null, type_ecart?: string|null, commentaire_ecart?: string|null}>  $lignesData
+     * @param  array<array{id: string, quantite_chargee?: int|null, ecarts?: list<array<string, mixed>>, type_ecart?: string|null, commentaire_ecart?: string|null}>  $lignesData
+     * @param  ?string  $commentaire  commentaire général facultatif du chargement, écrit dans sa trace d'activité
      */
-    public static function validerChargement(CommandeVente $commande, array $lignesData = []): void
+    public static function validerChargement(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): void
     {
         abort_if(! $commande->isChargementEnCours(), 422, 'La commande doit être en cours de chargement.');
 
-        DB::transaction(function () use ($commande, $lignesData) {
+        DB::transaction(function () use ($commande, $lignesData, $commentaire) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::CHARGEMENT_EN_COURS);
-            self::appliquerQuantitesChargees($commande, $lignesData);
+            $montantAvant = (float) $commande->total_commande;
+            $ecarts = self::appliquerQuantitesChargees($commande, $lignesData);
             self::recalculerTotaux($commande);
             // validerPreconditions() (→ checkDisponibiliteStock()) DOIT s'exécuter avant
             // decrementerStock() : sinon le stock serait déjà décrémenté (ou l'exception déjà
             // levée depuis l'intérieur de MouvementStockService::appliquer(), sans jamais
             // atteindre ce contrôle) avant même d'avoir pu vérifier la disponibilité ligne par
-            // ligne avec un message d'erreur groupé.
-            self::validerPreconditions($commande->fresh(), StatutCommandeVente::LIVRAISON_EN_COURS);
+            // ligne avec un message d'erreur groupé. Les pertes déclarées au chargement sortent
+            // aussi du stock : contrôlées avec le chargé (ECLOG-008).
+            self::validerPreconditions($commande->fresh(), StatutCommandeVente::LIVRAISON_EN_COURS, PertesChargementService::quantitesParLigne($ecarts));
             self::decrementerStock($commande);
 
             // COMM-023 : l'équipe qui charge est celle qui recevra la commission Livreurs, même si
@@ -427,7 +442,42 @@ class CommandeVenteService
 
             self::activerFacture($commande);
             CommissionTriggerService::onChargementValide($commande);
+            self::journaliserEcarts($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts);
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::CHARGEMENT_VENTE, $ecarts, StatutCommandeVente::CHARGEMENT_EN_COURS, $montantAvant, $commentaire);
         });
+    }
+
+    /**
+     * Journal des écarts (ADR 0081, ECLOG-011), dans la transaction et sous le verrou de l'étape :
+     * une saisie par ligne, conformes comprises, avec ses parts (motif choisi, parts du serveur). Au chargement,
+     * les parts en perte sortent du stock du site de la commande (ECLOG-008), avec la même
+     * politique de vente sans stock que le chargement ; à la réception, rien ne sort pour une perte
+     * (ECLOG-009).
+     *
+     * @param  array<string, EcartQualifie>  $ecarts  indexés par ligne
+     */
+    private static function journaliserEcarts(CommandeVente $commande, EtapeEcart $etape, array $ecarts): void
+    {
+        $autoriseVenteStockNegatif = Parametre::isVentesAutoriseesSansStock($commande->organization_id);
+
+        foreach ($commande->lignes as $ligne) {
+            if (! isset($ecarts[$ligne->id])) {
+                continue;
+            }
+
+            $saisie = JournalEcartsService::enregistrer($ecarts[$ligne->id], $ligne, $commande, [
+                'organization_id' => $commande->organization_id,
+                'produit_variante_id' => $ligne->variante_id,
+                'site_id' => $commande->site_id,
+                'auteur_id' => Auth::id(),
+                'equipe_livraison_id' => $commande->equipe_livraison_id,
+                'vehicule_id' => $commande->vehicule_id,
+            ]);
+
+            if ($etape->estChargement()) {
+                PertesChargementService::sortir($saisie, $autoriseVenteStockNegatif);
+            }
+        }
     }
 
     /**
@@ -475,20 +525,54 @@ class CommandeVenteService
         $commande->refresh()->load('lignes');
     }
 
-    private static function appliquerQuantitesChargees(CommandeVente $commande, array $lignesData): void
+    /**
+     * Qualifie chaque ligne (ADR 0081) : sens calculé contre la quantité demandée, plafond de la
+     * quantité préparée d'une précommande, un seul motif choisi par écart. Les refus de toutes les
+     * lignes sont regroupés ; rien n'est écrit tant qu'une ligne est refusée.
+     *
+     * @return array<string, EcartQualifie> indexés par ligne
+     */
+    private static function appliquerQuantitesChargees(CommandeVente $commande, array $lignesData): array
     {
         $parLigne = SaisieQuantites::exiger($commande->lignes, $lignesData, 'quantite_chargee', 'quantite_livree', 'Toutes les lignes doivent avoir une quantité chargée renseignée.');
+        $commande->loadMissing('lignes.variante.produit');
+        $erreurs = [];
+        $ecarts = [];
+
+        foreach ($commande->lignes as $ligne) {
+            $donnees = $parLigne->get($ligne->id);
+            $ecart = SaisieEcarts::qualifier(
+                EtapeEcart::CHARGEMENT_VENTE,
+                self::nomArticle($ligne),
+                ReferenceEcart::chargementVente($ligne, (bool) $commande->est_precommande),
+                (int) $donnees['quantite_chargee'],
+                $donnees,
+                $donnees['type_ecart'] ?? null,
+                $donnees['commentaire_ecart'] ?? null,
+                $erreurs,
+            );
+
+            if ($ecart !== null) {
+                $ecarts[$ligne->id] = $ecart;
+            }
+        }
+
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => $erreurs]);
+        }
 
         foreach ($commande->lignes as $ligne) {
             $donnees = $parLigne->get($ligne->id);
 
             $ligne->update([
-                'quantite_chargee' => $donnees['quantite_chargee'],
-                'type_ecart' => $donnees['type_ecart'] ?? null,
-                'commentaire_ecart' => SaisieQuantites::motif($donnees['commentaire_ecart'] ?? null),
-                'total_ligne' => $donnees['quantite_chargee'] * self::prixUnitaireFacture($commande, $ligne),
+                'quantite_chargee' => (int) $donnees['quantite_chargee'],
+                'type_ecart' => SaisieEcarts::type($ecarts[$ligne->id]),
+                'commentaire_ecart' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $donnees['commentaire_ecart'] ?? null),
+                'total_ligne' => (int) $donnees['quantite_chargee'] * self::prixUnitaireFacture($commande, $ligne),
             ]);
         }
+
+        return $ecarts;
     }
 
     private static function prixUnitaireFacture(CommandeVente $commande, CommandeVenteLigne $ligne): float
@@ -517,16 +601,22 @@ class CommandeVenteService
      * désormais l'UNIQUE déclencheur (cf. CommissionTriggerService::onReceptionValidee(), jamais
      * conditionné au paramètre organisation qui ne régit plus que les commandes sans réception).
      *
-     * Un écart de réception ne réajuste jamais le stock physique (décision produit du
+     * Un manquant de réception ne réajuste jamais le stock physique (décision produit du
      * 30/08/2026) : les unités refusées par le client restent sorties du stock, déjà décrémenté
-     * au chargement — leur sort physique est traité hors de ce système.
+     * au chargement — leur sort physique est traité hors de ce système. Un surplus accepté par le
+     * client (plus que le chargé net des retours, ADR 0081, D2 révisée le 17/12/2026) est facturé,
+     * commissionné et sort du stock du site à cet instant (sortirSurplusAcceptes()). Un surplus
+     * refusé par le client (révision du 20/12/2026) n'est ni livré, ni facturé, ni sorti du stock :
+     * il entre au journal à part, son retour au site est décidé et son arrivée reste à confirmer
+     * (SurplusVenteService) ; d'ici là, la vente ne s'encaisse pas.
      *
-     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé un
-     * motif ; le statut est revérifié sous verrou (ADR 0074).
+     * Chaque ligne a une quantité saisie (0 accepté) et tout écart livré + retourné − chargé a un
+     * seul motif choisi (ADR 0081, D8 révisée) ; le statut est revérifié sous verrou (ADR 0074).
      *
-     * @param  array<array{id: string, quantite_livree?: int|null, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
+     * @param  array<array{id: string, quantite_livree?: int|null, ecarts?: list<array<string, mixed>>, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
+     * @param  ?string  $commentaire  commentaire général facultatif de la réception, écrit dans sa trace d'activité
      */
-    public static function validerReception(CommandeVente $commande, array $lignesData = []): void
+    public static function validerReception(CommandeVente $commande, array $lignesData = [], ?string $commentaire = null): void
     {
         abort_if(
             ! $commande->requiertReceptionExplicite(),
@@ -535,10 +625,12 @@ class CommandeVenteService
         );
         abort_if(! $commande->isLivraisonEnCours(), 422, 'La commande doit être en livraison.');
 
-        DB::transaction(function () use ($commande, $lignesData) {
+        DB::transaction(function () use ($commande, $lignesData, $commentaire) {
             self::verrouillerAuStatut($commande, StatutCommandeVente::LIVRAISON_EN_COURS);
-            self::appliquerQuantitesRecues($commande, $lignesData);
+            $montantAvant = (float) $commande->total_commande;
+            $ecarts = self::appliquerQuantitesRecues($commande, $lignesData);
             self::recalculerTotaux($commande);
+            self::sortirSurplusAcceptes($commande, $ecarts);
 
             $commande->update([
                 'statut' => StatutCommandeVente::LIVREE,
@@ -546,6 +638,9 @@ class CommandeVenteService
                 'reception_validee_at' => now(),
             ]);
 
+            self::journaliserEcarts($commande, EtapeEcart::RECEPTION_VENTE, $ecarts);
+            SurplusVenteService::enregistrerRefus($commande, Auth::id());
+            TracabiliteEtapesVente::tracer($commande, EtapeEcart::RECEPTION_VENTE, $ecarts, StatutCommandeVente::LIVRAISON_EN_COURS, $montantAvant, $commentaire);
             CommissionTriggerService::onReceptionValidee($commande->fresh());
 
             // Précommande (ADR 0019) : la réception validée est la livraison définitive — statut de
@@ -557,35 +652,51 @@ class CommandeVenteService
     }
 
     /**
-     * @param  array<array{id: string, quantite_livree?: int|null, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
+     * @param  array<array{id: string, quantite_livree?: int|null, ecarts?: list<array<string, mixed>>, type_ecart_reception?: string|null, commentaire_ecart_reception?: string|null}>  $lignesData
+     * @return array<string, EcartQualifie> indexés par ligne
      */
-    private static function appliquerQuantitesRecues(CommandeVente $commande, array $lignesData): void
+    private static function appliquerQuantitesRecues(CommandeVente $commande, array $lignesData): array
     {
         $parLigne = SaisieQuantites::exiger($commande->lignes, $lignesData, 'quantite_livree', 'quantite_chargee', 'Toutes les lignes doivent avoir une quantité reçue renseignée.');
         $commande->loadMissing('lignes.variante.produit');
         $erreurs = [];
+        $ecarts = [];
+
+        // Quantité acceptée en bon état (ADR 0081, D1), sans plafond (D2 révisée) : la facture et la
+        // commission portent sur l'accepté ; un surplus sort du stock (sortirSurplusAcceptes()).
+        foreach ($commande->lignes as $ligne) {
+            $donnees = $parLigne->get($ligne->id);
+            $ecart = SaisieEcarts::qualifier(
+                EtapeEcart::RECEPTION_VENTE,
+                self::nomArticle($ligne),
+                ReferenceEcart::receptionVente($ligne),
+                (int) $donnees['quantite_livree'],
+                $donnees,
+                $donnees['type_ecart_reception'] ?? null,
+                $donnees['commentaire_ecart_reception'] ?? null,
+                $erreurs,
+            );
+
+            if ($ecart !== null) {
+                $ecarts[$ligne->id] = $ecart;
+            }
+        }
+
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => $erreurs]);
+        }
 
         foreach ($commande->lignes as $ligne) {
             $donnees = $parLigne->get($ligne->id);
-            $motif = SaisieQuantites::motif($donnees['commentaire_ecart_reception'] ?? null);
-            $chargee = $ligne->quantite_chargee ?? $ligne->quantite_demandee;
 
-            $erreurs[] = SaisieQuantites::erreurMotif(
-                self::nomArticle($ligne),
-                $donnees['quantite_livree'] + (int) $ligne->quantite_retournee - $chargee,
-                $motif,
-            );
-
+            // Quantité qualifiée : la saisie, sauf un surplus refusé par le client, qui n'est pas livré.
+            $livree = (int) $ecarts[$ligne->id]->saisie;
             $ligne->update([
-                'quantite_livree' => $donnees['quantite_livree'],
-                'type_ecart_reception' => $donnees['type_ecart_reception'] ?? null,
-                'commentaire_ecart_reception' => $motif,
-                'total_ligne' => $donnees['quantite_livree'] * self::prixUnitaireFacture($commande, $ligne),
+                'quantite_livree' => $livree,
+                'type_ecart_reception' => SaisieEcarts::type($ecarts[$ligne->id]),
+                'commentaire_ecart_reception' => SaisieEcarts::motif($ecarts[$ligne->id], $donnees, $donnees['commentaire_ecart_reception'] ?? null),
+                'total_ligne' => $livree * self::prixUnitaireFacture($commande, $ligne),
             ]);
-        }
-
-        if (($erreurs = array_filter($erreurs)) !== []) {
-            throw ValidationException::withMessages(['statut' => array_values($erreurs)]);
         }
 
         // Garde-fou : un encaissement (total ou partiel) a pu avoir lieu AVANT la validation de
@@ -607,6 +718,60 @@ class CommandeVenteService
                     .number_format($nouveauTotal, 0, ',', ' ')
                     .' GNF). Régularisez l\'encaissement avant de continuer.',
             ]);
+        }
+
+        return $ecarts;
+    }
+
+    /**
+     * Surplus accepté à la réception (ADR 0081, D2 révisée le 17/12/2026) : plus a quitté le site
+     * que le chargé déclaré, le client le garde et le paie. Le surplus sort du stock du site de la
+     * commande, rattaché à la ligne comme la sortie du chargement : l'annulation exceptionnelle les
+     * contre-passe ensemble, aucune entrée ni stock fictif n'est créé. Même contrôle de
+     * disponibilité et même politique de vente sans stock qu'au chargement ; un refus annule toute
+     * la réception. Ignore les produits sans gestion de stock.
+     *
+     * @param  array<string, EcartQualifie>  $ecarts  indexés par ligne
+     */
+    private static function sortirSurplusAcceptes(CommandeVente $commande, array $ecarts): void
+    {
+        $commande->loadMissing('lignes.variante.produit.produitType');
+        $surplus = $commande->lignes
+            ->filter(fn (CommandeVenteLigne $l) => ($ecarts[$l->id]->ecart ?? 0) > 0 && $l->variante?->produit?->produitType?->gere_stock)
+            ->map(fn (CommandeVenteLigne $l) => ['ligne' => $l, 'quantite' => $ecarts[$l->id]->ecart]);
+
+        if ($surplus->isEmpty()) {
+            return;
+        }
+
+        $erreurs = [];
+        self::verifierDisponibiliteLignes(
+            $commande->organization_id,
+            $commande->site_id,
+            $surplus->map(fn (array $s) => ['variante_id' => $s['ligne']->variante_id, 'quantite' => $s['quantite']])->values()->all(),
+            $erreurs,
+        );
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages(['statut' => [
+                ...$erreurs,
+                'Le surplus accepté par le client sort du stock du site : corrigez d\'abord le stock par un ajustement d\'inventaire.',
+            ]]);
+        }
+
+        $autoriseVenteStockNegatif = Parametre::isVentesAutoriseesSansStock($commande->organization_id);
+
+        foreach ($surplus as $s) {
+            MouvementStockService::sortirComplement(
+                varianteId: $s['ligne']->variante_id,
+                siteId: $commande->site_id,
+                orgId: $commande->organization_id,
+                quantite: $s['quantite'],
+                sourceType: CommandeVenteLigne::class,
+                sourceId: $s['ligne']->id,
+                userId: Auth::id(),
+                notes: "Surplus accepté à la réception de {$commande->reference}",
+                allowNegative: $autoriseVenteStockNegatif,
+            );
         }
     }
 
@@ -758,6 +923,14 @@ class CommandeVenteService
         self::libererLignesReservees($commande);
         self::annulerSortiesStock($commande);
 
+        // Seule l'annulation pour erreur de saisie atteint une commande chargée : les pertes de son
+        // chargement reviennent en stock avec ses autres sorties (D11) et ses écarts sont annulés
+        // au journal, jamais effacés (ADR 0081, JOURNAL-003).
+        if ($statut === StatutCommandeVente::ANNULEE_ERREUR_SAISIE) {
+            PertesChargementService::annuler($commande);
+            JournalEcartsService::annulerOperation($commande, Auth::id(), $motif);
+        }
+
         $commande->load('facture', 'commissions');
         if ($commande->facture && ! $commande->facture->isAnnulee() && ! $commande->facture->isPayee()) {
             $commande->facture->update(['statut_facture' => StatutFactureVente::ANNULEE]);
@@ -819,13 +992,14 @@ class CommandeVenteService
 
     // ── Pré-conditions ────────────────────────────────────────────────────────
 
-    public static function validerPreconditions(CommandeVente $commande, StatutCommandeVente $cible): void
+    /** @param  array<string, int>  $pertes  quantité perdue au chargement, par ligne (ECLOG-008) */
+    public static function validerPreconditions(CommandeVente $commande, StatutCommandeVente $cible, array $pertes = []): void
     {
         $errors = [];
 
         match ($cible) {
             StatutCommandeVente::A_CHARGER => self::checkConfirmer($commande, $errors),
-            StatutCommandeVente::LIVRAISON_EN_COURS => self::checkValiderChargement($commande, $errors),
+            StatutCommandeVente::LIVRAISON_EN_COURS => self::checkValiderChargement($commande, $errors, $pertes),
             default => null,
         };
 
@@ -862,8 +1036,10 @@ class CommandeVenteService
      * CHARGEMENT_EN_COURS → LIVRAISON_EN_COURS : toutes les quantités chargées renseignées,
      * puis (uniquement si c'est le cas) tout écart motivé et chaque ligne vérifiée contre le stock
      * disponible du site — cf. checkDisponibiliteStock().
+     *
+     * @param  array<string, int>  $pertes
      */
-    private static function checkValiderChargement(CommandeVente $commande, array &$errors): void
+    private static function checkValiderChargement(CommandeVente $commande, array &$errors, array $pertes = []): void
     {
         $commande->loadMissing('lignes.variante.produit');
 
@@ -892,7 +1068,7 @@ class CommandeVenteService
             }
         }
 
-        self::checkDisponibiliteStock($commande, $errors);
+        self::checkDisponibiliteStock($commande, $errors, $pertes);
     }
 
     /**
@@ -908,18 +1084,28 @@ class CommandeVenteService
      * l'utilise pour rendre à la ligne sa PROPRE réservation active — sans effet tant qu'aucune
      * réservation n'existe encore (BROUILLON, avant confirmer()), indispensable dès A_CHARGER
      * pour ne jamais bloquer une commande sur SA propre réservation.
+     *
+     * Au chargement, une perte déclarée (casse, perte, détérioration) sort aussi du stock du site :
+     * elle s'ajoute au chargé (ECLOG-008).
+     *
+     * @param  array<string, int>  $pertes  indexées par ligne
      */
-    private static function checkDisponibiliteStock(CommandeVente $commande, array &$errors): void
+    private static function checkDisponibiliteStock(CommandeVente $commande, array &$errors, array $pertes = []): void
     {
         $commande->loadMissing('lignes');
 
         $lignes = $commande->lignes->map(fn (CommandeVenteLigne $l) => [
             'ligne_id' => $l->id,
             'variante_id' => $l->variante_id,
-            'quantite' => $l->quantite_chargee ?? $l->quantite_demandee,
+            'quantite' => (int) ($l->quantite_chargee ?? $l->quantite_demandee) + ($pertes[$l->id] ?? 0),
         ])->all();
 
+        $avant = count($errors);
         self::verifierDisponibiliteLignes($commande->organization_id, $commande->site_id, $lignes, $errors);
+
+        if ($pertes !== [] && count($errors) > $avant) {
+            $errors[] = PertesChargementService::MESSAGE_DISPONIBILITE;
+        }
     }
 
     /**

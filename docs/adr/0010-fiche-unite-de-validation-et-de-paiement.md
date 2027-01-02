@@ -67,7 +67,11 @@ recevoir de commission ou de dépense tardive (contrainte d'unicité période ×
   commission tardive va sur une fiche complémentaire, payable dès que la période est revalidée. Le
   reste du lot 2 (paiement par fiche sans validation de la période, points 1, 2, 6, 7) n'est pas
   concerné.
-- **Limite existante non modifiée** : une fiche ordinaire (non complémentaire) dont les déductions
-  dépassent les gains reste ramenée à 0 sans report, comme avant l'ADR.
+- **Net négatif d'une fiche ordinaire (18/12/2026, P-NEG de l'[ADR 0079](0079-moteur-commun-de-stock-et-sorties.md), STK-066)** :
+  une fiche ordinaire (non complémentaire) dont les déductions dépassent les gains reporte aussi
+  l'excédent sur la fiche suivante du bénéficiaire. Le report est posé **à la validation de la
+  période** (`PeriodeValidationService::reporterNetsNegatifs()`), jamais au calcul : tant que la
+  période est ouverte, la fiche reste recalculable. Avant, l'excédent était perdu (net ramené à 0
+  sans report).
 - La numérotation « ADR 0009 » est déjà utilisée par le chantier « paiement de fiche = décaissement
   réel depuis un support de trésorerie » ; cet ADR prend donc le numéro 0010.

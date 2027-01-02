@@ -17,7 +17,8 @@ import { computed, nextTick, ref, watch } from 'vue';
  * exception (décision du 17/10/2026) ; le serveur revérifie le rattachement à l'enregistrement.
  * Une commande déjà rattachée à une autre dépense est affichée mais non sélectionnable (unicité,
  * DEPCARB-004), de même qu'une commande trop proche d'un autre plein du véhicule (fréquence,
- * DEPCARB-009) : le motif envoyé par le serveur est affiché sous la commande.
+ * DEPCARB-009) : le motif envoyé par le serveur est affiché sous la commande. Quand aucune
+ * commande n'est sélectionnable à cause de la fréquence, un bloc « Plein bloqué » remplace le champ.
  */
 export interface CommandeCandidate {
     type: 'vente' | 'transfert';
@@ -33,6 +34,16 @@ export interface CommandeCandidate {
     depenses_liees?: number;
     /** Motif du refus si la commande est trop proche d'un autre plein du véhicule. */
     blocage_frequence?: string | null;
+}
+
+/** Résumé du refus de fréquence quand aucune commande listée n'est sélectionnable. */
+export interface BlocageFrequence {
+    cas: 'precedent' | 'suivant';
+    message: string;
+    plein: { date: string; reference: string };
+    commandes: number;
+    seuil: number;
+    restantes: number;
 }
 
 const props = defineProps<{
@@ -51,6 +62,7 @@ const selection = defineModel<CommandeCandidate | null>('selection', {
 
 const candidats = ref<CommandeCandidate[]>([]);
 const message = ref<string | null>(null);
+const blocageFrequence = ref<BlocageFrequence | null>(null);
 const chargement = ref(false);
 const recherche = ref('');
 const ouvert = ref(false);
@@ -88,6 +100,7 @@ onClickOutside(conteneur, () => {
 async function charger(conserverSelection: boolean) {
     candidats.value = [];
     message.value = null;
+    blocageFrequence.value = null;
     if (!props.vehiculeId || !props.dateDepense) return;
 
     const params = new URLSearchParams({
@@ -117,8 +130,10 @@ async function charger(conserverSelection: boolean) {
         const data = (await res.json()) as {
             candidats: CommandeCandidate[];
             message: string | null;
+            blocage_frequence?: BlocageFrequence | null;
         };
         candidats.value = data.candidats;
+        blocageFrequence.value = data.blocage_frequence ?? null;
         message.value =
             data.candidats.length === 0
                 ? 'Aucune commande ne correspond à cette sélection. Vérifiez le véhicule, la date et l’agence.'
@@ -235,6 +250,68 @@ function formatDate(iso?: string) {
                 >
                     Changer
                 </Button>
+            </div>
+
+            <div
+                v-else-if="blocageFrequence && !chargement"
+                class="rounded-xl border border-red-300 bg-red-100 p-3 dark:border-red-700 dark:bg-red-950/50"
+                role="alert"
+                data-testid="commande-carburant-blocage"
+            >
+                <p
+                    class="text-xs font-bold tracking-wide text-red-800 uppercase dark:text-red-300"
+                >
+                    Plein bloqué —
+                    {{
+                        blocageFrequence.cas === 'precedent'
+                            ? 'fréquence des pleins'
+                            : 'un plein suit déjà ces commandes'
+                    }}
+                </p>
+                <div
+                    v-if="blocageFrequence.cas === 'precedent'"
+                    class="mt-3 grid grid-cols-3 gap-2 text-center"
+                >
+                    <div>
+                        <p class="text-xs text-red-700 dark:text-red-400">
+                            Dernier plein
+                        </p>
+                        <p
+                            class="text-sm font-bold text-red-900 dark:text-red-200"
+                        >
+                            {{ blocageFrequence.plein.date }}
+                        </p>
+                        <p
+                            class="font-mono text-[11px] break-all text-red-700 dark:text-red-400"
+                        >
+                            {{ blocageFrequence.plein.reference }}
+                        </p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-red-700 dark:text-red-400">
+                            Commandes depuis
+                        </p>
+                        <p
+                            class="text-sm font-bold text-red-900 dark:text-red-200"
+                        >
+                            {{ blocageFrequence.commandes }} /
+                            {{ blocageFrequence.seuil }}
+                        </p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-red-700 dark:text-red-400">
+                            Encore à faire
+                        </p>
+                        <p
+                            class="text-sm font-bold text-red-900 dark:text-red-200"
+                        >
+                            {{ blocageFrequence.restantes }}
+                        </p>
+                    </div>
+                </div>
+                <p v-else class="mt-2 text-xs text-red-800 dark:text-red-300">
+                    {{ blocageFrequence.message }}
+                </p>
             </div>
 
             <div v-else ref="conteneur" class="relative">

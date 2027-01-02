@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
+import DetailEtapeActivite from '@/components/commande-vente/DetailEtapeActivite.vue';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -7,18 +8,21 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { lignesRetour, texteRetour } from '@/lib/activiteVente';
 import {
-    calculerEcart,
-    classeEcart,
-    erreursSaisie,
-    formaterEcart,
-    motifObligatoire,
+    type CatalogueMotifsEcart,
+    type TraitementSurplusOption,
 } from '@/lib/saisieQuantites';
 import ChangerDestinationDialog, {
     type DestinationPossible,
     type MotifChangementDestination,
 } from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
+import ChargementDialog from '@/pages/Logistique/partials/ChargementDialog.vue';
+import EcartsARegulariser, {
+    type Regularisations,
+} from '@/pages/Logistique/partials/EcartsARegulariser.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -44,8 +48,7 @@ import {
     XCircle,
 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
-import InputNumber from 'primevue/inputnumber';
-import InputText from 'primevue/inputtext';
+import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
 import {
     computed,
@@ -200,11 +203,6 @@ interface CommissionLivreurGenerique {
     statut_dot_class: string;
 }
 
-interface TypeEcartOption {
-    value: string;
-    label: string;
-}
-
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 interface Activite {
@@ -219,7 +217,10 @@ interface Activite {
 const props = defineProps<{
     transfert: Transfert;
     contexte: 'transferts' | 'receptions';
-    types_ecart: TypeEcartOption[];
+    /** Motifs d'écart proposés par étape et par sens (ADR 0081). */
+    motifs_ecart: CatalogueMotifsEcart;
+    traitements_surplus: TraitementSurplusOption[];
+    regularisations: Regularisations;
     can_avancer: boolean;
     can_valider_reception: boolean;
     can_annuler: boolean;
@@ -385,39 +386,6 @@ const aDesRetours = computed(() =>
     props.transfert.lignes.some((l) => (l.quantite_retournee ?? 0) > 0),
 );
 
-// ── Données formulaires dialogs (réinitialisées à chaque ouverture) ───────────
-
-interface ChargementLigne {
-    id: number;
-    produit_nom: string;
-    quantite_demandee: number | null;
-    /** Vide à l'ouverture : la quantité est toujours saisie (ADR 0074). */
-    quantite_chargee: number | null;
-    motif_ecart_chargement: string;
-}
-const chargementLignes = ref<ChargementLigne[]>([]);
-
-// Réinitialiser depuis les props courantes à chaque ouverture du dialog
-watch(showChargementDialog, (open) => {
-    if (open) {
-        dialogErrors.value = [];
-        chargementLignes.value = props.transfert.lignes.map((l) => ({
-            id: l.id,
-            produit_nom: l.produit_nom,
-            quantite_demandee: l.quantite_demandee,
-            quantite_chargee: null,
-            motif_ecart_chargement: '',
-        }));
-    }
-});
-
-/** Chargé − demandé ; null tant que la quantité est vide, ou sans quantité demandée. */
-function ecartChargement(l: ChargementLigne): number | null {
-    return l.quantite_demandee === null
-        ? null
-        : calculerEcart(l.quantite_chargee, l.quantite_demandee);
-}
-
 // ── Dispatch action principale ────────────────────────────────────────────────
 
 function onMainAction() {
@@ -443,50 +411,13 @@ function avancerDirect() {
                 });
             },
             onError: (errors) => {
-                dialogErrors.value = Object.values(errors).flat() as string[];
-            },
-            onFinish: () => {
-                processing.value = false;
-            },
-        },
-    );
-}
-
-function submitChargement() {
-    if (processing.value) return;
-
-    dialogErrors.value = erreursSaisie(
-        chargementLignes.value.map((l) => ({
-            article: l.produit_nom,
-            quantite: l.quantite_chargee,
-            ecart: ecartChargement(l),
-            motif: l.motif_ecart_chargement,
-        })),
-    );
-    if (dialogErrors.value.length) return;
-
-    processing.value = true;
-    router.post(
-        `/backoffice/logistique/${props.transfert.id}/statut/avancer`,
-        {
-            lignes: chargementLignes.value.map((l) => ({
-                id: l.id,
-                quantite_chargee: l.quantite_chargee,
-                motif_ecart_chargement: l.motif_ecart_chargement.trim() || null,
-            })),
-        },
-        {
-            onSuccess: () => {
-                showChargementDialog.value = false;
+                // Refus du serveur (véhicule bloqué depuis la préparation, SUR-25) : la raison
+                // s'affiche à l'écran, aucune fenêtre n'étant ouverte pour la montrer.
                 toast.add({
-                    severity: 'success',
-                    summary: 'Chargement validé',
-                    detail: 'Le transfert est en cours de livraison.',
-                    life: 4000,
+                    severity: 'error',
+                    summary: 'Chargement non démarré',
+                    detail: Object.values(errors).flat().join(' '),
                 });
-            },
-            onError: (errors) => {
-                dialogErrors.value = Object.values(errors).flat() as string[];
             },
             onFinish: () => {
                 processing.value = false;
@@ -588,9 +519,40 @@ const showValidationCommissionDialog = ref(false);
 const validationProcessing = ref(false);
 const validationErrors = ref<string[]>([]);
 
+/**
+ * Surplus en attente : le traitement proposé à la réception est exécuté avec l'accord, ou celui que
+ * le responsable retient à la place (révision du 20/12/2026, REGUL-002).
+ */
+const surplusAApprouver = computed(() =>
+    props.regularisations.parts.filter(
+        (p) => p.est_excedent && p.statut === 'en_attente',
+    ),
+);
+const traitementsAccord = ref<
+    Record<string, { traitement: string | null; commentaire: string }>
+>({});
+
+const traitementsAccordIncomplets = computed(() =>
+    surplusAApprouver.value.some((p) => {
+        const choix = traitementsAccord.value[p.id];
+        return (
+            choix?.traitement === 'classer' && choix.commentaire.trim() === ''
+        );
+    }),
+);
+
 watch(showValidationCommissionDialog, (open) => {
     if (open) {
         validationErrors.value = [];
+        traitementsAccord.value = Object.fromEntries(
+            surplusAApprouver.value.map((p) => [
+                p.id,
+                {
+                    traitement: p.traitement_propose ?? null,
+                    commentaire: p.traitement_propose_commentaire ?? '',
+                },
+            ]),
+        );
     }
 });
 
@@ -601,9 +563,20 @@ function submitValiderAccord() {
         `/backoffice/logistique/${props.transfert.id}/validation-reception`,
         {
             decision: 'accord',
+            traitements: Object.fromEntries(
+                Object.entries(traitementsAccord.value)
+                    .filter(([, choix]) => choix.traitement !== null)
+                    .map(([id, choix]) => [
+                        id,
+                        {
+                            traitement: choix.traitement,
+                            commentaire: choix.commentaire.trim() || null,
+                        },
+                    ]),
+            ),
         },
         {
-            onSuccess: () => {
+            onSuccess: (page) => {
                 showValidationCommissionDialog.value = false;
                 toast.add({
                     severity: 'success',
@@ -611,6 +584,18 @@ function submitValiderAccord() {
                     detail: 'Commission générée automatiquement.',
                     life: 4000,
                 });
+                // SUR-08 : un surplus laissé en attente à l'accord revient en avertissement du
+                // serveur (flash.warning). Affiché jusqu'à sa fermeture.
+                const avertissement = (
+                    page.props as { flash?: { warning?: string | null } }
+                ).flash?.warning;
+                if (avertissement) {
+                    toast.add({
+                        severity: 'warn',
+                        summary: 'Surplus restant à régulariser',
+                        detail: avertissement,
+                    });
+                }
                 nextTick(() => setActiveDetailTab('commission'));
             },
             onError: (errors) => {
@@ -729,6 +714,9 @@ function activiteDotClass(action: string): string {
     if (action === 'versement_effectue') return 'bg-purple-500';
     if (action === 'destination_changee') return 'bg-sky-500';
     if (action === 'reception_saisie_effacee') return 'bg-zinc-400';
+    if (action === 'regularisation_decidee') return 'bg-emerald-500';
+    if (action === 'regularisation_compensee') return 'bg-amber-500';
+    if (action === 'surplus_arrivee_confirmee') return 'bg-emerald-500';
     return 'bg-primary';
 }
 </script>
@@ -1480,6 +1468,18 @@ function activiteDotClass(action: string): string {
                         </ul>
                     </div>
 
+                    <!-- Écarts à régulariser, décisions et compensations (ADR 0081) -->
+                    <EcartsARegulariser
+                        v-if="
+                            activeDetailTab === 'lignes' &&
+                            regularisations.parts.length
+                        "
+                        :transfert-id="transfert.id"
+                        :regularisations="regularisations"
+                        :site-source-nom="transfert.site_source_nom"
+                        :site-destination-nom="transfert.site_destination_nom"
+                    />
+
                     <!-- ══ Commission logistique ═══════════════════════════════════════ -->
                     <div
                         v-if="
@@ -1985,7 +1985,7 @@ function activiteDotClass(action: string): string {
             >
         </Dialog>
 
-        <!-- ══ Dialog : Valider le chargement ═════════════════════════════════ -->
+        <!-- ══ Dialog : Versements d'un bénéficiaire de la commission ═════════ -->
         <Dialog
             class="logistique-dialog"
             v-model:visible="showHistoriqueDialog"
@@ -2063,117 +2063,13 @@ function activiteDotClass(action: string): string {
             </p>
         </Dialog>
 
-        <Dialog
-            class="logistique-dialog"
+        <!-- ══ Dialog : Valider le chargement ═════════════════════════════════ -->
+        <ChargementDialog
             v-model:visible="showChargementDialog"
-            modal
-            header="Valider le chargement"
-            :style="{ width: 'min(820px, 92vw)' }"
-            :draggable="false"
-            :resizable="false"
-            @hide="dialogErrors = []"
-        >
-            <p class="mb-4 text-sm text-muted-foreground">
-                Renseignez les quantités réellement chargées dans le véhicule (0
-                si rien n'a été chargé). Tout écart doit avoir un motif.
-            </p>
-            <div
-                v-if="dialogErrors.length"
-                class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
-            >
-                <p
-                    v-for="err in dialogErrors"
-                    :key="err"
-                    class="text-sm text-red-700 dark:text-red-400"
-                >
-                    {{ err }}
-                </p>
-            </div>
-            <table data-mobile-cards class="w-full text-sm">
-                <thead>
-                    <tr class="border-b text-xs text-muted-foreground">
-                        <th class="pb-2 text-left font-medium">Produit</th>
-                        <th class="pb-2 text-center font-medium">
-                            Qté demandée
-                        </th>
-                        <th class="pb-2 text-center font-medium">
-                            Qté chargée
-                        </th>
-                        <th class="px-2 pb-2 text-center font-medium">Écart</th>
-                        <th class="pb-2 text-left font-medium">Motif</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y">
-                    <tr v-for="(l, idx) in chargementLignes" :key="l.id">
-                        <td
-                            data-label="Produit"
-                            class="py-2.5 pr-4 font-medium"
-                        >
-                            {{ l.produit_nom }}
-                        </td>
-                        <td
-                            data-label="Qté demandée"
-                            class="py-2.5 text-center text-muted-foreground tabular-nums"
-                        >
-                            {{ l.quantite_demandee }}
-                        </td>
-                        <td data-label="Qté chargée" class="py-2.5">
-                            <InputNumber
-                                :input-id="`chargement-qte-${l.id}`"
-                                :aria-label="`Quantité chargée : ${l.produit_nom}`"
-                                v-model="chargementLignes[idx].quantite_chargee"
-                                :min="0"
-                                :use-grouping="false"
-                                class="w-full"
-                                input-class="w-full text-center"
-                            />
-                        </td>
-                        <td
-                            data-label="Écart"
-                            class="px-2 py-2.5 text-center font-semibold tabular-nums"
-                            :class="classeEcart(ecartChargement(l))"
-                        >
-                            {{ formaterEcart(ecartChargement(l)) }}
-                        </td>
-                        <td data-label="Motif" data-wide class="py-2.5">
-                            <InputText
-                                :aria-label="`Motif : ${l.produit_nom}`"
-                                v-model="
-                                    chargementLignes[idx].motif_ecart_chargement
-                                "
-                                :placeholder="
-                                    motifObligatoire(ecartChargement(l))
-                                        ? 'Motif (obligatoire)…'
-                                        : 'Motif (optionnel)…'
-                                "
-                                :maxlength="500"
-                                class="w-full"
-                            />
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-            <template #footer>
-                <Button
-                    variant="outline"
-                    :disabled="processing"
-                    @click="showChargementDialog = false"
-                    >Annuler</Button
-                >
-                <Button :disabled="processing" @click="submitChargement">
-                    <Truck v-if="!processing" class="mr-2 h-4 w-4" />
-                    <span
-                        v-if="processing"
-                        class="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
-                    />
-                    {{
-                        processing
-                            ? 'Enregistrement…'
-                            : 'Valider et partir en livraison'
-                    }}
-                </Button>
-            </template>
-        </Dialog>
+            :transfert-id="transfert.id"
+            :lignes="transfert.lignes"
+            :motifs-ecart="motifs_ecart"
+        />
 
         <!-- ══ Dialog : Retour au site source (ADR 0029) ══════════════════════ -->
         <RetourTransfertDialog
@@ -2206,7 +2102,8 @@ function activiteDotClass(action: string): string {
             :transfert-id="transfert.id"
             :destination-attendue-id="transfert.site_destination_id"
             :lignes="transfert.lignes"
-            :types-ecart="types_ecart"
+            :motifs-ecart="motifs_ecart"
+            :traitements-surplus="traitements_surplus"
         />
 
         <!-- ══ Dialog : Approuver la réception (validation admin, génère la
@@ -2275,6 +2172,74 @@ function activiteDotClass(action: string): string {
                 </tbody>
             </table>
 
+            <!-- Surplus : traitement proposé à la réception, exécuté avec l'accord -->
+            <div
+                v-if="surplusAApprouver.length"
+                data-testid="surplus-a-approuver"
+                class="mt-4 space-y-3 border-t pt-4"
+            >
+                <p class="text-sm text-muted-foreground">
+                    Le traitement de chaque surplus est exécuté avec votre
+                    approbation. Sans la permission de régulariser les écarts,
+                    il reste dans « Écarts à régulariser ».
+                </p>
+                <div
+                    v-for="p in surplusAApprouver"
+                    :key="p.id"
+                    :data-testid="`surplus-accord-${p.id}`"
+                    class="rounded-md border p-3 text-sm"
+                >
+                    <p class="font-medium">
+                        {{ p.produit }} · surplus de {{ p.quantite }} ·
+                        {{ p.motif_label }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                        Proposé à la réception :
+                        {{ p.traitement_propose_label ?? 'aucun traitement' }}
+                    </p>
+                    <label
+                        :for="`traitement-accord-${p.id}`"
+                        class="mt-2 mb-1 block text-xs font-medium"
+                        >Traitement retenu</label
+                    >
+                    <select
+                        :id="`traitement-accord-${p.id}`"
+                        v-model="traitementsAccord[p.id].traitement"
+                        class="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                    >
+                        <option :value="null">
+                            Laisser en attente de régularisation
+                        </option>
+                        <option
+                            v-for="option in traitements_surplus"
+                            :key="option.value"
+                            :value="option.value"
+                        >
+                            {{ option.label }}
+                        </option>
+                    </select>
+                    <div
+                        v-if="traitementsAccord[p.id].traitement === 'classer'"
+                        class="mt-2"
+                    >
+                        <Label
+                            :for="`justification-accord-${p.id}`"
+                            class="mb-1 text-xs"
+                            required
+                            >Justification du classement</Label
+                        >
+                        <Textarea
+                            :id="`justification-accord-${p.id}`"
+                            v-model="traitementsAccord[p.id].commentaire"
+                            rows="2"
+                            :maxlength="500"
+                            required
+                            class="w-full"
+                        />
+                    </div>
+                </div>
+            </div>
+
             <template #footer>
                 <Button
                     variant="outline"
@@ -2288,7 +2253,14 @@ function activiteDotClass(action: string): string {
                 </Button>
                 <Button
                     size="sm"
-                    :disabled="validationProcessing"
+                    :disabled="
+                        validationProcessing || traitementsAccordIncomplets
+                    "
+                    :title="
+                        traitementsAccordIncomplets
+                            ? 'Justifiez le classement sans suite de chaque surplus concerné.'
+                            : undefined
+                    "
                     @click="submitValiderAccord"
                 >
                     <ShieldCheck
@@ -2488,6 +2460,103 @@ function activiteDotClass(action: string): string {
                                 ligne(s)) effacée : la nouvelle destination
                                 saisit sa propre réception.
                             </p>
+                            <!-- Régularisation d'un écart ou sa compensation (ADR 0081) : détail figé -->
+                            <p
+                                v-if="
+                                    (activite.action ===
+                                        'regularisation_decidee' ||
+                                        activite.action ===
+                                            'regularisation_compensee') &&
+                                    activite.details
+                                "
+                                class="mt-1.5 text-xs"
+                                data-testid="activite-detail-regularisation"
+                            >
+                                {{ activite.details.produit }} ·
+                                {{ activite.details.motif_ecart }} :
+                                {{ activite.details.decision_label }}
+                                ({{ activite.details.quantite }})
+                                <span
+                                    v-if="activite.details.commentaire"
+                                    class="text-muted-foreground"
+                                >
+                                    —
+                                    {{
+                                        activite.action ===
+                                        'regularisation_compensee'
+                                            ? 'motif'
+                                            : 'commentaire'
+                                    }}
+                                    : «
+                                    {{ activite.details.commentaire }} »</span
+                                >
+                                <!-- Annulation après clôture (ADR 0084, TRL-039) -->
+                                <span
+                                    v-if="
+                                        activite.details.statut_avant !==
+                                        activite.details.statut_apres
+                                    "
+                                    class="block"
+                                >
+                                    Statut :
+                                    {{ activite.details.statut_avant_label }} →
+                                    {{ activite.details.statut_apres_label }}
+                                </span>
+                                <span
+                                    v-if="activite.details.effet_valeur"
+                                    class="block text-muted-foreground"
+                                >
+                                    Valeur du stock :
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_avant,
+                                        )
+                                    }}
+                                    →
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_apres,
+                                        )
+                                    }}
+                                </span>
+                            </p>
+                            <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
+                            <DetailEtapeActivite
+                                :action="activite.action"
+                                :details="activite.details"
+                            />
+                            <ul
+                                v-if="
+                                    (activite.action === 'retour_enregistre' ||
+                                        activite.action === 'retourne') &&
+                                    lignesRetour(activite.details?.lignes)
+                                        .length
+                                "
+                                class="mt-1.5 space-y-0.5 text-xs tabular-nums"
+                                data-testid="activite-detail-retour"
+                            >
+                                <li
+                                    v-for="(l, i) in lignesRetour(
+                                        activite.details?.lignes,
+                                    )"
+                                    :key="i"
+                                >
+                                    {{ texteRetour(l) }}
+                                </li>
+                                <li
+                                    v-if="activite.details?.motif"
+                                    class="text-muted-foreground"
+                                >
+                                    Motif : {{ activite.details.motif
+                                    }}<span v-if="activite.details.commentaire">
+                                        ({{
+                                            activite.details.commentaire
+                                        }})</span
+                                    >
+                                </li>
+                            </ul>
                             <time
                                 class="mt-1 block text-xs text-muted-foreground/80"
                                 >{{ activite.created_at }}</time

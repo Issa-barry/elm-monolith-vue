@@ -342,7 +342,8 @@ function submit(): void {
         <p class="mt-3 text-xs text-muted-foreground">
             Marchandise abîmée : enregistrez le retour puis sortez-la du stock
             par un ajustement « Casse ». Un retour enregistré ne peut pas être
-            annulé.
+            annulé ; après la réception, il se compense depuis « Écarts à
+            régulariser ».
         </p>
 
         <template #footer>

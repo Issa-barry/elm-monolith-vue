@@ -27,6 +27,7 @@ use App\Models\Site;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Models\VarianteStock;
 use App\Models\Vehicule;
 use App\Services\Commission\CommissionProcessusDefaults;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -93,6 +94,15 @@ class LogistiqueApiAutorisationTest extends TestCase
         $this->vehicule->update(['equipe_livraison_id' => $this->equipe->id]);
         $this->categorie = Categorie::create(['organization_id' => $this->org->id, 'nom' => 'Eau']);
         $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau', 'type' => 'fabricable', 'categorie_id' => $this->categorie->id], ['prix_vente' => 5000]);
+        // L'API exige le stock du site de départ, comme le web (ADR 0084).
+        foreach ([$this->source, $this->destination] as $site) {
+            VarianteStock::create([
+                'organization_id' => $this->org->id,
+                'produit_variante_id' => $this->produit->variantePrincipale()->first()->id,
+                'site_id' => $site->id,
+                'qte_stock' => 1000,
+            ]);
+        }
     }
 
     /** @return array<string, array{0: string, 1: string}> */
@@ -312,20 +322,20 @@ class LogistiqueApiAutorisationTest extends TestCase
     {
         $transfert = $this->transfert(StatutTransfert::TRANSIT);
 
-        $this->actingAs($this->compte(['logistique.read', 'logistique.update'], [$this->source]))
+        $this->actingAs($this->compte(['logistique.read', 'logistique.valider_reception'], [$this->source]))
             ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert))
             ->assertForbidden();
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
 
-        $this->actingAs($this->compte(['logistique.read', 'logistique.update'], [$this->destination]))
+        $this->actingAs($this->compte(['logistique.read', 'logistique.valider_reception'], [$this->destination]))
             ->postJson(route('api.backoffice.logistique.transferts.valider-reception', $transfert))
             ->assertOk();
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
     }
 
-    public function test_la_decision_administrateur_reste_reservee_aux_administrateurs(): void
+    public function test_la_decision_administrateur_exige_sa_permission(): void
     {
-        $agent = $this->compte(['logistique.read', 'logistique.update'], [$this->destination]);
+        $agent = $this->compte(['logistique.read', 'logistique.update', 'logistique.valider_reception'], [$this->destination]);
         $transfert = $this->transfert(StatutTransfert::RECEPTION);
 
         $this->actingAs($agent)

@@ -77,6 +77,7 @@ final class PrecommandeEcran
                     ->map(fn (array $v) => [
                         'id' => $v['id'],
                         'nom' => $v['immatriculation'] ? "{$v['nom_vehicule']} ({$v['immatriculation']})" : $v['nom_vehicule'],
+                        'blocage_surplus' => $v['blocage_surplus'],
                     ])->values()
                 : [],
             'annulation_renforcee' => $renforcee,

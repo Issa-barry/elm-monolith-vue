@@ -82,8 +82,8 @@ date d'arrivée réelle : le statut seul ne suffit pas).
   destination avant la redirection est refusée : rien n'entre en stock. L'opération qui obtient le
   verrou en premier aboutit : une réception passée la première rend ensuite la redirection
   impossible ; une redirection passée la première fait refuser ensuite la réception de l'ancienne
-  destination. Vérifié sur deux connexions MySQL réelles (base dédiée
-  `elm_monolithe_concurrency_test`, tests ignorés si elle est absente).
+  destination. Vérifié sur deux connexions MySQL réelles (base temporaire propre au test, créée puis supprimée ;
+  tests ignorés sans serveur MySQL, donc en CI).
 
 ## Qui peut changer la destination
 

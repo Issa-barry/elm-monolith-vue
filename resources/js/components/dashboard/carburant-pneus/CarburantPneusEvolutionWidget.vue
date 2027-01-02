@@ -14,7 +14,7 @@ import {
 } from '../commissions/apollo';
 
 // Évolution des dépenses validées d'une section, sur le graphique de Stat-Dépenses (barres d'Apollo
-// de 12 px, primary-500 puis primary-200, légende en bas, hauteur 300) : une barre par jour jusqu'à
+// de 12 px, primary-500 puis primary-200, légende en bas, hauteur 260) : une barre par jour jusqu'à
 // 31 jours, par mois au-delà (découpage du serveur). Une série par rubrique, empilées ; une seule
 // rubrique : pas de légende.
 const props = defineProps<{
@@ -138,26 +138,33 @@ watch(
 
 <template>
     <div :class="CARTE_APOLLO">
-        <div
-            class="mb-[42px] flex min-h-[33px] items-start justify-between gap-4"
-        >
-            <span :class="TITRE_GRAPHIQUE_APOLLO"
-                >Évolution des dépenses validées</span
-            >
+        <div class="mb-5 flex min-h-[33px] items-start justify-between gap-4">
+            <h2 :class="TITRE_GRAPHIQUE_APOLLO">
+                Évolution des dépenses validées
+            </h2>
         </div>
         <Chart
             v-if="aDesMontants"
             type="bar"
-            :height="300"
+            :height="260"
             :data="barData"
             :options="barOptions"
         ></Chart>
         <div
             v-else
-            class="flex h-[160px] items-center justify-center text-center text-[var(--p-text-muted-color)]"
+            class="border-surface-300 bg-surface-50/50 dark:border-surface-700 dark:bg-surface-900/30 flex min-h-32 flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-5 py-6 text-center"
             data-testid="evolution-vide"
         >
-            Aucune dépense validée sur la période
+            <i
+                class="pi pi-chart-bar text-xl text-[var(--p-text-muted-color)]"
+                aria-hidden="true"
+            ></i>
+            <p class="text-sm font-medium text-[var(--p-text-color)]">
+                Aucune dépense validée sur la période
+            </p>
+            <p class="text-xs text-[var(--p-text-muted-color)]">
+                Les données apparaîtront ici lorsqu’une dépense sera validée.
+            </p>
         </div>
     </div>
 </template>

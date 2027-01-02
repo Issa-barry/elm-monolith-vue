@@ -107,6 +107,7 @@ const categoryRoutes: Record<string, (id: string) => string> = {
     clients: (id) => `/backoffice/clients/${id}`,
     commandes: (id) => `/backoffice/ventes/${id}`,
     factures: (_id) => `/backoffice/factures`,
+    transferts: (id) => `/backoffice/logistique/${id}`,
     vehicules: (id) => `/backoffice/vehicules/${id}`,
     proprietaires: (id) => `/backoffice/proprietaires/${id}`,
     // Fiche livreur : route self-view (livreurs.show) hors préfixe /backoffice,

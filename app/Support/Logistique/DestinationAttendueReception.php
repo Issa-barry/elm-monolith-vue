@@ -75,6 +75,8 @@ final class DestinationAttendueReception
         $reponse = ['message' => $message];
         if ($message === TransfertLogistiqueService::MESSAGE_DESTINATION_CHANGEE) {
             $reponse['code'] = self::CODE_DESTINATION_CHANGEE;
+        } elseif (SaisieEcartsApi::concerne($e)) {
+            $reponse['code'] = SaisieEcartsApi::CODE_APPLICATION_A_METTRE_A_JOUR;
         }
 
         return response()->json($reponse, 422);
