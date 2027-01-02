@@ -24,9 +24,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { formatPhoneDisplay } from '@/lib/utils';
+import { formatGNF, formatPhoneDisplay } from '@/lib/utils';
 import { type BreadcrumbItem } from '@/types';
-import type { DepenseRow } from '@/types/depense';
+import {
+    estImputationStock,
+    type LigneListeDepenses,
+    type OrigineDepenses,
+} from '@/types/depense';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { useMediaQuery } from '@vueuse/core';
 import {
@@ -37,6 +41,7 @@ import {
     ChevronRight,
     Download,
     ExternalLink,
+    Eye,
     FileSpreadsheet,
     MoreHorizontal,
     Plus,
@@ -54,7 +59,7 @@ interface Option {
 }
 
 interface Paginator {
-    data: DepenseRow[];
+    data: LigneListeDepenses[];
     links: { url: string | null; label: string; active: boolean }[];
     current_page: number;
     last_page: number;
@@ -95,6 +100,8 @@ const props = defineProps<{
         concerne?: string;
         telephone_concerne?: string;
         montant?: string;
+        origine?: OrigineDepenses;
+        statut_imputation?: string;
     };
     stats: {
         total: number;
@@ -103,7 +110,45 @@ const props = defineProps<{
         validees: number;
     };
     can_create: boolean;
+    // ADR 0083 : origine de la liste et imputations issues du stock (lecture seule).
+    origine: OrigineDepenses;
+    peut_voir_imputations_stock: boolean;
+    statuts_imputation: Option[];
+    stats_imputations_stock: {
+        total: number;
+        valeur_remise: number;
+        valeur_retournee: number;
+        net_imputable: number;
+    } | null;
 }>();
+
+// `saisies` : la liste actuelle, à l'identique (DEPIMP-001). `stock` et `toutes` ajoutent les
+// colonnes des imputations (DEPIMP-030) ; les deux familles ne sont jamais additionnées.
+const consolidee = computed(() => props.origine !== 'saisies');
+const vueStock = computed(() => props.origine === 'stock');
+const nombreColonnes = computed(() => (consolidee.value ? 15 : 9));
+
+const libelleTotal = computed(() => {
+    const n = props.depenses.total;
+    const s = n !== 1 ? 's' : '';
+    if (props.origine === 'stock') return `${n} sortie${s} de stock`;
+    if (props.origine === 'toutes') return `${n} ligne${s}`;
+    return `${n} dépense${s}`;
+});
+
+const statsStock = computed(
+    () =>
+        props.stats_imputations_stock ?? {
+            total: 0,
+            valeur_remise: 0,
+            valeur_retournee: 0,
+            net_imputable: 0,
+        },
+);
+
+function lienBon(sortieId: string): string {
+    return `/backoffice/stock/sorties/${sortieId}`;
+}
 
 const toast = useToast();
 const isMobile = useMediaQuery('(max-width: 639px)');
@@ -132,6 +177,8 @@ function currentParams() {
         concerne: props.filters.concerne || undefined,
         telephone_concerne: props.filters.telephone_concerne || undefined,
         montant: props.filters.montant || undefined,
+        origine: props.origine !== 'saisies' ? props.origine : undefined,
+        statut_imputation: props.filters.statut_imputation || undefined,
     };
 }
 
@@ -150,7 +197,12 @@ const filterValues = computed(() => ({
     concerne: props.filters.concerne ?? '',
     telephone_concerne: props.filters.telephone_concerne ?? '',
     montant: props.filters.montant ?? '',
+    // « Dépenses saisies » = valeur vide : aucune origine dans l'adresse, comme aujourd'hui.
+    origine: props.origine !== 'saisies' ? props.origine : '',
+    statut_imputation: props.filters.statut_imputation ?? '',
 }));
+
+const STATUT_IMPUTATION_REQUIERT = ['stock', 'toutes'];
 
 const filterFields = computed<FilterField[]>(() => [
     {
@@ -169,6 +221,23 @@ const filterFields = computed<FilterField[]>(() => [
         placeholder: 'Rechercher...',
     },
     { key: 'periode', label: 'Période', type: 'period', defaultValue: 'tout' },
+    // Origine (ADR 0083, DEPIMP-023) : proposée seulement avec la permission des bons de sortie ;
+    // le serveur applique la même règle.
+    ...(props.peut_voir_imputations_stock
+        ? [
+              {
+                  key: 'origine',
+                  label: 'Origine',
+                  type: 'select' as const,
+                  placeholder: 'Dépenses saisies',
+                  options: [
+                      { value: '', label: 'Dépenses saisies' },
+                      { value: 'stock', label: 'Issues du stock' },
+                      { value: 'toutes', label: 'Toutes' },
+                  ],
+              },
+          ]
+        : []),
     {
         key: 'concerne',
         label: 'Concerné',
@@ -194,6 +263,9 @@ const filterFields = computed<FilterField[]>(() => [
         searchable: true,
         placeholder: 'Nom, prénom ou téléphone…',
         options: props.proprietaires,
+        aide: props.peut_voir_imputations_stock
+            ? 'Dépenses saisies : véhicules que le propriétaire possède aujourd’hui. Sorties de stock : propriétaire enregistré au moment de la remise, même si le véhicule a changé de propriétaire depuis.'
+            : undefined,
     },
     {
         key: 'vehicule_ids',
@@ -237,6 +309,34 @@ const filterFields = computed<FilterField[]>(() => [
         type: 'number',
         placeholder: '0',
     },
+    // Statut d'imputation (ADR 0083) : ne concerne que les lignes issues du stock ; ses choix
+    // n'apparaissent qu'avec l'origine « Issues du stock » ou « Toutes » (un choix devenu
+    // impossible est retiré par DataFilters, jamais envoyé en silence).
+    ...(props.peut_voir_imputations_stock
+        ? [
+              {
+                  key: 'statut_imputation',
+                  label: 'Statut d’imputation (sorties de stock)',
+                  type: 'select' as const,
+                  placeholder: 'Tous les statuts d’imputation',
+                  optionsFrom: (values: Record<string, unknown>) => {
+                      const origine = (
+                          values.origine as string[] | undefined
+                      )?.[0];
+                      return origine &&
+                          STATUT_IMPUTATION_REQUIERT.includes(origine)
+                          ? [
+                                {
+                                    value: '',
+                                    label: 'Tous les statuts d’imputation',
+                                },
+                                ...props.statuts_imputation,
+                            ]
+                          : [];
+                  },
+              },
+          ]
+        : []),
 ]);
 
 function buildExportParams(): URLSearchParams {
@@ -269,7 +369,7 @@ const showConcerneDialog = ref(false);
 const popupConcerneType = ref<string | null>(null);
 const popupConcerneId = ref<string | null>(null);
 
-function openConcerneDialog(d: DepenseRow) {
+function openConcerneDialog(d: LigneListeDepenses) {
     if (
         !d.beneficiaire_id ||
         !d.beneficiaire_type ||
@@ -285,7 +385,7 @@ function openConcerneDialog(d: DepenseRow) {
 const showVehiculeDialog = ref(false);
 const popupVehiculeId = ref<string | null>(null);
 
-function openVehiculeDialog(d: DepenseRow) {
+function openVehiculeDialog(d: LigneListeDepenses) {
     if (!d.vehicule_id) return;
     popupVehiculeId.value = d.vehicule_id;
     showVehiculeDialog.value = true;
@@ -473,10 +573,9 @@ const categorieColors: Record<string, string> = {
                         </h1>
                         <p
                             class="hidden text-xs text-muted-foreground sm:mt-1 sm:block sm:text-sm"
+                            data-testid="depenses-total"
                         >
-                            {{ depenses.total }} dépense{{
-                                depenses.total !== 1 ? 's' : ''
-                            }}
+                            {{ libelleTotal }}
                         </p>
                     </div>
                     <div
@@ -593,52 +692,152 @@ const categorieColors: Record<string, string> = {
                 class="mx-4 rounded-2xl border bg-card p-4 sm:hidden"
                 aria-label="Résumé des dépenses"
             >
-                <p class="text-xs text-muted-foreground">Montant total</p>
-                <p class="mt-1 text-2xl font-semibold break-words tabular-nums">
-                    {{ fmt(stats.montant_total) }}
-                </p>
-                <div
-                    class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm"
-                >
-                    <div class="flex items-center gap-2">
-                        <StatusDot
-                            status="soumis"
-                            label="En attente"
-                            size="sm"
-                        />
-                        <p class="font-semibold tabular-nums">
-                            {{ stats.en_attente }}
-                        </p>
+                <template v-if="vueStock">
+                    <p class="text-xs text-muted-foreground">Net imputable</p>
+                    <p
+                        class="mt-1 text-2xl font-semibold break-words tabular-nums"
+                    >
+                        {{ formatGNF(statsStock.net_imputable) }}
+                    </p>
+                    <dl
+                        class="mt-3 grid grid-cols-2 gap-3 border-t pt-3 text-sm"
+                    >
+                        <div>
+                            <dt class="text-xs text-muted-foreground">
+                                Valeur remise
+                            </dt>
+                            <dd class="font-semibold break-words tabular-nums">
+                                {{ formatGNF(statsStock.valeur_remise) }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs text-muted-foreground">
+                                Valeur retournée
+                            </dt>
+                            <dd class="font-semibold break-words tabular-nums">
+                                {{ formatGNF(statsStock.valeur_retournee) }}
+                            </dd>
+                        </div>
+                    </dl>
+                </template>
+                <template v-else>
+                    <p class="text-xs text-muted-foreground">
+                        {{
+                            consolidee
+                                ? 'Montant total des dépenses saisies'
+                                : 'Montant total'
+                        }}
+                    </p>
+                    <p
+                        class="mt-1 text-2xl font-semibold break-words tabular-nums"
+                    >
+                        {{ fmt(stats.montant_total) }}
+                    </p>
+                    <div
+                        class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm"
+                    >
+                        <div class="flex items-center gap-2">
+                            <StatusDot
+                                status="soumis"
+                                label="En attente"
+                                size="sm"
+                            />
+                            <p class="font-semibold tabular-nums">
+                                {{ stats.en_attente }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <StatusDot
+                                status="valide"
+                                label="Validées"
+                                size="sm"
+                            />
+                            <p class="font-semibold tabular-nums">
+                                {{ stats.validees }}
+                            </p>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <StatusDot status="valide" label="Validées" size="sm" />
-                        <p class="font-semibold tabular-nums">
-                            {{ stats.validees }}
-                        </p>
-                    </div>
-                </div>
+                </template>
             </section>
-            <div class="hidden grid-cols-4 gap-4 sm:grid">
+            <div
+                v-if="vueStock"
+                data-testid="depenses-indicateurs-stock"
+                class="hidden grid-cols-4 gap-4 sm:grid"
+            >
                 <div class="rounded-xl border bg-card p-5">
-                    <p class="text-sm text-muted-foreground">Total dépenses</p>
+                    <p class="text-sm text-muted-foreground">Sorties</p>
+                    <p class="mt-1 text-3xl font-bold">
+                        {{ statsStock.total }}
+                    </p>
+                </div>
+                <div class="rounded-xl border bg-card p-5">
+                    <p class="text-sm text-muted-foreground">Valeur remise</p>
+                    <p class="mt-1 text-xl font-bold tabular-nums">
+                        {{ formatGNF(statsStock.valeur_remise) }}
+                    </p>
+                </div>
+                <div class="rounded-xl border bg-card p-5">
+                    <p class="text-sm text-muted-foreground">
+                        Valeur retournée
+                    </p>
+                    <p class="mt-1 text-xl font-bold tabular-nums">
+                        {{ formatGNF(statsStock.valeur_retournee) }}
+                    </p>
+                </div>
+                <div class="rounded-xl border bg-card p-5">
+                    <p class="text-sm text-muted-foreground">Net imputable</p>
+                    <p class="mt-1 text-xl font-bold tabular-nums">
+                        {{ formatGNF(statsStock.net_imputable) }}
+                    </p>
+                </div>
+            </div>
+            <div
+                v-else
+                data-testid="depenses-indicateurs"
+                class="hidden grid-cols-4 gap-4 sm:grid"
+            >
+                <div class="rounded-xl border bg-card p-5">
+                    <p class="text-sm text-muted-foreground">
+                        {{
+                            consolidee
+                                ? 'Total dépenses saisies'
+                                : 'Total dépenses'
+                        }}
+                    </p>
                     <p class="mt-1 text-3xl font-bold">{{ stats.total }}</p>
                 </div>
                 <div class="rounded-xl border bg-card p-5">
-                    <p class="text-sm text-muted-foreground">Montant total</p>
+                    <p class="text-sm text-muted-foreground">
+                        {{
+                            consolidee
+                                ? 'Montant total des dépenses saisies'
+                                : 'Montant total'
+                        }}
+                    </p>
                     <p class="mt-1 text-xl font-bold tabular-nums">
                         {{ fmt(stats.montant_total) }}
                     </p>
                 </div>
                 <div class="rounded-xl border bg-card p-5">
                     <p class="text-sm text-muted-foreground">
-                        En attente de validation
+                        {{
+                            consolidee
+                                ? 'Dépenses saisies en attente de validation'
+                                : 'En attente de validation'
+                        }}
                     </p>
                     <p class="mt-1 text-3xl font-bold text-blue-500">
                         {{ stats.en_attente }}
                     </p>
                 </div>
                 <div class="rounded-xl border bg-card p-5">
-                    <p class="text-sm text-muted-foreground">Validées</p>
+                    <p class="text-sm text-muted-foreground">
+                        {{
+                            consolidee
+                                ? 'Dépenses saisies validées'
+                                : 'Validées'
+                        }}
+                    </p>
                     <p class="mt-1 text-3xl font-bold text-emerald-500">
                         {{ stats.validees }}
                     </p>
@@ -650,9 +849,7 @@ const categorieColors: Record<string, string> = {
                 class="mx-4 flex min-h-11 items-center justify-between gap-3 sm:hidden"
             >
                 <p class="text-sm text-muted-foreground" aria-live="polite">
-                    {{ depenses.total }} dépense{{
-                        depenses.total !== 1 ? 's' : ''
-                    }}
+                    {{ libelleTotal }}
                 </p>
                 <div
                     id="depenses-mobile-filters"
@@ -679,6 +876,12 @@ const categorieColors: Record<string, string> = {
                                 Date
                             </th>
                             <th
+                                v-if="consolidee"
+                                class="px-4 py-2.5 text-left font-medium text-muted-foreground"
+                            >
+                                Origine
+                            </th>
+                            <th
                                 class="px-4 py-2.5 text-left font-medium text-muted-foreground"
                             >
                                 Type
@@ -698,6 +901,33 @@ const categorieColors: Record<string, string> = {
                             >
                                 Montant
                             </th>
+                            <template v-if="consolidee">
+                                <th
+                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground xl:table-cell"
+                                >
+                                    Valeur remise
+                                </th>
+                                <th
+                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground xl:table-cell"
+                                >
+                                    Valeur retournée
+                                </th>
+                                <th
+                                    class="px-4 py-2.5 text-right font-medium text-muted-foreground"
+                                >
+                                    Net imputable
+                                </th>
+                                <th
+                                    class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground lg:table-cell"
+                                >
+                                    Statut d'imputation
+                                </th>
+                                <th
+                                    class="px-4 py-2.5 text-left font-medium text-muted-foreground"
+                                >
+                                    Document source
+                                </th>
+                            </template>
                             <th
                                 class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground lg:table-cell"
                             >
@@ -723,14 +953,32 @@ const categorieColors: Record<string, string> = {
                     <tbody>
                         <tr
                             v-for="d in depenses.data"
-                            :key="d.id"
+                            :key="d.cle ?? d.id"
+                            :data-origine="d.origine ?? 'saisie'"
                             class="border-b transition-colors last:border-b-0 hover:bg-muted/20"
                         >
-                            <!-- Date -->
+                            <!-- Date : date de remise pour une sortie de stock (DEPIMP-008) -->
                             <td
                                 class="px-4 py-3 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
                             >
                                 {{ d.date_depense }}
+                                <div
+                                    v-if="
+                                        estImputationStock(d) &&
+                                        d.date_intervention
+                                    "
+                                    class="mt-0.5 text-xs"
+                                >
+                                    Intervention : {{ d.date_intervention }}
+                                </div>
+                            </td>
+
+                            <!-- Origine -->
+                            <td
+                                v-if="consolidee"
+                                class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground"
+                            >
+                                {{ d.origine_label ?? 'Saisie' }}
                             </td>
 
                             <!-- Type -->
@@ -748,26 +996,52 @@ const categorieColors: Record<string, string> = {
                                 >
                                     {{ d.type.categorie_label }}
                                 </span>
-                                <div
-                                    v-if="d.sans_commande"
-                                    class="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"
-                                >
-                                    <AlertTriangle class="h-3 w-3 shrink-0" />
-                                    Sans commande
-                                </div>
-                                <div
-                                    v-else-if="d.commande_reference"
-                                    class="mt-0.5 font-mono text-xs text-muted-foreground"
-                                >
-                                    {{ d.commande_reference }}
-                                </div>
-                                <div
-                                    v-if="d.commentaire"
-                                    class="mt-0.5 truncate text-xs text-muted-foreground"
-                                    style="max-width: 200px"
-                                >
-                                    {{ d.commentaire }}
-                                </div>
+                                <template v-if="estImputationStock(d)">
+                                    <div
+                                        v-if="d.materiel"
+                                        class="mt-0.5 text-xs text-muted-foreground"
+                                    >
+                                        {{ d.materiel }}
+                                    </div>
+                                    <div
+                                        v-if="d.quantite_remise !== null"
+                                        class="mt-0.5 text-xs text-muted-foreground tabular-nums"
+                                    >
+                                        Remis : {{ d.quantite_remise }} ·
+                                        Retourné :
+                                        {{ d.quantite_retournee ?? 0 }}
+                                    </div>
+                                    <div
+                                        v-if="d.etat_retour"
+                                        class="mt-0.5 text-xs text-muted-foreground"
+                                    >
+                                        {{ d.etat_retour }}
+                                    </div>
+                                </template>
+                                <template v-else>
+                                    <div
+                                        v-if="d.sans_commande"
+                                        class="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+                                    >
+                                        <AlertTriangle
+                                            class="h-3 w-3 shrink-0"
+                                        />
+                                        Sans commande
+                                    </div>
+                                    <div
+                                        v-else-if="d.commande_reference"
+                                        class="mt-0.5 font-mono text-xs text-muted-foreground"
+                                    >
+                                        {{ d.commande_reference }}
+                                    </div>
+                                    <div
+                                        v-if="d.commentaire"
+                                        class="mt-0.5 truncate text-xs text-muted-foreground"
+                                        style="max-width: 200px"
+                                    >
+                                        {{ d.commentaire }}
+                                    </div>
+                                </template>
                             </td>
 
                             <!-- Concerné -->
@@ -851,8 +1125,74 @@ const categorieColors: Record<string, string> = {
                             <td
                                 class="px-4 py-3 text-right font-mono font-medium whitespace-nowrap"
                             >
-                                {{ fmt(d.montant) }}
+                                <!-- Sortie de stock : aucun montant de dépense, ses valeurs sont dans les colonnes suivantes -->
+                                {{ d.montant === null ? '—' : fmt(d.montant) }}
                             </td>
+
+                            <template v-if="consolidee">
+                                <td
+                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap xl:table-cell"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? formatGNF(d.valeur_remise)
+                                            : '—'
+                                    }}
+                                </td>
+                                <td
+                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap xl:table-cell"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? formatGNF(d.valeur_retournee)
+                                            : '—'
+                                    }}
+                                </td>
+                                <td
+                                    class="px-4 py-3 text-right font-mono font-medium whitespace-nowrap"
+                                    data-colonne="net-imputable"
+                                >
+                                    {{
+                                        d.net_imputable === null ||
+                                        d.net_imputable === undefined
+                                            ? '—'
+                                            : formatGNF(d.net_imputable)
+                                    }}
+                                </td>
+                                <td
+                                    class="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell"
+                                    style="max-width: 220px"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? (d.statut_imputation_label ?? '—')
+                                            : '—'
+                                    }}
+                                </td>
+                                <td class="px-4 py-3 whitespace-nowrap">
+                                    <template v-if="estImputationStock(d)">
+                                        <Link
+                                            :href="lienBon(d.sortie_stock_id)"
+                                            class="font-mono text-xs font-medium text-primary hover:underline"
+                                            >{{ d.numero }}</Link
+                                        >
+                                        <div
+                                            class="mt-0.5 text-xs text-muted-foreground"
+                                        >
+                                            {{ d.nombre_produits }} produit{{
+                                                d.nombre_produits !== 1
+                                                    ? 's'
+                                                    : ''
+                                            }}
+                                        </div>
+                                    </template>
+                                    <span
+                                        v-else
+                                        class="text-xs text-muted-foreground"
+                                        >—</span
+                                    >
+                                </td>
+                            </template>
 
                             <!-- Site -->
                             <td
@@ -865,7 +1205,7 @@ const categorieColors: Record<string, string> = {
                             <td
                                 class="hidden px-4 py-3 text-xs text-muted-foreground xl:table-cell"
                             >
-                                {{ d.user.name }}
+                                {{ d.user?.name ?? '—' }}
                             </td>
 
                             <!-- Statut -->
@@ -879,7 +1219,23 @@ const categorieColors: Record<string, string> = {
                             <!-- Actions -->
                             <td class="px-4 py-3">
                                 <div class="flex justify-end">
+                                    <!-- Sortie de stock : lecture seule, un seul lien vers la fiche du bon -->
+                                    <Button
+                                        v-if="estImputationStock(d)"
+                                        as-child
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-8 w-8"
+                                    >
+                                        <Link
+                                            :href="lienBon(d.sortie_stock_id)"
+                                            :aria-label="`Voir le bon de sortie ${d.numero}`"
+                                            :title="`Voir le bon de sortie ${d.numero}`"
+                                            ><Eye class="h-4 w-4"
+                                        /></Link>
+                                    </Button>
                                     <DepenseActions
+                                        v-else
                                         :d="d"
                                         @audit="openAudit"
                                         @soumettre="soumettre"
@@ -893,14 +1249,22 @@ const categorieColors: Record<string, string> = {
 
                         <tr v-if="depenses.data.length === 0">
                             <td
-                                colspan="9"
+                                :colspan="nombreColonnes"
                                 class="px-4 py-16 text-center text-sm text-muted-foreground"
                             >
                                 <div class="flex flex-col items-center gap-3">
                                     <Receipt class="h-12 w-12 opacity-20" />
-                                    <p>Aucune dépense enregistrée.</p>
+                                    <p v-if="vueStock">
+                                        Aucune sortie de stock imputée à
+                                        afficher.
+                                    </p>
+                                    <p v-else-if="consolidee">
+                                        Aucune dépense ni sortie de stock à
+                                        afficher.
+                                    </p>
+                                    <p v-else>Aucune dépense enregistrée.</p>
                                     <Link
-                                        v-if="props.can_create"
+                                        v-if="props.can_create && !vueStock"
                                         href="/backoffice/depenses/create"
                                     >
                                         <Button variant="outline" size="sm">
@@ -917,6 +1281,7 @@ const categorieColors: Record<string, string> = {
 
             <MobileDepenseList
                 :depenses="depenses.data"
+                :consolidee="consolidee"
                 @audit="openAudit"
                 @soumettre="soumettre"
                 @valider="valider"

@@ -7,6 +7,7 @@ import FilterSearchSelect from '@/components/filters/FilterSearchSelect.vue';
 import SavedViews, {
     type SavedView,
 } from '@/components/filters/SavedViews.vue';
+import InfoTooltip from '@/components/InfoTooltip.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -75,6 +76,11 @@ export interface FilterField {
      * `personnalisee` envoie `startKey`/`endKey` (défaut `date_debut`/`date_fin`).
      */
     defaultValue?: string;
+    /**
+     * Pour type: 'select' et 'multi-select' (tiroir) — explication courte affichée dans une
+     * infobulle à côté du libellé (InfoTooltip), ex. une règle qui diffère selon les lignes.
+     */
+    aide?: string;
 }
 
 interface SiteOption {
@@ -931,13 +937,20 @@ const hasActiveFilters = computed(
                                 :data-testid="`filter-field-${field.key}`"
                                 class="space-y-1.5"
                             >
-                                <Label class="flex items-center gap-1.5">
-                                    {{ field.label }}
-                                    <Lock
-                                        v-if="field.disabled"
-                                        class="h-3 w-3 text-muted-foreground opacity-60"
-                                    />
-                                </Label>
+                                <div class="flex items-center gap-1.5">
+                                    <Label class="flex items-center gap-1.5">
+                                        {{ field.label }}
+                                        <Lock
+                                            v-if="field.disabled"
+                                            class="h-3 w-3 text-muted-foreground opacity-60"
+                                        />
+                                    </Label>
+                                    <InfoTooltip
+                                        v-if="field.aide"
+                                        :label="`Aide : ${field.label}`"
+                                        >{{ field.aide }}</InfoTooltip
+                                    >
+                                </div>
                                 <FilterSearchSelect
                                     v-if="
                                         field.searchable &&

@@ -1,8 +1,9 @@
 # ADR 0083 — Dépenses : vue consolidée des dépenses saisies et des imputations issues du stock
 
 - **Date** : 2027-01-01
-- **Statut** : **accepté, aucun code écrit**. Les six arbitrages ont été rendus par le propriétaire du
-  produit le 01/01/2027 (section 3). Le développement suit le découpage en lots de la section 11.
+- **Statut** : **accepté, lots 1 et 2 faits** (serveur et écran, 01/01/2027, non commités ; lot 3
+  à faire : export et impression). Les six arbitrages ont été rendus par le propriétaire du produit le
+  01/01/2027 (section 3). Le développement suit le découpage en lots de la section 11.
 - **Périmètre** : page Finance › Dépenses (liste, export CSV, impression), cf.
   [depenses-filtres.md](../depenses-filtres.md), [depenses-visibilite.md](../depenses-visibilite.md)
 - **S'appuie sur, sans le modifier** : [ADR 0079](0079-moteur-commun-de-stock-et-sorties.md)
@@ -72,7 +73,7 @@ de stock). Les deux familles restent distinctes : leurs montants ne sont **jamai
 |---|---|
 | DEPIMP-020 | L'accès à la page reste celui d'aujourd'hui (`DepensePolicy::viewAny`), tout comme l'export et l'impression. |
 | DEPIMP-021 | Les lignes automatiques exigent **en plus** `sorties-stock.read`, contrôlée par le serveur. Sans elle, **aucune** ligne automatique n'est renvoyée, avec n'importe quelle origine, export et impression compris. Le repli « ses propres demandes » de `PerimetreConsultationSorties` (permission de demander seule) ne s'applique **pas** ici : un demandeur sans `sorties-stock.read` ne voit aucune ligne automatique. |
-| DEPIMP-022 | Avec `sorties-stock.read`, le périmètre est exactement celui de la liste des bons de sortie, appliqué par le serveur dans la requête : `PerimetreConsultationSorties::appliquer` (organisation ; agences accessibles ; plus, comme dans la liste des bons, ceux que l'utilisateur a lui-même demandés ou validés dans une autre agence). Aucun écran n'en montre davantage que la liste des bons. Le filtre Agence (`site_ids[]`) ne fait que restreindre ce périmètre, sur l'agence de la sortie (`sorties_stock.site_id`) ; une agence hors périmètre demandée par le navigateur ne renvoie rien. |
+| DEPIMP-022 | Avec `sorties-stock.read`, le périmètre est exactement celui de la liste des bons de sortie, appliqué par le serveur dans la requête : `PerimetreConsultationSorties::appliquer` (organisation ; agences accessibles ; plus, comme dans la liste des bons, ceux que l'utilisateur a lui-même demandés ou validés dans une autre agence). Aucun écran n'en montre davantage que la liste des bons. Le filtre Agence (`site_ids[]`) ne fait que restreindre ce périmètre, sur l'agence de la sortie (`sorties_stock.site_id`), exactement comme dans la liste des bons : une agence demandée ne renvoie que les bons de cette agence déjà visibles dans la liste des bons (par exemple ceux que l'utilisateur y a lui-même demandés ou validés). |
 | DEPIMP-023 | Le choix « Issues du stock » et « Toutes » n'est proposé dans le tiroir qu'aux utilisateurs qui ont `sorties-stock.read`. Ce masquage n'est qu'un confort : une demande `origine=stock` ou `toutes` envoyée sans la permission renvoie des dépenses saisies seules pour `toutes` et une liste vide pour `stock`, sans erreur. |
 | DEPIMP-024 | Les dépenses saisies gardent leur périmètre, `DepensePerimetre` (ADR 0065), inchangé. |
 
@@ -96,7 +97,7 @@ quand il est renseigné.
 | Type de dépense (`type`) | Inchangé | **Exclut** les lignes automatiques |
 | Catégorie (`categorie`) | Inchangée | Une sortie compte comme « Véhicule » : les autres catégories l'excluent |
 | Montant (`montant`) | Inchangé | Porte sur le **net imputable** |
-| Statut d'imputation (`statut_imputation`, nouveau) | **Exclut** les dépenses saisies | Non comptabilisée / En attente de retenue / Retenue sur une fiche |
+| Statut d'imputation (`statut_imputation`, nouveau) | **Exclut** les dépenses saisies ; avec `origine=saisies` (ou sans origine), refusé avec un message | Non comptabilisée / En attente de retenue / Retenue sur une fiche |
 
 Le filtre Propriétaire ne suit pas la même règle dans les deux familles, et c'est voulu (STK-063 :
 les dépenses suivent le propriétaire actuel ; SOR-020 : les sorties, le propriétaire figé).
@@ -106,7 +107,7 @@ L'infobulle du filtre le dit.
 
 | Code | Règle |
 |---|---|
-| DEPIMP-030 | **Colonnes** : avec `origine=saisies`, les colonnes actuelles. Avec `stock` ou `toutes`, la liste ajoute Origine (« Saisie » / « Sortie de stock »), Valeur remise, Valeur retournée, Net imputable, Statut d'imputation et Document source. Pour une dépense saisie, la valeur remise et la valeur retournée affichent « — », et le net imputable est son montant, ou « — » si elle est interne. Même règle sur la liste mobile. |
+| DEPIMP-030 | **Colonnes** : avec `origine=saisies`, les colonnes actuelles. Avec `stock` ou `toutes`, la liste ajoute Origine (« Saisie » / « Sortie de stock »), Valeur remise, Valeur retournée, Net imputable, Statut d'imputation et Document source (numéro du bon ; « — » pour une dépense saisie, dont la référence de commande reste affichée sous le type). Le Montant d'une ligne automatique affiche « — ». Pour une dépense saisie, la valeur remise et la valeur retournée affichent « — », et le net imputable est son montant si elle est **validée** et imputée à un tiers (catégorie autre qu'Interne), « — » sinon (dépense interne, brouillon, soumise, rejetée ou annulée : rien n'est imputé). Même règle sur la liste mobile. |
 | DEPIMP-031 | **Indicateurs** : les quatre emplacements actuels, **sans carte ni résumé ajouté** (arbitrage 5). `saisies` et `toutes` : les quatre indicateurs actuels, calculés **sur les dépenses saisies seulement** ; en `toutes`, leur libellé précise « dépenses saisies ». `stock` : les mêmes emplacements avec les libellés Sorties, Valeur remise, Valeur retournée, Net imputable. Aucun montant n'additionne les deux familles. |
 | DEPIMP-032 | **Pagination** : 30 lignes, triées par date décroissante (date de la dépense ou date de remise), puis par origine et identifiant pour un ordre stable d'une page à l'autre. Total = nombre de dépenses saisies + nombre de lignes automatiques, calculés séparément. |
 | DEPIMP-033 | **Export CSV** : avec `origine=saisies`, fichier identique à aujourd'hui (14 colonnes). Avec `stock` ou `toutes`, les 14 colonnes, suivies de Origine, Valeur remise, Valeur retournée, Net imputable, Statut d'imputation, Statut comptable, Date d'intervention, Document source et Nombre de produits. Pour une ligne automatique, la colonne « Montant (GNF) » reste **vide**, pour qu'une somme de cette colonne dans un tableur n'additionne jamais les deux familles ; ses montants sont **uniquement** dans « Valeur remise », « Valeur retournée » et « Net imputable ». Référence = n° du bon, Date = date de remise, Type = « Sortie de stock », Catégorie = Véhicule, Concerné = propriétaire figé, Véhicule = immatriculation figée. |

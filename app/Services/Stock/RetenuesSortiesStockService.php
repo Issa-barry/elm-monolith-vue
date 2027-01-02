@@ -7,7 +7,6 @@ use App\Enums\StatutPeriodePaiement;
 use App\Enums\StatutSortieStock;
 use App\Enums\TypeLignePaiement;
 use App\Enums\TypePeriodePaiement;
-use App\Models\PaiementFiche;
 use App\Models\PaiementFicheLigne;
 use App\Models\PaiementPeriode;
 use App\Models\SortieStock;
@@ -167,28 +166,74 @@ class RetenuesSortiesStockService
      */
     public function statut(SortieStock $sortie): array
     {
-        if (! $sortie->estRemise() || $sortie->imputation !== SortieStock::IMPUTATION_RETENUE_PROPRIETAIRE) {
-            return ['statut' => self::STATUT_SANS_RETENUE, 'fiche_reference' => null];
-        }
-        if ($sortie->comptabilisee_at === null) {
-            return ['statut' => self::STATUT_NON_COMPTABILISEE, 'fiche_reference' => null];
-        }
+        return $this->statuts(collect([$sortie]))[$sortie->id];
+    }
 
-        $fiche = PaiementFiche::whereIn('id', PaiementFicheLigne::where('source_type', SortieStock::class)
-            ->where('source_id', $sortie->id)
-            ->select('fiche_id'))
-            ->first(['reference']);
+    /**
+     * Statuts de retenue de plusieurs sorties, en une requête (liste des dépenses, ADR 0083) : même
+     * règle que statut(), qui s'en sert.
+     *
+     * @param  Collection<int, SortieStock>  $sorties
+     * @return array<string, array{statut: string, fiche_reference: ?string}> par identifiant de sortie
+     */
+    public function statuts(Collection $sorties): array
+    {
+        $aChercher = $sorties->filter(fn (SortieStock $s) => $s->estRemise()
+            && $s->imputation === SortieStock::IMPUTATION_RETENUE_PROPRIETAIRE
+            && $s->comptabilisee_at !== null);
 
-        return $fiche
-            ? ['statut' => self::STATUT_RETENUE, 'fiche_reference' => $fiche->reference]
-            : ['statut' => self::STATUT_EN_ATTENTE, 'fiche_reference' => null];
+        $fiches = $aChercher->isEmpty() ? collect() : PaiementFicheLigne::where('source_type', SortieStock::class)
+            ->whereIn('source_id', $aChercher->pluck('id'))
+            ->whereHas('fiche')
+            ->with('fiche:id,reference')
+            ->orderBy('id')
+            ->get(['id', 'source_id', 'fiche_id'])
+            ->unique('source_id')
+            ->mapWithKeys(fn (PaiementFicheLigne $l) => [$l->source_id => $l->fiche->reference]);
+
+        return $sorties->mapWithKeys(function (SortieStock $s) use ($fiches) {
+            $statut = match (true) {
+                ! $s->estRemise() || $s->imputation !== SortieStock::IMPUTATION_RETENUE_PROPRIETAIRE => ['statut' => self::STATUT_SANS_RETENUE, 'fiche_reference' => null],
+                $s->comptabilisee_at === null => ['statut' => self::STATUT_NON_COMPTABILISEE, 'fiche_reference' => null],
+                $fiches->has($s->id) => ['statut' => self::STATUT_RETENUE, 'fiche_reference' => $fiches[$s->id]],
+                default => ['statut' => self::STATUT_EN_ATTENTE, 'fiche_reference' => null],
+            };
+
+            return [$s->id => $statut];
+        })->all();
+    }
+
+    /**
+     * Restreint une requête de sorties remises et retenues au propriétaire à un statut de retenue
+     * (filtre « Statut d'imputation » de la liste des dépenses, ADR 0083) : même règle que statuts().
+     *
+     * @param  Builder<SortieStock>  $query
+     */
+    public function filtrerParStatut(Builder $query, string $statut): Builder
+    {
+        $surUneFiche = PaiementFicheLigne::where('source_type', SortieStock::class)->whereHas('fiche')->select('source_id');
+
+        return match ($statut) {
+            self::STATUT_NON_COMPTABILISEE => $query->whereNull('sorties_stock.comptabilisee_at'),
+            self::STATUT_EN_ATTENTE => $query->whereNotNull('sorties_stock.comptabilisee_at')->whereNotIn('sorties_stock.id', $surUneFiche),
+            self::STATUT_RETENUE => $query->whereNotNull('sorties_stock.comptabilisee_at')->whereIn('sorties_stock.id', $surUneFiche),
+            default => $query->whereRaw('1 = 0'),
+        };
     }
 
     /** Libellé du statut de retenue (null quand la sortie n'est pas retenue sur une fiche). */
     public function libelle(SortieStock $sortie): ?string
     {
-        $statut = $this->statut($sortie);
+        return $this->libelleDuStatut($this->statut($sortie));
+    }
 
+    /**
+     * Libellé d'un statut calculé par statut() ou statuts().
+     *
+     * @param  array{statut: string, fiche_reference: ?string}  $statut
+     */
+    public function libelleDuStatut(array $statut): ?string
+    {
         return match ($statut['statut']) {
             self::STATUT_NON_COMPTABILISEE => 'Non comptabilisée : retenue en attente du paramétrage comptable',
             self::STATUT_EN_ATTENTE => 'En attente de retenue',
