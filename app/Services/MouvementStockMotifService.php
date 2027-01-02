@@ -62,6 +62,9 @@ class MouvementStockMotifService
 
     public const KEY_INCONNU = 'inconnu';
 
+    /** Début des notes d'un contre-mouvement (MouvementStockService::annulerMouvement()). */
+    private const PREFIXE_CONTRE_MOUVEMENT = 'Contre-mouvement';
+
     /**
      * Motif d'un mouvement automatique selon sa source (`source_type`). Seule table de
      * correspondance, lue par classify() (affichage) et expressionSql() (agrégations Stat-Stock).
@@ -200,13 +203,22 @@ class MouvementStockMotifService
         $referencesPertes = self::referencesPertesChargement($mouvements);
         $referencesSorties = self::referencesSorties($mouvements)->merge(self::referencesTransfertsStock($mouvements));
         $referencesRegularisations = self::referencesRegularisations($mouvements);
+        $mouvementsAnnules = self::mouvementsAnnules($mouvements);
 
-        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes, $referencesSorties, $referencesRegularisations) {
+        return $mouvements->each(function (MouvementStock $m) use ($referencesVente, $referencesTransfert, $referencesRetour, $referencesRetourTransfert, $referencesAchat, $referencesPertes, $referencesSorties, $referencesRegularisations, $mouvementsAnnules) {
+            // Contre-mouvement d'annulation (L2-06) : motif et référence du mouvement annulé, jamais
+            // son identifiant interne. Lu à l'affichage : les mouvements enregistrés restent intacts.
+            if ($annule = $mouvementsAnnules->get($m->id)) {
+                $m->setAttribute('motif_type', $annule->motif_type);
+                $m->setAttribute('motif_label', 'Annulation — '.$annule->motif_label);
+
+                return;
+            }
+
             [$key, $baseLabel] = self::classify($m->source_type, $m->notes);
 
             // Perte déclarée au chargement (ADR 0081, ECLOG-008) : motif Casse ou Perte, avec
-            // l'opération chargée. Son contre-mouvement d'annulation (notes « Contre-mouvement — … »)
-            // s'affiche comme les autres annulations.
+            // l'opération chargée. Son contre-mouvement d'annulation reprend ce libellé (plus haut).
             if ($m->source_type === EcartRepartition::class && $key !== self::KEY_INCONNU) {
                 $m->setAttribute('motif_type', $key);
                 $m->setAttribute('motif_label', self::avecReference(
@@ -415,6 +427,24 @@ class MouvementStockMotifService
                     'decision' => ' ('.$r->decision->label().')',
                     'reference' => $r->repartition?->saisie?->operation?->getAttribute('reference'),
                 ]]);
+    }
+
+    /**
+     * Mouvement annulé (annoté) par contre-mouvement, indexé par l'identifiant du contre-mouvement
+     * (`annule_par_id` du mouvement d'origine).
+     *
+     * @return Collection<string, MouvementStock>
+     */
+    private static function mouvementsAnnules(Collection $mouvements): Collection
+    {
+        $ids = $mouvements
+            ->filter(fn (MouvementStock $m) => str_starts_with((string) $m->notes, self::PREFIXE_CONTRE_MOUVEMENT))
+            ->pluck('id')
+            ->all();
+
+        return $ids === []
+            ? collect()
+            : self::annoter(MouvementStock::whereIn('annule_par_id', $ids)->get())->keyBy('annule_par_id');
     }
 
     private static function avecReference(string $base, ?string $reference): string

@@ -334,6 +334,21 @@ const canSubmit = computed(
 
 // ── Soumission ────────────────────────────────────────────────────────────────
 
+// Erreurs des données reprises sans champ à l'écran (dates prévues, équipe, notes) : affichées dans
+// le bandeau, sinon un refus du serveur resterait invisible.
+const erreursSansChamp = computed(() =>
+    (
+        [
+            'date_depart_prevue',
+            'date_arrivee_prevue',
+            'equipe_livraison_id',
+            'notes',
+        ] as const
+    )
+        .map((champ) => form.errors[champ])
+        .filter((message): message is string => !!message),
+);
+
 function submit() {
     if (isEditing.value) {
         form.put(`/backoffice/logistique/${props.transfert!.id}`);
@@ -394,6 +409,14 @@ function submit() {
                     class="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                 >
                     Veuillez corriger les erreurs ci-dessous avant de soumettre.
+                    <p
+                        v-for="message in erreursSansChamp"
+                        :key="message"
+                        class="mt-1"
+                        data-testid="erreur-sans-champ"
+                    >
+                        {{ message }}
+                    </p>
                 </div>
 
                 <form

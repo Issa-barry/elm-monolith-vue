@@ -380,20 +380,23 @@ function siteStockColor(s: SiteStock): string {
     return 'text-emerald-600';
 }
 
-// Format mouvements so the date field matches what HistoriqueModal expects (string)
-const ajustements = props.mouvements.map((m) => ({
-    ...m,
-    date: m.date ?? '—',
-    created_at: m.created_at
-        ? new Intl.DateTimeFormat('fr-FR', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-          }).format(new Date(m.created_at))
-        : '—',
-}));
+// Dates au format attendu par HistoriqueModal. Calculé : après « Ajuster le stock », Inertia
+// renvoie les mouvements et l'historique rouvert montre le nouveau mouvement (V-07).
+const ajustements = computed(() =>
+    props.mouvements.map((m) => ({
+        ...m,
+        date: m.date ?? '—',
+        created_at: m.created_at
+            ? new Intl.DateTimeFormat('fr-FR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+              }).format(new Date(m.created_at))
+            : '—',
+    })),
+);
 </script>
 
 <template>

@@ -361,7 +361,10 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   ventes, jamais ceux des transferts.
 - **JOURNAL-004** — Tout mouvement de stock né d'un écart a pour origine sa part ou sa décision.
   Les pertes de chargement sont affichées sous Casse ou Perte ; les régularisations sous le motif
-  « Écart logistique ».
+  « Écart logistique ». Un contre-mouvement (compensation, invalidation d'une réception, annulation)
+  s'affiche « Annulation — » suivi du motif et de la référence du mouvement annulé
+  (`MouvementStockMotifService::annoter()`, 31/12/2026), jamais avec l'identifiant interne de ses
+  notes ; les mouvements déjà enregistrés en profitent sans réécriture.
 - **JOURNAL-005** — Les colonnes d'écart des lignes restent remplies (sens calculé, résumé des
   motifs) pour les écrans, les notifications, Stat-Écarts et l'API existants.
 - **JOURNAL-006** (17/12/2026) — Sur la fiche d'une vente ou d'une distribution, le chargement et la
