@@ -8,6 +8,11 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
 
+/**
+ * Chaque étape d'un transfert a sa permission, sans permission implicite ni dispense de rôle
+ * (ADR 0084, section 7) : `logistique.update` n'ouvre que la modification. Qui agit sur toutes les
+ * agences (User::agitSurToutesLesAgences()) garde ce périmètre, mais a besoin de la permission.
+ */
 class TransfertLogistiquePolicy
 {
     public function viewAny(User $user): bool
@@ -30,7 +35,8 @@ class TransfertLogistiquePolicy
     {
         return $user->can('logistique.update')
             && $this->sameOrganization($user, $transfert)
-            && $transfert->isEditable();
+            && $transfert->isEditable()
+            && $this->couvreSites($user, $transfert, ['source']);
     }
 
     public function delete(User $user, TransfertLogistique $transfert): bool
@@ -41,86 +47,41 @@ class TransfertLogistiquePolicy
     }
 
     /**
-     * Avancer le statut.
-     * Pour TRANSIT → RECEPTION, délègue à validerReception (site destination uniquement).
-     * Pour les autres transitions, seuls logistique.update + même org suffisent.
+     * Avancer d'une étape : démarrer puis valider le chargement au site de départ, réceptionner au
+     * site destinataire. « Réceptionné » → « Clôturé » n'est jamais manuel (TRL-026).
      */
     public function avancerStatut(User $user, TransfertLogistique $transfert): bool
     {
-        if (! $user->can('logistique.update')) {
-            return false;
-        }
-        if (! $this->sameOrganization($user, $transfert)) {
-            return false;
-        }
-        if ($transfert->isTerminal()) {
-            return false;
-        }
-
-        // RECEPTION → CLOTURE : transition manuelle interdite, clôture automatique uniquement
-        if ($transfert->statut === StatutTransfert::RECEPTION) {
-            return false;
-        }
-
-        // TRANSIT → RECEPTION : restriction au site destination
-        if ($transfert->statut === StatutTransfert::TRANSIT) {
-            return $this->validerReception($user, $transfert);
-        }
-
-        return true;
+        return match ($transfert->statut) {
+            StatutTransfert::BROUILLON, StatutTransfert::CHARGEMENT => $this->validerChargement($user, $transfert),
+            StatutTransfert::TRANSIT => $this->validerReception($user, $transfert),
+            default => false,
+        };
     }
 
-    /**
-     * Valider la réception (TRANSIT → RECEPTION).
-     * Les admins et le superviseur (User::agitSurToutesLesAgences()) agissent sur toute l'organisation.
-     * Les autres utilisateurs doivent être affectés au site destination.
-     */
+    /** Charger et expédier (TRL-019), au site de départ. Le livreur de l'équipe passe par son application. */
+    public function validerChargement(User $user, TransfertLogistique $transfert): bool
+    {
+        return $user->can('logistique.valider_chargement')
+            && $this->sameOrganization($user, $transfert)
+            && $this->couvreSites($user, $transfert, ['source']);
+    }
+
+    /** Réceptionner (TRL-022), au site destinataire actuel. */
     public function validerReception(User $user, TransfertLogistique $transfert): bool
     {
-        if (! $user->can('logistique.update')) {
-            return false;
-        }
-        if (! $this->sameOrganization($user, $transfert)) {
-            return false;
-        }
-
-        // Admins et superviseur (User::agitSurToutesLesAgences()) : toutes les agences de l'organisation
-        if ($user->agitSurToutesLesAgences()) {
-            return true;
-        }
-
-        // Tous les autres : doit être affecté au site destination
-        return $transfert->site_destination_id !== null
-            && $user->isAssignedToSite($transfert->site_destination_id);
+        return $user->can('logistique.valider_reception')
+            && $this->sameOrganization($user, $transfert)
+            && $this->couvreSites($user, $transfert, ['destination']);
     }
 
-    /**
-     * Annuler un transfert.
-     * Autorisé uniquement en BROUILLON ou CHARGEMENT (pas en TRANSIT, RECEPTION, CLOTURE, ANNULE).
-     * Seuls les utilisateurs du site source peuvent annuler (ou super_admin).
-     */
+    /** Annuler un transfert, au site de départ et seulement avant le départ (brouillon, chargement). */
     public function annuler(User $user, TransfertLogistique $transfert): bool
     {
-        if (! $user->can('logistique.update')) {
-            return false;
-        }
-        if (! $this->sameOrganization($user, $transfert)) {
-            return false;
-        }
-
-        // Annulation interdite dès TRANSIT
-        if (! $transfert->isAnnulable()) {
-            return false;
-        }
-
-        // Admins et superviseur (User::agitSurToutesLesAgences()) : toutes les agences de l'organisation
-        if ($user->agitSurToutesLesAgences()) {
-            return true;
-        }
-
-        // Tous les autres : doit être affecté au site source (initiateur du transfert)
-        return $transfert->site_source_id !== null
-            && $user->isAssignedToSite($transfert->site_source_id);
+        return $user->can('logistique.annuler')
+            && $this->sameOrganization($user, $transfert)
+            && $transfert->isAnnulable()
+            && $this->couvreSites($user, $transfert, ['source']);
     }
 
     /**
@@ -230,13 +191,15 @@ class TransfertLogistiquePolicy
     }
 
     /**
-     * Droit de décider, indépendamment du statut : l'API mobile répond sur le statut par son propre
-     * message (422), qu'un refus d'autorisation masquerait.
+     * Approuver, refuser ou renvoyer une réception, au site destinataire. Indépendant du statut :
+     * l'API mobile répond sur le statut par son propre message (422), qu'un refus d'autorisation
+     * masquerait.
      */
     public function deciderReceptionAdmin(User $user, TransfertLogistique $transfert): bool
     {
-        return $this->sameOrganization($user, $transfert)
-            && $user->hasAnyRole(['super_admin', 'admin_entreprise']);
+        return $user->can('logistique.approuver_reception')
+            && $this->sameOrganization($user, $transfert)
+            && $this->couvreSites($user, $transfert, ['destination']);
     }
 
     public function voirCommission(User $user, TransfertLogistique $transfert): bool

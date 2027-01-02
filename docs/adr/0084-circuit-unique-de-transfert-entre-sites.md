@@ -2,15 +2,15 @@
 
 - **Date** : 2027-01-01
 - **Statut** : **accepté** — validé par le propriétaire du produit le 01/01/2027 ; **lot 0 codé** le
-  01/01/2027 (création des TS fermée, requêtes de recensement prêtes ; relevés de Formation et de
-  production à faire) ; les lots 1 à 5 attendent une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
+  01/01/2027 (création des TS fermée, recensement fait) ; **lot 1 codé** le 02/01/2027, non déployé
+  (section 14.1) ; les lots 2 à 5 attendent une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
   clôture (section 4.7) rendus le 01/01/2027
 - **Périmètre** : tout déplacement physique de stock entre deux sites de l'organisation
 - **Remplacera en partie, une fois codé** :
   [ADR 0079](0079-moteur-commun-de-stock-et-sorties.md) (STK-030 à STK-036, décision « circuit
   propre plutôt que `TransfertLogistique` ») et les règles TRS-001 à TRS-013 de
   [stock-transferts.md](../stock-transferts.md)
-- **Modifiera, une fois codé** : [ADR 0081](0081-ecarts-de-quantites-logistiques.md) (REGUL-005 et
+- **Modifie, depuis le lot 1** : [ADR 0081](0081-ecarts-de-quantites-logistiques.md) (REGUL-005 et
   REGUL-007)
 - **S'appuie sur, sans les modifier** :
   [ADR 0029](0029-retour-au-site-source-sur-transfert-logistique.md) (retour),
@@ -410,6 +410,26 @@ Ces ADR ne sont modifiés qu'avec le lot de code concerné, après validation.
 | 5 | recette en Formation, activation, retrait du TS |
 
 Chaque lot comprend ses tests et sa documentation.
+
+### 14.1 Lot 1, tel que codé (02/01/2027)
+
+| Règles | Mise en œuvre |
+|---|---|
+| Permissions (section 7) | `TransfertLogistiquePolicy` : chargement, réception, approbation et annulation ont leur permission et leur site. Migration `2027_01_02_100100` : les rôles qui ont `logistique.update` reçoivent le chargement, la réception et l'annulation ; `admin_entreprise` reçoit l'approbation. Aucun retrait. |
+| API (section 8) | `CreationTransfertService`, commun au web et à l'API : véhicule logistique non bloqué, capacité par catégorie, partage de commission, stock disponible au départ, équipe du véhicule, produit géré en stock, variante du produit demandé. |
+| TRL-010 | `equipe_livraison_id` et `equipe_figee_at` écrits au départ ; la commission va à cette équipe, même supprimée ou passée à un autre véhicule. Parti avant la règle, ou véhicule sans équipe au départ : équipe actuelle du véhicule, comme avant. |
+| TRL-026 à TRL-029 | `ClotureTransfertService`, seul chemin vers « Clôturé ». `cloture_automatique` marque les réceptions approuvées depuis la mise en service et les transferts rouverts par TRL-034 ; les anciens restent « Réceptionné ». |
+| TRL-030 à TRL-039 | `RegularisationEcartsService::compenser()` et `EffetCompensationService` : aperçu avant confirmation, contrôle de la valeur sous verrou, retour à « Réceptionné », trace complète, clé d'opération. |
+
+Précisions retenues :
+
+- Une commission dont la dernière génération a échoué, même en partie, est encore due : elle bloque la
+  clôture jusqu'à sa relance et son versement.
+- Annuler un versement après la clôture ne rouvre pas le transfert (TRL-030).
+- La clé d'opération (TRL-042) ne couvre encore que l'annulation d'une régularisation ; la création et
+  les autres étapes la reçoivent avec les lots 3 et 4. D'ici là, le verrou du transfert et le contrôle
+  du statut écartent un double envoi de ces étapes, mais pas celui d'une création.
+- `logistique.valider_demande` et `logistique.clore_non_recu` arrivent avec le lot 3.
 
 ## 15. Critères d'acceptation
 

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\StatutCommission;
 use App\Services\CommissionLogistiqueService;
+use App\Services\Logistique\ClotureTransfertService;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -135,6 +136,13 @@ class CommissionEnveloppe extends Model
             default => StatutCommission::IMPAYE,
         };
 
-        return $this->saveQuietly();
+        $enregistre = $this->saveQuietly();
+
+        // Dernier versement d'un transfert : sa clôture est vérifiée (ADR 0084, TRL-028).
+        if ($this->source_type === TransfertLogistique::class && (float) $parts->sum('montant_restant') <= 0) {
+            ClotureTransfertService::apresPaiementCommission($this->source_id);
+        }
+
+        return $enregistre;
     }
 }

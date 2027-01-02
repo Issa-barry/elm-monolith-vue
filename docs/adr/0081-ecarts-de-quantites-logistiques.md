@@ -23,7 +23,10 @@
   non déployé. **Révision du 21/12/2026** : un surplus non régularisé bloque le véhicule, jamais
   l'encaissement (R10 remplacée par R12). **Révision du 31/12/2026** : le chargement d'un transfert
   est refusé quand toutes les quantités chargées sont à zéro, sans annulation automatique
-  (ECLOG-015) ; zéro reste permis ligne par ligne.
+  (ECLOG-015) ; zéro reste permis ligne par ligne. **Révision du 02/01/2027**
+  ([ADR 0084](0084-circuit-unique-de-transfert-entre-sites.md), lot 1) : toute part à régulariser en
+  attente bloque la clôture (REGUL-007) ; une compensation ramène un transfert clôturé à
+  « Réceptionné » et contrôle la valeur du stock (REGUL-005).
 - **Périmètre** : chargement et réception des ventes (distribution, Grossiste livré) et des
   transferts logistiques — cf. [ecarts-logistiques.md](../ecarts-logistiques.md)
 - **Remplacera en partie, une fois codé** :

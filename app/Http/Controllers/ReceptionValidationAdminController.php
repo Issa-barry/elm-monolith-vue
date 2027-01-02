@@ -2,25 +2,22 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CommissionEnveloppe;
 use App\Models\TransfertLogistique;
-use App\Services\CommissionTriggerService;
-use App\Services\Logistique\SurplusReceptionService;
+use App\Services\Logistique\ApprobationReceptionService;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\Ecarts\EtapeEcart;
 use App\Support\Stock\Ecarts\TraitementSurplus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class ReceptionValidationAdminController extends Controller
 {
     /**
      * POST /logistique/{transfert}/validation-reception
      *
-     * Décision admin sur une réception saisie :
-     *  - accord    → commission auto-générée, idempotent
+     * Approbation d'une réception saisie (`logistique.approuver_reception`, ADR 0084) :
+     *  - accord    → commission auto-générée, idempotent ; clôture si plus rien n'est dû
      *  - refus     → décision enregistrée (soft, sans revert)
      *  - invalider → revert statut RECEPTION → TRANSIT pour permettre une nouvelle saisie
      */
@@ -41,43 +38,19 @@ class ReceptionValidationAdminController extends Controller
             'motif.required_if' => 'Le motif de refus est obligatoire.',
         ]);
 
+        // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut. Un
+        // transfert clôturé ne se refuse ni ne se renvoie (TRL-030).
+        if (! $transfert_logistique->isReception() && $data['decision'] !== 'invalider') {
+            return back()->withErrors(['decision' => ApprobationReceptionService::MESSAGE_PAS_EN_RECEPTION]);
+        }
+
         if ($data['decision'] === 'accord') {
-            // Accord et génération dans une seule transaction, comme l'API mobile
-            // (ValidationAdminController::handleAccord()) : un accord n'est jamais enregistré sans
-            // que sa génération ait laissé une trace (incident TRF-271026-016) — sinon le bouton
-            // « Approuver » disparaît et le monitoring ne voit rien.
-            $restes = DB::transaction(function () use ($transfert_logistique, $data) {
-                $transfert_logistique->update([
-                    'validation_reception' => 'accord',
-                    'validated_by' => auth()->id(),
-                    'validated_at' => now(),
-                    'validation_motif' => null,
-                ]);
-
-                // Déclencheur configurable (cf. CommissionTriggerService) : ne génère que si le
-                // paramètre organisation est RECEPTION_EFFECTUEE (défaut, comportement historique)
-                // — sous CHARGEMENT_VALIDE, la commission existe déjà depuis le départ du transfert
-                // (aucune régénération, cf. idempotence de CommissionEnveloppeGenerator). Montant
-                // toujours résolu par CommissionRegle (Paramètres > Commissions > Transferts
-                // logistiques), plus aucune saisie manuelle par transfert depuis le 03/09/2026.
-                CommissionTriggerService::onTransfertReceptionEffectuee($transfert_logistique);
-
-                // Même action : les traitements de surplus sont exécutés après l'accord (REGUL-002).
-                return SurplusReceptionService::executerApresAccord($transfert_logistique, auth()->user(), $data['traitements'] ?? []);
-            });
-
-            $enveloppe = CommissionEnveloppe::where('source_type', TransfertLogistique::class)
-                ->where('source_id', $transfert_logistique->id)
-                ->first();
-
-            if ($enveloppe) {
-                TransfertActiviteService::log($transfert_logistique, 'validation_admin_accord', [
-                    'commission_enveloppe_id' => $enveloppe->id,
-                    'montant_total' => $enveloppe->montant_total,
-                ]);
-            } else {
-                TransfertActiviteService::log($transfert_logistique, 'validation_admin_accord');
-            }
+            $restes = ApprobationReceptionService::approuver(
+                $transfert_logistique,
+                $request->user(),
+                $data['traitements'] ?? [],
+                'validation_admin_accord',
+            );
 
             $redirection = redirect()->route('logistique.show', $transfert_logistique)
                 ->with('success', 'Réception approuvée. Commission générée automatiquement.');

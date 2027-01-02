@@ -92,7 +92,7 @@ class CommissionTriggerLogistiqueTest extends TestCase
         $this->org = Organization::factory()->create();
         Feature::for($this->org)->activate(ModuleFeature::LOGISTIQUE);
 
-        foreach (['logistique.create', 'logistique.read', 'logistique.update', 'logistique.commission.verser'] as $perm) {
+        foreach (['logistique.create', 'logistique.read', 'logistique.update', 'logistique.approuver_reception', 'logistique.commission.verser'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
         foreach (['super_admin', 'admin_entreprise'] as $role) {
@@ -104,7 +104,7 @@ class CommissionTriggerLogistiqueTest extends TestCase
 
         $this->admin = User::factory()->create(['organization_id' => $this->org->id]);
         $this->admin->assignRole('admin_entreprise');
-        $this->admin->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.commission.verser']);
+        $this->admin->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.approuver_reception', 'logistique.commission.verser']);
         $this->admin->sites()->attach($this->siteDest->id, ['role' => 'responsable', 'is_default' => true]);
 
         $this->vehicule = Vehicule::factory()->create([

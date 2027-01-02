@@ -2484,6 +2484,37 @@ function activiteDotClass(action: string): string {
                                     : «
                                     {{ activite.details.commentaire }} »</span
                                 >
+                                <!-- Annulation après clôture (ADR 0084, TRL-039) -->
+                                <span
+                                    v-if="
+                                        activite.details.statut_avant !==
+                                        activite.details.statut_apres
+                                    "
+                                    class="block"
+                                >
+                                    Statut :
+                                    {{ activite.details.statut_avant_label }} →
+                                    {{ activite.details.statut_apres_label }}
+                                </span>
+                                <span
+                                    v-if="activite.details.effet_valeur"
+                                    class="block text-muted-foreground"
+                                >
+                                    Valeur du stock :
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_avant,
+                                        )
+                                    }}
+                                    →
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_apres,
+                                        )
+                                    }}
+                                </span>
                             </p>
                             <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
                             <DetailEtapeActivite

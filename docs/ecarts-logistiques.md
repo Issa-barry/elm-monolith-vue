@@ -262,17 +262,21 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   source (REGUL-009) se compense aussi : sortie au site source rattachée à la compensation (l'entrée
   du retour reste au journal) et quantité retournée de la ligne diminuée d'autant. Une compensation
   qui retirerait du stock un site où la marchandise n'est plus disponible est refusée : le stock se
-  corrige d'abord par un ajustement d'inventaire.
+  corrige d'abord par un ajustement d'inventaire. **Révisée le 02/01/2027**
+  ([ADR 0084](adr/0084-circuit-unique-de-transfert-entre-sites.md), TRL-030 à TRL-039) : la
+  compensation ramène un transfert clôturé à « Réceptionné » ; l'écran présente avant confirmation
+  l'effet sur le stock, la valeur et le coût moyen, et le véhicule qui sera de nouveau bloqué ; elle
+  est refusée si la valeur du stock devenait négative ou incohérente avec sa quantité.
 - **REGUL-006** — Tant qu'une décision avec mouvement n'est pas compensée, la réception ne peut pas
   être invalidée. Tranché le 18/12/2026 par le propriétaire du produit : cela vaut aussi pour un
   retour après la réception ; toute correction passe par une compensation tracée. Un classement
   sans suite, sans mouvement, ne bloque pas l'invalidation. Le refus est relu sous le verrou du
   transfert, sur le web comme par l'API.
-- **REGUL-007** (révisée le 20/12/2026 pour les surplus) — Une régularisation ne crée ni ne
-  modifie aucune commission. Une part en attente reste visible après la clôture. Un **surplus** non
-  traité (en attente ou retour en cours) bloque la clôture du transfert, pas le versement des
-  commissions : la clôture se fait au dernier surplus traité si les commissions sont versées. Les
-  autres parts ne bloquent pas la clôture.
+- **REGUL-007** (révisée le 20/12/2026 pour les surplus, le 02/01/2027 par l'ADR 0084) — Une
+  régularisation ne crée ni ne modifie aucune commission. **Toute part à régulariser** non traitée
+  (en attente ou retour en cours), surplus ou non, bloque la clôture du transfert, pas le versement
+  des commissions : la clôture se fait au dernier écart traité si les commissions sont versées. Une
+  part en attente d'un transfert clôturé avant cette révision reste visible et régularisable.
 - **REGUL-008** — L'utilisateur doit couvrir chaque site dont le stock bouge : affecté au site, ou
   agissant sur toutes les agences.
 - **REGUL-011** (20/12/2026) — Le traitement choisi à la réception pour un surplus est une

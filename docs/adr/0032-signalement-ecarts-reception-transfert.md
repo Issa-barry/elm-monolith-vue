@@ -34,10 +34,10 @@ manuellement. Personne n'était prévenu : l'écart n'apparaissait que sur la fi
      trace ;
    - le **créateur** du transfert (`created_by`) ;
    - l'**agence source** : utilisateurs actifs rattachés au site source ayant `logistique.update`,
-     la permission que la policy vérifie pour gérer un transfert depuis son agence. Le transfert ne
+     la permission que la policy vérifie pour modifier un transfert depuis son agence. Le transfert ne
      mémorise pas d'« agence créatrice » : le site source est imposé au créateur non administrateur
-     (son site par défaut). `logistique.valider_reception` existe au catalogue mais n'est vérifiée
-     par aucune policy : elle n'est pas utilisée ;
+     (son site par défaut). `logistique.valider_reception`, vérifiée depuis l'ADR 0084 pour
+     réceptionner, n'entre pas dans ce choix de destinataires ;
    - les **administrateurs** (`super_admin`, `admin_entreprise`) de l'organisation, comme les alertes
      de stock.
 

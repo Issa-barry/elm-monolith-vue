@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import StatusDot from '@/components/StatusDot.vue';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { ENTETE_CLE_OPERATION, useCleOperation } from '@/lib/cleOperation';
+import { formatGNF } from '@/lib/utils';
 import { router } from '@inertiajs/vue3';
 import { PackageCheck, Scale, Undo2 } from 'lucide-vue-next';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
 import Textarea from 'primevue/textarea';
 import { useToast } from 'primevue/usetoast';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 /**
  * Section « Écarts à régulariser » de la fiche d'un transfert (ADR 0081, REGUL-001 à 006) :
@@ -24,6 +27,29 @@ export interface DecisionPossible {
     commentaire_obligatoire: boolean;
 }
 
+/** Effet de la compensation calculé par le serveur, qui le recalcule à l'envoi (ADR 0084, TRL-035). */
+export interface ApercuCompensation {
+    mouvements: {
+        cote: 'source' | 'destination';
+        site: string | null;
+        sens: 'entree' | 'sortie';
+        quantite: number;
+    }[];
+    /** Null : variante non valorisée, ou aucun mouvement de stock. */
+    valorisation: {
+        quantite_avant: number;
+        quantite_apres: number;
+        valeur_avant: number;
+        valeur_apres: number;
+        cout_moyen_avant: number;
+        cout_moyen_apres: number;
+    } | null;
+    /** Raison pour laquelle le serveur refusera la compensation. */
+    refus: string | null;
+    rouvre_transfert: boolean;
+    vehicule_bloque: string | null;
+}
+
 export interface DecisionPrise {
     id: string;
     decision: string;
@@ -37,6 +63,7 @@ export interface DecisionPrise {
     compensation_motif: string | null;
     compensation_auteur: string | null;
     peut_compenser: boolean;
+    apercu_compensation?: ApercuCompensation | null;
     /** Surplus renvoyé au site source : date de la confirmation de son arrivée. */
     arrivee_confirmee_at?: string | null;
     peut_confirmer_arrivee?: boolean;
@@ -235,10 +262,27 @@ const decisionACompenser = ref<{
     decision: DecisionPrise;
 } | null>(null);
 const motifCompensation = ref('');
+const cleCompensation = useCleOperation();
+
+const apercu = computed(
+    () => decisionACompenser.value?.decision.apercu_compensation ?? null,
+);
+
+/** Ce qui empêche la validation, affiché à côté du bouton. */
+const compensationBloquee = computed(() => {
+    if (apercu.value?.refus) return 'Compensation impossible.';
+    return motifCompensation.value.trim() === '' ? 'Indiquez le motif.' : null;
+});
+
+// Un refus du serveur disparaît dès que le motif est repris.
+watch(motifCompensation, () => {
+    erreurs.value = [];
+});
 
 function ouvrirCompensation(part: PartARegulariser, d: DecisionPrise): void {
     decisionACompenser.value = { part, decision: d };
     motifCompensation.value = '';
+    cleCompensation.reinitialiser();
     erreurs.value = [];
 }
 
@@ -248,16 +292,23 @@ function fermerCompensation(value: boolean): void {
 
 function envoyerCompensation(): void {
     const cible = decisionACompenser.value;
-    if (!cible || processing.value || motifCompensation.value.trim() === '')
+    if (!cible || processing.value || compensationBloquee.value !== null)
         return;
     processing.value = true;
     erreurs.value = [];
+    const saisie = { motif: motifCompensation.value.trim() };
 
     router.post(
         `/backoffice/logistique/${props.transfertId}/regularisations/${cible.decision.id}/compensation`,
-        { motif: motifCompensation.value.trim() },
+        saisie,
         {
             preserveScroll: true,
+            headers: {
+                [ENTETE_CLE_OPERATION]: cleCompensation.pour({
+                    ...saisie,
+                    decision: cible.decision.id,
+                }),
+            },
             onSuccess: () => {
                 decisionACompenser.value = null;
                 toast.add({
@@ -638,6 +689,108 @@ function effetCompensation(d: DecisionPrise): string {
                 </p>
 
                 <div
+                    v-if="apercu"
+                    data-testid="compensation-apercu"
+                    class="mb-4 space-y-2 text-xs"
+                >
+                    <table
+                        v-if="apercu.valorisation"
+                        class="w-full tabular-nums"
+                    >
+                        <thead class="text-muted-foreground">
+                            <tr>
+                                <th class="py-1 text-left font-medium">
+                                    Stock de l'organisation
+                                </th>
+                                <th class="py-1 text-right font-medium">
+                                    Avant
+                                </th>
+                                <th class="py-1 text-right font-medium">
+                                    Après
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="py-0.5">Quantité</td>
+                                <td class="py-0.5 text-right">
+                                    {{ apercu.valorisation.quantite_avant }}
+                                </td>
+                                <td class="py-0.5 text-right">
+                                    {{ apercu.valorisation.quantite_apres }}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="py-0.5">Valeur</td>
+                                <td class="py-0.5 text-right">
+                                    {{
+                                        formatGNF(
+                                            apercu.valorisation.valeur_avant,
+                                        )
+                                    }}
+                                </td>
+                                <td class="py-0.5 text-right">
+                                    {{
+                                        formatGNF(
+                                            apercu.valorisation.valeur_apres,
+                                        )
+                                    }}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="py-0.5">Coût moyen</td>
+                                <td class="py-0.5 text-right">
+                                    {{
+                                        formatGNF(
+                                            apercu.valorisation
+                                                .cout_moyen_avant,
+                                        )
+                                    }}
+                                </td>
+                                <td class="py-0.5 text-right">
+                                    {{
+                                        formatGNF(
+                                            apercu.valorisation
+                                                .cout_moyen_apres,
+                                        )
+                                    }}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p
+                        v-else-if="apercu.mouvements.length"
+                        class="text-muted-foreground"
+                    >
+                        Produit non valorisé : seul le stock change.
+                    </p>
+                    <p
+                        v-if="apercu.rouvre_transfert"
+                        data-testid="compensation-rouvre"
+                        class="text-amber-700 dark:text-amber-400"
+                    >
+                        Le transfert, clôturé, reviendra à « Réceptionné »
+                        jusqu'à une nouvelle décision.
+                    </p>
+                    <p
+                        v-if="apercu.vehicule_bloque"
+                        data-testid="compensation-vehicule-bloque"
+                        class="text-amber-700 dark:text-amber-400"
+                    >
+                        {{ apercu.vehicule_bloque }} ne pourra plus commencer de
+                        chargement tant que ce surplus n'est pas de nouveau
+                        régularisé.
+                    </p>
+                    <p
+                        v-if="apercu.refus"
+                        data-testid="compensation-refus"
+                        class="text-red-700 dark:text-red-400"
+                    >
+                        {{ apercu.refus }}
+                    </p>
+                </div>
+
+                <div
                     v-if="erreurs.length"
                     class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950"
                 >
@@ -650,15 +803,17 @@ function effetCompensation(d: DecisionPrise): string {
                     </p>
                 </div>
 
-                <label
-                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                <Label
+                    class="mb-1 text-xs font-medium text-muted-foreground"
                     for="compensation-motif"
+                    required
                 >
-                    Motif *
-                </label>
+                    Motif
+                </Label>
                 <Textarea
                     id="compensation-motif"
                     v-model="motifCompensation"
+                    required
                     rows="2"
                     maxlength="500"
                     :disabled="processing"
@@ -667,6 +822,12 @@ function effetCompensation(d: DecisionPrise): string {
             </template>
 
             <template #footer>
+                <span
+                    v-if="compensationBloquee && !processing"
+                    data-testid="compensation-a-completer"
+                    class="mr-auto self-center text-xs text-muted-foreground"
+                    >{{ compensationBloquee }}</span
+                >
                 <Button
                     variant="outline"
                     :disabled="processing"
@@ -676,7 +837,7 @@ function effetCompensation(d: DecisionPrise): string {
                 </Button>
                 <Button
                     data-testid="compensation-valider"
-                    :disabled="processing || motifCompensation.trim() === ''"
+                    :disabled="processing || compensationBloquee !== null"
                     @click="envoyerCompensation"
                 >
                     <span

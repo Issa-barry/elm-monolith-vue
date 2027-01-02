@@ -167,12 +167,13 @@ export type StandalonePermission =
     | 'commissions.exporter'
     | 'logistique.valider_chargement'
     | 'logistique.valider_reception'
+    | 'logistique.approuver_reception'
+    | 'logistique.annuler'
     | 'logistique.enregistrer_retour'
     | 'logistique.changer_destination'
     | 'logistique.regulariser_ecarts'
     | 'logistique.regulariser_ecarts_sans_provenance'
-    | 'logistique.annuler_regularisation'
-    | 'logistique.cloturer';
+    | 'logistique.annuler_regularisation';
 export type PermissionKey = `${Resource}.${CrudAction}` | StandalonePermission;
 export type PermissionsMap = Partial<Record<PermissionKey, boolean>>;
 /**

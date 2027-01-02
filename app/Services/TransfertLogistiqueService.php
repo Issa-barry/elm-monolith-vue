@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Enums\StatutTransfert;
+use App\Models\EquipeLivraison;
 use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\Logistique\SurplusReceptionService;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
@@ -33,7 +35,8 @@ class TransfertLogistiqueService
 
     /**
      * Workflow : BROUILLON → CHARGEMENT → TRANSIT → RECEPTION → CLOTURE (TRANSIT → RETOURNE quand
-     * toute la marchandise revient au site source, cf. TransfertRetourService).
+     * toute la marchandise revient au site source, cf. TransfertRetourService). La clôture est toujours
+     * automatique (cf. ClotureTransfertService).
      *
      * Saisie et transition sont enregistrées ensemble ou pas du tout (ADR 0074) : une étape refusée
      * ne laisse aucune quantité, et une saisie concurrente ne remplace jamais celle qui est validée.
@@ -107,6 +110,13 @@ class TransfertLogistiqueService
             // Départ réel enregistré quand le camion part (TRANSIT)
             if ($suivant === StatutTransfert::TRANSIT) {
                 $updates['date_depart_reelle'] = now()->toDateString();
+                // TRL-010 : l'équipe qui part est celle qui recevra la commission, même si l'équipe du
+                // véhicule change ou est supprimée ensuite.
+                $equipeId = EquipeLivraison::idPourVehicule($transfert->vehicule_id);
+                if ($equipeId !== null) {
+                    $updates['equipe_livraison_id'] = $equipeId;
+                    $updates['equipe_figee_at'] = now();
+                }
             }
 
             // Arrivée réelle enregistrée à la RECEPTION. La première réception reste datée même si
@@ -153,6 +163,7 @@ class TransfertLogistiqueService
                         'validation_reception' => 'accord',
                         'validated_by' => null,
                         'validated_at' => now(),
+                        'cloture_automatique' => true,
                     ]);
 
                     CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
@@ -167,6 +178,9 @@ class TransfertLogistiqueService
                 // Signalement seulement (ADR 0032), envoyé après le commit : l'écart reste traité
                 // manuellement, ni le stock ni la commission ne sont touchés.
                 TransfertEcartReceptionService::signalerApresReception($transfert);
+
+                // Sans effet tant que la réception n'est pas approuvée (ADR 0084, TRL-026).
+                ClotureTransfertService::cloturerSiPossible($transfert);
             }
 
             return $transfert->fresh();
@@ -412,6 +426,7 @@ class TransfertLogistiqueService
                 'validated_by' => null,
                 'validated_at' => null,
                 'validation_motif' => null,
+                'cloture_automatique' => false,
             ]);
 
             return true;
@@ -623,18 +638,6 @@ class TransfertLogistiqueService
             if ($erreur !== null) {
                 $errors[] = $erreur;
             }
-        }
-    }
-
-    /**
-     * RECEPTION → CLOTURE : commissions entièrement versées (si existantes).
-     */
-    private static function checkCloture(TransfertLogistique $t, array &$errors): void
-    {
-        $t->loadMissing(['lignes', 'commission']);
-
-        if ($t->commission && ! $t->commission->isVersee()) {
-            $errors[] = 'Les commissions logistiques doivent être entièrement versées avant la clôture.';
         }
     }
 }

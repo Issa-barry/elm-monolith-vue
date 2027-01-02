@@ -214,7 +214,7 @@ class SuperviseurToutesAgencesTest extends TestCase
     {
         $superviseur = $this->accorder($this->roleSuperviseur, [
             'tresorerie.create', 'tresorerie.envoyer', 'tresorerie.valider_supports',
-            'comptabilite.payer', 'logistique.update',
+            'comptabilite.payer', 'logistique.valider_reception',
         ]);
 
         $this->assertSame([], app(SiteScopeService::class)->assignedSiteIds($superviseur)->all());
@@ -237,7 +237,7 @@ class SuperviseurToutesAgencesTest extends TestCase
 
         // Témoin avec les mêmes permissions : son agence seulement.
         $temoin = $this->temoin;
-        $temoin->roles->first()->givePermissionTo(['tresorerie.create', 'tresorerie.envoyer', 'tresorerie.valider_supports', 'comptabilite.payer', 'logistique.update']);
+        $temoin->roles->first()->givePermissionTo(['tresorerie.create', 'tresorerie.envoyer', 'tresorerie.valider_supports', 'comptabilite.payer', 'logistique.valider_reception']);
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $temoin = $temoin->fresh();
         $this->assertFalse($temoin->can('regler', [MouvementFonds::class, $this->agenceB]));

@@ -331,7 +331,7 @@ const ASTERISQUES_MANUELS_EXISTANTS = {
     'resources/js/pages/Livreurs/partials/EditLivreurDialog.vue': 2,
     'resources/js/pages/Logistique/Create.vue': 3,
     'resources/js/pages/Logistique/partials/ChangerDestinationDialog.vue': 2,
-    'resources/js/pages/Logistique/partials/EcartsARegulariser.vue': 2,
+    'resources/js/pages/Logistique/partials/EcartsARegulariser.vue': 1,
     'resources/js/pages/Logistique/partials/RetourTransfertDialog.vue': 1,
     'resources/js/pages/MotifsAbsence/Index.vue': 1,
     'resources/js/pages/Onboarding/Site.vue': 3,
