@@ -19,9 +19,10 @@ class UpdateProduitRequest extends FormRequest
     public function rules(): array
     {
         $orgId = $this->user()->organization_id;
-        // Variante par défaut du produit édité — exclue de la contrainte d'unicité ci-dessous
-        // (sinon une mise à jour qui ne touche pas au code-barres se rejetterait elle-même).
-        $varianteId = $this->route('produit')->variantePrincipale()->first()?->id;
+        // Variante dont la ressource API expose le code-barres (variante par défaut, sinon
+        // première déclinaison) — exclue de la contrainte d'unicité ci-dessous, sinon une mise à
+        // jour qui ne touche pas au code-barres se rejetterait elle-même.
+        $varianteId = $this->route('produit')->varianteDuFormulaire()?->id;
 
         return [
             'nom' => ['sometimes', 'required', 'string', 'max:255'],
