@@ -2,7 +2,6 @@
 
 namespace App\Services\Logistique;
 
-use App\Enums\StatutTransfert;
 use App\Models\EcartRegularisation;
 use App\Models\EcartRepartition;
 use App\Models\TransfertLogistique;
@@ -27,7 +26,8 @@ use Illuminate\Validation\ValidationException;
  *    sans empêcher l'accord.
  *  - Un surplus renvoyé au site source reste « Retour en cours » jusqu'à la confirmation de son
  *    arrivée, sans mouvement : le système ne l'avait jamais sorti du site source.
- *  - Tant qu'un surplus n'est pas traité, le transfert n'est pas clôturé (REGUL-007 révisée).
+ *  - Tant qu'un surplus n'est pas traité, le transfert n'est pas clôturé (REGUL-007 révisée, cf.
+ *    ClotureTransfertService).
  */
 final class SurplusReceptionService
 {
@@ -72,6 +72,8 @@ final class SurplusReceptionService
                     $commentaire,
                     null,
                     $executant->id,
+                    // Clôture vérifiée par l'approbation, une fois tous les surplus traités.
+                    cloturer: false,
                 );
             } catch (ValidationException $e) {
                 $restes[] = "Surplus de {$part->quantite} laissé en attente : ".collect($e->errors())->flatten()->first();
@@ -116,7 +118,7 @@ final class SurplusReceptionService
                 'produit_variante_id' => $decision->repartition->saisie->produit_variante_id,
             ], $auteurId);
 
-            self::cloturerSiPossible($transfert);
+            ClotureTransfertService::cloturerSiPossible($transfert);
 
             return $decision->fresh();
         });
@@ -129,27 +131,6 @@ final class SurplusReceptionService
             ->where('est_excedent', true)
             ->whereIn('regularisation_statut', EcartRepartition::STATUTS_NON_TRAITES)
             ->count();
-    }
-
-    /**
-     * Clôture automatique d'un transfert réceptionné dont les commissions sont entièrement versées
-     * et dont aucun surplus n'attend de traitement (REGUL-007 révisée le 20/12/2026).
-     */
-    public static function cloturerSiPossible(TransfertLogistique $transfert): bool
-    {
-        $transfert->refresh()->load('commission');
-
-        if ($transfert->statut !== StatutTransfert::RECEPTION
-            || $transfert->commission === null
-            || ! $transfert->commission->isVersee()
-            || self::nombreNonTraites($transfert) > 0) {
-            return false;
-        }
-
-        $transfert->update(['statut' => StatutTransfert::CLOTURE->value]);
-        TransfertActiviteService::log($transfert, 'cloture');
-
-        return true;
     }
 
     /** @return Builder<EcartRepartition> */

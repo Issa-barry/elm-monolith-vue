@@ -369,7 +369,9 @@ composant partagé, et le champ porte lui-même l'information pour les lecteurs 
 - **Périmètre en place** : fenêtres de chargement et de réception (ventes et transferts,
   `SaisieQuantitesDialog`) ; transferts de stock entre sites (`Stock/Transferts`, formulaire et
   fenêtres d'expédition, de réception, de clôture et d'annulation) ; sorties de stock
-  (`Stock/Sorties`, formulaire de demande et fenêtres de remise, d'annulation et de retour). Tout
+  (`Stock/Sorties`, formulaire de demande et fenêtres de remise, d'annulation et de retour) ;
+  fenêtre « Ajuster le stock » (`Produits/partials/AjusterStockModal.vue`, 31/12/2026, avec A14 :
+  bouton désactivé au-delà du stock physique du site). Tout
   **nouveau** formulaire applique A13 ; un formulaire existant passe au standard lorsqu'il est
   modifié ou lors des lots de migration.
 

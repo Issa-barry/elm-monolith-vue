@@ -19,7 +19,9 @@ import {
     Tag,
 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
-import AjusterStockModal from './partials/AjusterStockModal.vue';
+import AjusterStockModal, {
+    type MiseDeCoteRetour,
+} from './partials/AjusterStockModal.vue';
 import GalerieMedias from './partials/GalerieMedias.vue';
 import HistoriqueModal from './partials/HistoriqueModal.vue';
 import OuvrirValorisationModal, {
@@ -223,6 +225,7 @@ const props = defineProps<{
     can_diminuer_stock: boolean;
     sites_autorises: Site[];
     variante_stocks: VarianteStockEntry[];
+    mises_de_cote_retours: MiseDeCoteRetour[];
     limites: { max_photos_produit: number };
     valorisations: ValorisationVariante[];
     can_ouvrir_valorisation: boolean;
@@ -377,20 +380,23 @@ function siteStockColor(s: SiteStock): string {
     return 'text-emerald-600';
 }
 
-// Format mouvements so the date field matches what HistoriqueModal expects (string)
-const ajustements = props.mouvements.map((m) => ({
-    ...m,
-    date: m.date ?? '—',
-    created_at: m.created_at
-        ? new Intl.DateTimeFormat('fr-FR', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-          }).format(new Date(m.created_at))
-        : '—',
-}));
+// Dates au format attendu par HistoriqueModal. Calculé : après « Ajuster le stock », Inertia
+// renvoie les mouvements et l'historique rouvert montre le nouveau mouvement (V-07).
+const ajustements = computed(() =>
+    props.mouvements.map((m) => ({
+        ...m,
+        date: m.date ?? '—',
+        created_at: m.created_at
+            ? new Intl.DateTimeFormat('fr-FR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+              }).format(new Date(m.created_at))
+            : '—',
+    })),
+);
 </script>
 
 <template>
@@ -1346,6 +1352,7 @@ const ajustements = props.mouvements.map((m) => ({
             :can-augmenter="can_augmenter_stock"
             :can-diminuer="can_diminuer_stock"
             :variante-stocks="variante_stocks"
+            :mises-de-cote-retours="mises_de_cote_retours"
         />
         <OuvrirValorisationModal
             v-if="valorisationAOuvrir?.etat"

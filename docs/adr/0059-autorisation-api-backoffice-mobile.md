@@ -35,8 +35,8 @@ login standard en délivre un à tout compte actif (ADR 0055). Constaté par des
    | `GET logistique/transferts` | `logistique.read` | Liste limitée aux agences du compte (départ ou arrivée), sauf vision de toutes les agences |
    | `POST logistique/transferts` | `logistique.create` | Ressources de l'organisation ; départ libre seulement pour qui agit sur toutes les agences |
    | `GET logistique/transferts/{id}` | policy `view` | `logistique.read` et même organisation |
-   | `PUT …/reception`, `POST …/valider-reception` | policy `validerReception` | `logistique.update` et site destination, ou action sur toutes les agences |
-   | `POST …/validation-admin` | policy `deciderReceptionAdmin` | `super_admin` ou `admin_entreprise` |
+   | `PUT …/reception`, `POST …/valider-reception` | policy `validerReception` | `logistique.valider_reception` (`logistique.update` avant l'ADR 0084) et site destination, ou action sur toutes les agences |
+   | `POST …/validation-admin` | policy `deciderReceptionAdmin` | `logistique.approuver_reception` et site destination, ou action sur toutes les agences (rôles `super_admin` ou `admin_entreprise` avant l'ADR 0084) |
    | `GET logistique/commissions`, `{id}` | `logistique.read` | Liste limitée comme les transferts |
 
 3. **L'organisation est contrôlée dans le middleware, jamais déléguée à la policy** : `Gate::before`
@@ -54,9 +54,8 @@ login standard en délivre un à tout compte actif (ADR 0055). Constaté par des
   leur rôle porte les permissions ci-dessus : la matrice n'est posée qu'à la création du rôle, à vérifier
   en production avant déploiement.
 - Un super administrateur sans organisation ne voit plus rien sur ces routes.
-- La policy `validerReception` vérifie `logistique.update`. La permission du catalogue
-  `logistique.valider_reception` n'est lue nulle part : la cocher seule ne donne aucun droit, ni sur le
-  web ni ici.
+- Depuis l'ADR 0084 (02/01/2027), la policy `validerReception` vérifie `logistique.valider_reception`,
+  sur le web comme ici ; elle vérifiait `logistique.update` auparavant.
 - **Risque résiduel accepté** : le repli par téléphone reste possible sur une fiche non réclamée de
   l'organisation, sans preuve de possession du numéro. Il sera traité par le chantier dédié à la preuve
   du numéro (décision du 04/11/2026).

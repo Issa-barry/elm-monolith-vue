@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Véhicule sélectionné mais bloqué par un surplus de réception non régularisé (ADR 0081, révision du
- * 21/12/2026). Le message vient du serveur, qui refuse aussi l'opération ; le véhicule reste
+ * Véhicule sélectionné mais bloqué : surplus de réception non régularisé (ADR 0081, révision du
+ * 21/12/2026) ou retour de livraison non réceptionné (ADR 0082). Le titre reste général (RET-02) :
+ * la cause est dans le message du serveur, qui refuse aussi l'opération. Le véhicule reste
  * sélectionnable, comme pour les factures impayées. N'affiche rien sans blocage.
  */
 defineProps<{ message?: string | null }>();
@@ -17,7 +18,7 @@ defineProps<{ message?: string | null }>();
         <p
             class="mb-1 text-xs font-bold tracking-wide text-red-800 uppercase dark:text-red-300"
         >
-            Véhicule bloqué — surplus à régulariser
+            Véhicule bloqué — à régulariser
         </p>
         <p class="text-sm text-red-900 dark:text-red-200">{{ message }}</p>
     </div>

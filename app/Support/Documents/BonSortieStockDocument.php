@@ -54,6 +54,9 @@ final class BonSortieStockDocument
                 ['cle' => 'DATE DE REMISE', 'valeur' => $sortie->date_remise?->format('d/m/Y') ?? '—'],
                 ['cle' => 'BON N°', 'valeur' => (string) $sortie->numero],
                 ['cle' => 'STATUT', 'valeur' => (string) $sortie->statut_label],
+                ...($sortie->libelleEtatRetour() !== null
+                    ? [['cle' => 'RETOURS', 'valeur' => (string) $sortie->libelleEtatRetour()]]
+                    : []),
             ],
             parties: [
                 ['titre' => 'BÉNÉFICIAIRE', 'lignes' => $beneficiaire],

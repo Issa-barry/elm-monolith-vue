@@ -38,6 +38,8 @@ class EcartRegularisation extends Model
         'compensee_at',
         'arrivee_confirmee_at',
         'arrivee_confirmee_par_id',
+        'operation_id',
+        'operation_empreinte',
     ];
 
     protected function casts(): array

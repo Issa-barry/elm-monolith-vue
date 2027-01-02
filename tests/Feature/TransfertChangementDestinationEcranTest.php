@@ -42,7 +42,10 @@ class TransfertChangementDestinationEcranTest extends TestCase
 {
     use HasProduitVariante, RefreshDatabase;
 
-    private const PERMISSIONS = ['logistique.read', 'logistique.update', 'logistique.changer_destination'];
+    private const PERMISSIONS = [
+        'logistique.read', 'logistique.update', 'logistique.changer_destination',
+        'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.annuler',
+    ];
 
     private const MOTIF = MotifChangementDestination::DEMANDE_DIRECTION;
 
@@ -71,7 +74,7 @@ class TransfertChangementDestinationEcranTest extends TestCase
         $this->org = Organization::factory()->create();
         Feature::for($this->org)->activate(ModuleFeature::LOGISTIQUE);
 
-        foreach (self::PERMISSIONS as $perm) {
+        foreach ([...self::PERMISSIONS, 'logistique.approuver_reception'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
         foreach (['super_admin', 'admin_entreprise', 'manager'] as $role) {
@@ -105,6 +108,10 @@ class TransfertChangementDestinationEcranTest extends TestCase
         $user = User::factory()->create(['organization_id' => ($org ?? $this->org)->id, 'email' => fake()->unique()->safeEmail()]);
         $user->assignRole($role);
         $user->givePermissionTo($permissions);
+        // L'approbation de la réception est la permission de l'administrateur (ADR 0084).
+        if ($role === 'admin_entreprise') {
+            $user->givePermissionTo('logistique.approuver_reception');
+        }
         if ($site) {
             $user->sites()->attach($site->id, ['role' => 'employe', 'is_default' => true]);
         }

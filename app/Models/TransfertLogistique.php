@@ -46,6 +46,8 @@ class TransfertLogistique extends Model
         'validated_by',
         'validated_at',
         'validation_motif',
+        'equipe_figee_at',
+        'cloture_automatique',
         'numero',
     ];
 
@@ -61,6 +63,8 @@ class TransfertLogistique extends Model
             'date_arrivee_reelle' => 'date',
             'premiere_reception_at' => 'datetime',
             'validated_at' => 'datetime',
+            'equipe_figee_at' => 'datetime',
+            'cloture_automatique' => 'boolean',
         ];
     }
 
@@ -153,6 +157,23 @@ class TransfertLogistique extends Model
     public function equipeLivraison(): BelongsTo
     {
         return $this->belongsTo(EquipeLivraison::class);
+    }
+
+    /**
+     * Équipe qui reçoit la commission Livreurs (ADR 0084, TRL-010, même principe que COMM-023) : celle
+     * figée au départ, même supprimée ou passée à un autre véhicule depuis. Sans équipe figée (parti
+     * avant cette règle, ou véhicule sans équipe au départ), l'équipe actuelle du véhicule.
+     */
+    public function equipeLivraisonPourCommission(): ?EquipeLivraison
+    {
+        if ($this->equipe_figee_at !== null && $this->equipe_livraison_id !== null) {
+            $figee = EquipeLivraison::withTrashed()->find($this->equipe_livraison_id);
+            if ($figee !== null) {
+                return $figee;
+            }
+        }
+
+        return $this->vehicule?->equipe;
     }
 
     public function lignes(): HasMany

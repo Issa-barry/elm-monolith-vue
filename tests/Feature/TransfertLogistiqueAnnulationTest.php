@@ -65,13 +65,13 @@ class TransfertLogistiqueAnnulationTest extends TestCase
     private function makeUser(string $role): User
     {
         Role::firstOrCreate(['name' => $role, 'guard_name' => 'web']);
-        foreach (['logistique.read', 'logistique.update'] as $perm) {
+        foreach (['logistique.read', 'logistique.update', 'logistique.annuler'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
 
         $user = User::factory()->create(['organization_id' => $this->org->id]);
         $user->assignRole($role);
-        $user->givePermissionTo(['logistique.read', 'logistique.update']);
+        $user->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.annuler']);
         $user->sites()->attach($this->source->id, ['role' => 'employe', 'is_default' => true]);
 
         return $user;

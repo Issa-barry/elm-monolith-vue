@@ -1,6 +1,6 @@
 # Tableau de bord du stock
 
-> **Statut** : en place (25/11/2026, lot S1) · Menu **Tableau de bord → Stat-Stock**
+> **Statut** : en place (25/11/2026, lot S1) · Menu **Tableau de bord → Autres stats → Stat-Stock**
 > (`/backoffice/tableau-de-bord/stock`, route `dashboard.stock`).
 
 Vue **strictement consultative** du stock : elle lit l'état (`variante_stocks`) et le journal

@@ -445,7 +445,7 @@ class LectureToutesAgencesTest extends TestCase
     {
         $this->accorder($this->roleAdd, [
             'tresorerie.create', 'tresorerie.envoyer', 'tresorerie.valider_supports',
-            'comptabilite.payer', 'logistique.update',
+            'comptabilite.payer', 'logistique.valider_reception',
         ]);
         $add = $this->add->fresh();
 

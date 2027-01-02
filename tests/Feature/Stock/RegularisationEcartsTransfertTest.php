@@ -652,6 +652,36 @@ class RegularisationEcartsTransfertTest extends TestCase
         $this->assertSame(1, MouvementStockMotifService::appliquerFiltre(MouvementStock::query(), 'ecart_logistique')->count());
     }
 
+    /** L2-06 (recette du 31/12/2026) : ni « inconnu », ni identifiant interne du mouvement annulé. */
+    public function test_les_contre_mouvements_affichent_le_motif_et_le_transfert_du_mouvement_annule(): void
+    {
+        $transfert = $this->recuAvecExcedent(2);
+        $this->decider($transfert, $this->part(MotifEcart::EXCEDENT_CONSTATE), DecisionRegularisation::PROVENANCE_INCONNUE, 2, 'Inconnue');
+        $this->compenser($transfert, EcartRegularisation::sole(), 'Décision prise par erreur')->assertSessionHasNoErrors();
+
+        $contreMouvements = MouvementStock::where('notes', 'like', 'Contre-mouvement%')->get();
+        $this->assertNotEmpty($contreMouvements);
+        MouvementStockMotifService::annoter($contreMouvements);
+        foreach ($contreMouvements as $contreMouvement) {
+            $this->assertSame(MouvementStockMotifService::KEY_ECART_LOGISTIQUE, $contreMouvement->motif_type);
+            $this->assertSame("Annulation — Écart logistique (Provenance inconnue) — {$transfert->reference}", $contreMouvement->motif_label);
+        }
+
+        // Invalidation de la réception : les entrées du transfert sont annulées à leur tour.
+        $this->post("/backoffice/logistique/{$transfert->id}/validation-reception", ['decision' => 'invalider'])
+            ->assertSessionHasNoErrors();
+        $annulationsReception = MouvementStock::where('notes', 'like', 'Contre-mouvement%')
+            ->where('source_type', TransfertLigne::class)
+            ->get();
+        $this->assertNotEmpty($annulationsReception);
+        MouvementStockMotifService::annoter($annulationsReception);
+        foreach ($annulationsReception as $contreMouvement) {
+            $this->assertSame(MouvementStockMotifService::KEY_TRANSFERT, $contreMouvement->motif_type);
+            $this->assertSame("Annulation — Transfert — {$transfert->reference}", $contreMouvement->motif_label);
+            $this->assertStringNotContainsString('annule le mouvement', $contreMouvement->motif_label);
+        }
+    }
+
     public function test_la_migration_accorde_les_trois_permissions_au_seul_administrateur(): void
     {
         $permissions = [DecisionRegularisation::PERMISSION_REGULARISER, DecisionRegularisation::PERMISSION_SANS_PROVENANCE, DecisionRegularisation::PERMISSION_ANNULER];

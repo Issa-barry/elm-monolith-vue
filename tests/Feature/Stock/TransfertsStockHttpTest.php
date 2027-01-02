@@ -165,9 +165,23 @@ class TransfertsStockHttpTest extends TestCase
         $this->assertSame(6, $transfert->lignes()->sole()->qte_demandee);
 
         $this->actingAs($this->kaloumUser)->patch("{$url}/annuler", [])->assertSessionHasErrors('motif');
-        $this->actingAs($this->kaloumUser)->patch("{$url}/annuler", ['motif' => 'Besoin couvert'])->assertSessionHasNoErrors();
+        // Demande non validée : rien n'était réservé, le message n'annonce aucune libération.
+        $this->actingAs($this->kaloumUser)->patch("{$url}/annuler", ['motif' => 'Besoin couvert'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Transfert annulé.');
         $this->assertSame(StatutTransfertStock::ANNULE, $transfert->fresh()->statut);
         $this->actingAs($this->kaloumUser)->get("{$url}/edit")->assertNotFound();
+    }
+
+    public function test_l_annulation_d_un_transfert_valide_annonce_la_liberation_des_reservations(): void
+    {
+        $this->actingAs($this->kaloumUser)->post('/backoffice/stock/transferts', $this->saisie(2));
+        $transfert = TransfertStock::sole();
+        $url = "/backoffice/stock/transferts/{$transfert->id}";
+        $this->actingAs($this->kaloumUser)->patch("{$url}/valider")->assertSessionHasNoErrors();
+        $this->assertSame(StatutTransfertStock::VALIDE, $transfert->fresh()->statut);
+
+        $this->actingAs($this->kaloumUser)->patch("{$url}/annuler", ['motif' => 'Besoin couvert'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Transfert annulé : les quantités réservées sont libérées.');
     }
 
     public function test_cloture_non_recu_par_la_route(): void

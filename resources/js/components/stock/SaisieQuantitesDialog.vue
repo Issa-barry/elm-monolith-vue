@@ -113,6 +113,11 @@ const props = withDefaults(
         surplus?: boolean;
         /** Traitements proposables pour un surplus, envoyés par le serveur (TraitementSurplus). */
         traitementsSurplus?: TraitementSurplusOption[];
+        /**
+         * Raison du refus quand toutes les quantités sont à 0 (chargement d'un transfert, ECLOG-015) ;
+         * null ou absent : tout à 0 est accepté.
+         */
+        messageToutAZero?: string | null;
         libelleValider: string;
         libelleEnCours?: string;
         icone?: Component;
@@ -124,6 +129,7 @@ const props = withDefaults(
         donnees: () => ({}),
         surplus: false,
         traitementsSurplus: () => [],
+        messageToutAZero: null,
         libelleEnCours: 'Validation…',
         icone: () => PackageCheck,
         largeur: 'min(1180px, 96vw)',
@@ -173,12 +179,23 @@ function ecart(idx: number): number | null {
         : calculerEcart(saisies.value[idx]?.quantite, reference);
 }
 
+/** Raison du blocage quand rien n'est saisi au-dessus de 0, si l'étape l'interdit (ECLOG-015). */
+const blocageToutAZero = computed(() =>
+    props.messageToutAZero &&
+    saisies.value.length > 0 &&
+    saisies.value.every((s) => s.quantite === 0)
+        ? props.messageToutAZero
+        : null,
+);
+
 /**
  * Saisie incomplète ou incohérente, avec les règles du contrôle à l'envoi : le bouton de validation
  * reste désactivé dès l'ouverture, et le premier message explique pourquoi (infobulle).
  */
 const erreursEnCours = computed(() =>
-    erreursSaisie(lignesOuvertes.value.map((_, idx) => ligneSaisie(idx))),
+    blocageToutAZero.value
+        ? [blocageToutAZero.value]
+        : erreursSaisie(lignesOuvertes.value.map((_, idx) => ligneSaisie(idx))),
 );
 
 /** Lignes en surplus, dans l'ordre du tableau : ce sont elles que traite la seconde étape. */
@@ -573,6 +590,14 @@ defineExpose({ submit, suivant });
                 class="w-full"
             />
         </div>
+        <p
+            v-if="blocageToutAZero"
+            role="alert"
+            data-testid="tout-a-zero"
+            class="mt-4 text-sm font-medium text-red-600 dark:text-red-400"
+        >
+            {{ blocageToutAZero }}
+        </p>
         <template #footer>
             <Button
                 v-if="etapeSaisie === 2"

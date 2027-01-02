@@ -86,16 +86,9 @@ class ValorisationStockService
                 break;
 
             case NatureValorisation::ANNULATION:
-                $annule = $contexte->mouvementAnnule;
-                $unite = $annule?->valeur_unitaire !== null ? BigDecimal::of((string) $annule->valeur_unitaire) : $cump;
-                if (! $contexte->calculerDepuisEtat && $annule?->valorisation_quantite !== null) {
-                    // Effet exact du mouvement annulé, inversé.
-                    $variation = -$annule->valorisation_quantite;
-                    $valeurApres = $valeurAvant->minus(BigDecimal::of((string) $annule->valorisation_valeur));
-                } else {
-                    $variation = $deltaSites + $contexte->deltaTransit;
-                    $valeurApres = $valeurAvant->plus($unite->multipliedBy($variation));
-                }
+                $unite = self::valeurUnitaireAnnulee($contexte, $cump);
+                [$variation, $ecart] = self::effetAnnulation($contexte, $deltaSites, $cump);
+                $valeurApres = $valeurAvant->plus($ecart);
                 break;
 
             default: // TRANSFERT, STANDARD
@@ -126,6 +119,34 @@ class ValorisationStockService
             'valorisation_quantite' => $variation,
             'valorisation_valeur' => (string) $valeurApres->minus($valeurAvant)->toScale(self::ECHELLE_VALEUR, RoundingMode::HalfUp),
         ];
+    }
+
+    /**
+     * Variation de quantité et de valeur d'un contre-mouvement, partagée par valoriser() et par
+     * l'aperçu d'une annulation (EffetCompensationService) : effet exact du mouvement annulé, inversé,
+     * ou, pour une annulation calculée depuis l'état, quantité retirée à sa valeur unitaire. Un
+     * mouvement sans valeur est repris au coût moyen du moment.
+     *
+     * @return array{int, BigDecimal}
+     */
+    public static function effetAnnulation(ContexteValorisation $contexte, int $deltaSites, BigDecimal $cump): array
+    {
+        $annule = $contexte->mouvementAnnule;
+
+        if (! $contexte->calculerDepuisEtat && $annule?->valorisation_quantite !== null) {
+            return [-$annule->valorisation_quantite, BigDecimal::of((string) $annule->valorisation_valeur)->negated()];
+        }
+
+        $variation = $deltaSites + $contexte->deltaTransit;
+
+        return [$variation, self::valeurUnitaireAnnulee($contexte, $cump)->multipliedBy($variation)];
+    }
+
+    private static function valeurUnitaireAnnulee(ContexteValorisation $contexte, BigDecimal $cump): BigDecimal
+    {
+        $unitaire = $contexte->mouvementAnnule?->valeur_unitaire;
+
+        return $unitaire !== null ? BigDecimal::of((string) $unitaire) : $cump;
     }
 
     /**
@@ -234,7 +255,7 @@ class ValorisationStockService
         ProduitVariante $variante,
         string $cump,
         string $motif,
-        string $justificatif,
+        ?string $justificatif,
         int $quantiteAttendue,
         User $auteur,
     ): VarianteValorisation {

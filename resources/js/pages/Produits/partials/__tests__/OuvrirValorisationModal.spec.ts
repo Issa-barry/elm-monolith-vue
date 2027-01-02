@@ -1,4 +1,8 @@
 import OuvrirValorisationModal from '@/pages/Produits/partials/OuvrirValorisationModal.vue';
+import {
+    champsObligatoiresSansIndicateur,
+    indicateursSansChampObligatoire,
+} from '@/test-utils/champsObligatoires';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, reactive } from 'vue';
@@ -12,6 +16,7 @@ vi.mock('@inertiajs/vue3', () => ({
     useForm: (data: Record<string, unknown>) =>
         reactive({
             ...data,
+            data: () => ({}),
             errors: envoi.errors,
             processing: false,
             reset: vi.fn(),
@@ -63,7 +68,6 @@ const monter = (etat = ETAT) =>
 
 async function remplir(w: ReturnType<typeof monter>) {
     await w.find('#valorisation-cump').setValue('450000');
-    await w.find('#valorisation-justificatif').setValue('Facture FRS-118');
     await w.find('#valorisation-motif').setValue('Inventaire initial');
 }
 
@@ -84,18 +88,51 @@ describe('OuvrirValorisationModal', () => {
         ).toBe('12');
     });
 
-    it('ne permet l’envoi qu’avec un coût, un justificatif et un motif', async () => {
+    it('ne permet l’envoi qu’avec un coût et un motif, sans exiger de justificatif', async () => {
         const w = monter();
         const bouton = w.find('[data-testid="valorisation-submit"]');
+        expect(bouton.attributes('disabled')).toBeDefined();
+
+        expect(w.find('[data-testid="valorisation-a-completer"]').text()).toBe(
+            'À compléter : coût unitaire, motif.',
+        );
+
+        await w.find('#valorisation-motif').setValue('Inventaire initial');
+        await w.find('#valorisation-cump').setValue('0');
         expect(bouton.attributes('disabled')).toBeDefined();
 
         await remplir(w);
         await nextTick();
 
         expect(bouton.attributes('disabled')).toBeUndefined();
+        expect(
+            w.find('[data-testid="valorisation-a-completer"]').exists(),
+        ).toBe(false);
         expect(w.find('[data-testid="valorisation-apercu"]').text()).toContain(
             '5 400 000 GNF',
         );
+    });
+
+    it('formate le coût pendant la frappe et envoie un nombre', async () => {
+        const w = monter();
+        await remplir(w);
+
+        const champ = w.find('#valorisation-cump').element as HTMLInputElement;
+        expect(champ.value).toBe('450 000');
+
+        await w.find('[data-testid="valorisation-submit"]').trigger('click');
+        const form = envoi.post.mock.contexts[0] as { cump: number };
+        expect(form.cump).toBe(450000);
+    });
+
+    it('marque d’un astérisque les seuls champs obligatoires', () => {
+        const w = monter();
+
+        expect(champsObligatoiresSansIndicateur(w.element)).toEqual([]);
+        expect(indicateursSansChampObligatoire(w.element)).toEqual([]);
+        expect(
+            w.find('#valorisation-justificatif').attributes('required'),
+        ).toBeUndefined();
     });
 
     it('renvoie la quantité affichée pour qu’elle soit recomptée par le serveur', async () => {

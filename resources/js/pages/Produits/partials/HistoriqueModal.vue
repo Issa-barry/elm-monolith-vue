@@ -178,6 +178,12 @@ function formatQte(val: number | null | undefined): string {
 }
 
 /** Valeur du mouvement au coût moyen ; null si la variante n'était pas valorisée (ADR 0079). */
+// Notes techniques d'un contre-mouvement (« Contre-mouvement — annule le mouvement <id> ») : jamais
+// affichées, le motif « Annulation — … » du serveur dit déjà ce qui est annulé (L2-06).
+function notesAffichees(m: StockMouvement): string | null {
+    return m.notes && !m.notes.startsWith('Contre-mouvement') ? m.notes : null;
+}
+
 function valeurMouvement(m: StockMouvement): string | null {
     if (m.valeur_totale === null || m.valeur_totale === undefined) return null;
     return formatGNF(m.valeur_totale);
@@ -553,10 +559,11 @@ function titreValeur(m: StockMouvement): string {
                                     }}</span>
                                 </p>
                                 <p
-                                    v-if="m.notes"
+                                    v-if="notesAffichees(m)"
                                     class="mt-3 text-xs leading-5 break-words whitespace-pre-wrap"
+                                    data-testid="historique-notes"
                                 >
-                                    {{ m.notes }}
+                                    {{ notesAffichees(m) }}
                                 </p>
                                 <p
                                     class="mt-2 text-[11px] leading-4 text-muted-foreground"

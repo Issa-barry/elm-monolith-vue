@@ -59,6 +59,9 @@ const sortie = (surcharge: Record<string, unknown> = {}) => ({
     numero: 'BS-191226-001',
     statut: 'demandee',
     statut_label: 'Demandée',
+    etat_retour_label: null,
+    qte_remise: null,
+    qte_retournee: null,
     date_intervention: '19/12/2026',
     date_remise: null,
     site_nom: 'Matoto',
@@ -141,6 +144,40 @@ describe('Liste des sorties de stock', () => {
             'Validé par',
             'Actions',
         ]);
+    });
+
+    it('sortie remise : la mention de retour s’ajoute sous le statut, qui reste « Remise »', () => {
+        const page = monter([
+            sortie({
+                statut: 'remise',
+                statut_label: 'Remise',
+                montant: 360000,
+                etat_retour_label: 'Retour intégral',
+                qte_remise: 1,
+                qte_retournee: 1,
+            }),
+            sortie({
+                statut: 'remise',
+                statut_label: 'Remise',
+                montant: 900000,
+                etat_retour_label: 'Retour partiel',
+                qte_remise: 3,
+                qte_retournee: 1,
+            }),
+            sortie({
+                statut: 'remise',
+                statut_label: 'Remise',
+                qte_remise: 2,
+                qte_retournee: 0,
+            }),
+        ]);
+
+        expect(cellule(page, 0, 'Statut')).toBe(
+            'RemiseRetour intégral · 1 / 1',
+        );
+        expect(cellule(page, 1, 'Statut')).toBe('RemiseRetour partiel · 1 / 3');
+        expect(cellule(page, 2, 'Statut')).toBe('Remise');
+        expect(cellule(page, 0, 'Valeur')).toBe('360 000 GNF');
     });
 
     it('demande non validée : date et heure, produit × quantité, véhicule sans propriétaire, « — » en validé par', () => {

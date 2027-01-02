@@ -56,6 +56,7 @@ interface Sortie {
     numero: string;
     statut: string;
     statut_label: string;
+    etat_retour_label: string | null;
     date_intervention: string;
     date_remise: string | null;
     date_validation: string | null;
@@ -71,6 +72,7 @@ interface Sortie {
     montant: number | null;
     montant_estime: number | null;
     montant_estime_partiel: boolean;
+    montant_retourne: number | null;
     regle_validation: {
         role_label?: string;
         plafond?: number | null;
@@ -377,6 +379,12 @@ function montant(valeur: number | null): string {
                                 :status="sortie.statut"
                                 :label="sortie.statut_label"
                             />
+                            <span
+                                v-if="sortie.etat_retour_label"
+                                class="text-sm font-normal text-muted-foreground"
+                                data-testid="sortie-etat-retour"
+                                >{{ sortie.etat_retour_label }}</span
+                            >
                         </h1>
                         <p class="mt-1 text-sm text-muted-foreground">
                             {{ sortie.destination_label }} ·
@@ -464,7 +472,7 @@ function montant(valeur: number | null): string {
                     </div>
                     <div>
                         <dt class="text-muted-foreground">
-                            {{ estRemise ? 'Valeur' : 'Valeur estimée' }}
+                            {{ estRemise ? 'Valeur remise' : 'Valeur estimée' }}
                         </dt>
                         <dd class="font-medium tabular-nums">
                             <template v-if="estRemise">{{
@@ -479,6 +487,20 @@ function montant(valeur: number | null): string {
                                     connue)</span
                                 ></template
                             >
+                        </dd>
+                        <dd
+                            v-if="estRemise && sortie.montant_retourne !== null"
+                            class="text-muted-foreground tabular-nums"
+                            data-testid="sortie-valeur-retours"
+                        >
+                            Retournée : {{ montant(sortie.montant_retourne) }} ·
+                            net après retours :
+                            {{
+                                montant(
+                                    (sortie.montant ?? 0) -
+                                        sortie.montant_retourne,
+                                )
+                            }}
                         </dd>
                     </div>
                     <div v-if="sortie.imputation_label">

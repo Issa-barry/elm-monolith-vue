@@ -25,8 +25,12 @@ class AnnulerSortieStockController extends Controller
         $operation = OperationSortieStock::depuisRequete($request, [
             'type' => 'annulation_sortie_stock', 'sortie_stock_id' => $sortie->id, 'motif' => $data['motif'],
         ]);
-        $service->annuler($sortie, $request->user(), $data['motif'], $operation);
+        $sortie = $service->annuler($sortie, $request->user(), $data['motif'], $operation);
 
-        return back()->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', 'Sortie annulée : les quantités réservées sont libérées.');
+        // Seule une sortie validée a des quantités réservées. La date de validation reste après
+        // l'annulation (et s'efface au retour à « Demandée ») : le message est juste aussi au rejeu.
+        $message = $sortie->validee_at !== null ? 'Sortie annulée : les quantités réservées sont libérées.' : 'Sortie annulée.';
+
+        return back()->with(JournalConsultationSorties::RETOUR_ACTION, true)->with('success', $message);
     }
 }

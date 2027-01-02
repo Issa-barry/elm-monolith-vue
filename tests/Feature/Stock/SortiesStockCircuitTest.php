@@ -662,7 +662,8 @@ class SortiesStockCircuitTest extends TestCase
         $this->valider($sortie)->assertSessionHasNoErrors();
 
         $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => ''])->assertSessionHasErrors('motif');
-        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée : les quantités réservées sont libérées.');
 
         $sortie->refresh();
         $this->assertSame(StatutSortieStock::ANNULEE, $sortie->statut);
@@ -677,6 +678,19 @@ class SortiesStockCircuitTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('sortie.montant_estime', fn ($valeur) => (float) $valeur === $estime)
                 ->where('sortie.montant_estime_partiel', false)
                 ->where('sortie.lignes.0.disponible', null));
+    }
+
+    /** Demande non validée : rien n'est réservé, le message n'annonce aucune libération, rejeu compris. */
+    public function test_l_annulation_d_une_demande_n_annonce_aucune_reservation_liberee(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-demande')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée.');
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-demande')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée.');
+        $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
     }
 
     public function test_une_sortie_remise_ne_s_annule_pas(): void
@@ -737,6 +751,50 @@ class SortiesStockCircuitTest extends TestCase
             'ligne_id' => $ligne->id, 'quantite' => 1, 'date' => '2026-12-17', 'motif' => 'Avant',
         ])->assertSessionHasErrors('date');
         $this->assertSame(1, SortieStockRetour::count());
+    }
+
+    /**
+     * Décision du 31/12/2026 (cahier de recette RT-04) : le statut reste « Remise » après un retour ;
+     * une mention « Retour partiel » puis « Retour intégral », calculée sur les quantités
+     * retournées, s'affiche dans la liste, sur la fiche et sur le bon PDF. La valeur remise ne
+     * change pas ; la fiche donne la valeur retournée à part.
+     */
+    public function test_la_mention_de_retour_suit_les_quantites_retournees_sans_changer_le_statut(): void
+    {
+        $sortie = $this->sortieRemise(3);
+        $ligne = $sortie->lignes()->first();
+        $retourner = fn (int $quantite) => $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())
+            ->post(route('stock.sorties.retours.store', $sortie), [
+                'ligne_id' => $ligne->id, 'quantite' => $quantite, 'date' => '2026-12-18', 'motif' => 'Pièce non montée',
+            ])->assertSessionHasNoErrors();
+        $ligneListe = fn () => $this->actingAs($this->magasinier)->get(route('stock.sorties.index', ['statut' => 'remise']))
+            ->assertOk()->viewData('page')['props']['sorties']['data'][0];
+        $fiche = fn () => $this->actingAs($this->magasinier)->get(route('stock.sorties.show', $sortie))
+            ->assertOk()->viewData('page')['props']['sortie'];
+        $metaRetours = fn () => collect(BonSortieStockDocument::depuis($sortie->fresh(), $this->org)->metadonnees)
+            ->firstWhere('cle', 'RETOURS');
+
+        $this->assertNull($ligneListe()['etat_retour_label']);
+        $this->assertNull($fiche()['montant_retourne']);
+        $this->assertNull($metaRetours());
+
+        $retourner(1);
+        $liste = $ligneListe();
+        $this->assertSame('remise', $liste['statut']);
+        $this->assertSame('Retour partiel', $liste['etat_retour_label']);
+        $this->assertSame([3, 1], [$liste['qte_remise'], $liste['qte_retournee']]);
+        $this->assertEquals(3000, $liste['montant'], 'La valeur remise ne change pas.');
+        $this->assertEquals(1000, $fiche()['montant_retourne']);
+        $this->assertSame(['cle' => 'RETOURS', 'valeur' => 'Retour partiel'], $metaRetours());
+
+        $retourner(2);
+        $liste = $ligneListe();
+        $this->assertSame('remise', $liste['statut']);
+        $this->assertSame('Retour intégral', $liste['etat_retour_label']);
+        $this->assertEquals(3000, $liste['montant']);
+        $this->assertEquals(3000, $fiche()['montant_retourne']);
+        $this->assertSame(['cle' => 'RETOURS', 'valeur' => 'Retour intégral'], $metaRetours());
+        $this->assertFalse($fiche()['actions']['retour']);
     }
 
     public function test_une_remise_une_annulation_ou_un_retour_incomplets_sont_refuses_par_le_serveur(): void
@@ -1407,7 +1465,9 @@ class SortiesStockCircuitTest extends TestCase
         $this->valider($sortie)->assertSessionHasNoErrors();
 
         $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
-        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
+        // Le rejeu rend le même message que l'annulation d'origine.
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée : les quantités réservées sont libérées.');
 
         $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
         $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);

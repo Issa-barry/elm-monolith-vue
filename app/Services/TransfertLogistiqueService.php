@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Enums\StatutTransfert;
+use App\Models\EquipeLivraison;
 use App\Models\Parametre;
 use App\Models\ProduitVariante;
 use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\Logistique\SurplusReceptionService;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
 use App\Services\Stock\JournalEcartsService;
@@ -28,9 +30,13 @@ class TransfertLogistiqueService
 {
     public const MESSAGE_DESTINATION_CHANGEE = 'La destination de ce transfert a changé : la réception n\'a pas été enregistrée. Actualisez la page.';
 
+    /** Départ refusé quand rien n'est chargé (ECLOG-015) ; repris à l'identique par la fenêtre de chargement. */
+    public const MESSAGE_AUCUNE_MARCHANDISE_CHARGEE = 'Aucune marchandise n\'a été chargée. Vous ne pouvez pas valider le départ de ce transfert. Si aucun produit ne doit être transféré, veuillez annuler le transfert.';
+
     /**
      * Workflow : BROUILLON → CHARGEMENT → TRANSIT → RECEPTION → CLOTURE (TRANSIT → RETOURNE quand
-     * toute la marchandise revient au site source, cf. TransfertRetourService).
+     * toute la marchandise revient au site source, cf. TransfertRetourService). La clôture est toujours
+     * automatique (cf. ClotureTransfertService).
      *
      * Saisie et transition sont enregistrées ensemble ou pas du tout (ADR 0074) : une étape refusée
      * ne laisse aucune quantité, et une saisie concurrente ne remplace jamais celle qui est validée.
@@ -84,6 +90,11 @@ class TransfertLogistiqueService
                 self::enregistrerSaisie($transfert, $saisie);
             }
 
+            // Avant les motifs : inutile de qualifier l'écart d'un départ impossible.
+            if ($suivant === StatutTransfert::TRANSIT) {
+                self::exigerMarchandiseChargee($transfert);
+            }
+
             $etape = match ($suivant) {
                 StatutTransfert::TRANSIT => EtapeEcart::CHARGEMENT_TRANSFERT,
                 StatutTransfert::RECEPTION => EtapeEcart::RECEPTION_TRANSFERT,
@@ -99,6 +110,13 @@ class TransfertLogistiqueService
             // Départ réel enregistré quand le camion part (TRANSIT)
             if ($suivant === StatutTransfert::TRANSIT) {
                 $updates['date_depart_reelle'] = now()->toDateString();
+                // TRL-010 : l'équipe qui part est celle qui recevra la commission, même si l'équipe du
+                // véhicule change ou est supprimée ensuite.
+                $equipeId = EquipeLivraison::idPourVehicule($transfert->vehicule_id);
+                if ($equipeId !== null) {
+                    $updates['equipe_livraison_id'] = $equipeId;
+                    $updates['equipe_figee_at'] = now();
+                }
             }
 
             // Arrivée réelle enregistrée à la RECEPTION. La première réception reste datée même si
@@ -145,6 +163,7 @@ class TransfertLogistiqueService
                         'validation_reception' => 'accord',
                         'validated_by' => null,
                         'validated_at' => now(),
+                        'cloture_automatique' => true,
                     ]);
 
                     CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
@@ -159,6 +178,9 @@ class TransfertLogistiqueService
                 // Signalement seulement (ADR 0032), envoyé après le commit : l'écart reste traité
                 // manuellement, ni le stock ni la commission ne sont touchés.
                 TransfertEcartReceptionService::signalerApresReception($transfert);
+
+                // Sans effet tant que la réception n'est pas approuvée (ADR 0084, TRL-026).
+                ClotureTransfertService::cloturerSiPossible($transfert);
             }
 
             return $transfert->fresh();
@@ -221,6 +243,22 @@ class TransfertLogistiqueService
                 'ecart_type' => $donnees['ecart_type'] ?? null,
                 'ecart_motif' => SaisieQuantites::motif($donnees['ecart_motif'] ?? null),
             ]);
+        }
+    }
+
+    /**
+     * Un transfert ne part jamais vide (ADR 0081, ECLOG-015) : au moins une ligne chargée au-dessus de
+     * zéro, sur le web comme par l'API. Le transfert reste en chargement, son annulation est toujours
+     * un geste explicite. Une quantité absente est laissée aux pré-conditions, avec leur message.
+     *
+     * @throws ValidationException
+     */
+    private static function exigerMarchandiseChargee(TransfertLogistique $transfert): void
+    {
+        $quantites = $transfert->lignes()->pluck('quantite_chargee');
+
+        if (! $quantites->containsStrict(null) && (int) $quantites->sum() === 0) {
+            SaisieQuantites::refuser(self::MESSAGE_AUCUNE_MARCHANDISE_CHARGEE);
         }
     }
 
@@ -388,6 +426,7 @@ class TransfertLogistiqueService
                 'validated_by' => null,
                 'validated_at' => null,
                 'validation_motif' => null,
+                'cloture_automatique' => false,
             ]);
 
             return true;
@@ -599,18 +638,6 @@ class TransfertLogistiqueService
             if ($erreur !== null) {
                 $errors[] = $erreur;
             }
-        }
-    }
-
-    /**
-     * RECEPTION → CLOTURE : commissions entièrement versées (si existantes).
-     */
-    private static function checkCloture(TransfertLogistique $t, array &$errors): void
-    {
-        $t->loadMissing(['lignes', 'commission']);
-
-        if ($t->commission && ! $t->commission->isVersee()) {
-            $errors[] = 'Les commissions logistiques doivent être entièrement versées avant la clôture.';
         }
     }
 }

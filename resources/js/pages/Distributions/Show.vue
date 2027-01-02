@@ -422,6 +422,13 @@ function demarrerChargement() {
                     detail: 'La facture a été créée. Le chargement peut commencer.',
                     life: 3000,
                 }),
+            // Refus du serveur (véhicule bloqué depuis la création de la vente, SUR-25).
+            onError: (errors) =>
+                toast.add({
+                    severity: 'error',
+                    summary: 'Chargement non démarré',
+                    detail: Object.values(errors).flat().join(' '),
+                }),
             onFinish: () => (actionProcessing.value = false),
         },
     );

@@ -4,13 +4,11 @@ import DataFilters, {
 } from '@/components/filters/DataFilters.vue';
 import ListPageActions from '@/components/ListPageActions.vue';
 import StatusDot from '@/components/StatusDot.vue';
-import { Button } from '@/components/ui/button';
 import { useFlashToast } from '@/composables/useFlashToast';
-import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router } from '@inertiajs/vue3';
-import { ArrowRightLeft, Plus } from 'lucide-vue-next';
+import { ArrowRightLeft } from 'lucide-vue-next';
 import Column from 'primevue/column';
 import DataTable from 'primevue/datatable';
 import Paginator, { type PageState } from 'primevue/paginator';
@@ -46,7 +44,6 @@ const props = defineProps<{
     sites: { id: string; nom: string }[];
 }>();
 
-const { can } = usePermissions();
 useFlashToast();
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -108,14 +105,6 @@ function changerPage(event: PageState) {
                             :sites="sites"
                             :result-count="transferts.total"
                         />
-                    </template>
-                    <template v-if="can('transferts-stock.create')" #primary>
-                        <Link href="/backoffice/stock/transferts/create">
-                            <Button
-                                ><Plus class="mr-2 h-4 w-4" />Nouveau
-                                transfert</Button
-                            >
-                        </Link>
                     </template>
                 </ListPageActions>
             </div>

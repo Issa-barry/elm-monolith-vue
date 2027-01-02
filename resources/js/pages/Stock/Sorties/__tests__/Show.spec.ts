@@ -105,6 +105,7 @@ const monter = (
                 numero: 'BS-191226-001',
                 statut: 'validee',
                 statut_label: 'Validée',
+                etat_retour_label: null,
                 date_intervention: '19/12/2026',
                 date_remise: null,
                 date_validation: null,
@@ -120,6 +121,7 @@ const monter = (
                 montant: 720000,
                 montant_estime: 720000,
                 montant_estime_partiel: false,
+                montant_retourne: null,
                 regle_validation: null,
                 journal: [],
                 historique: HISTORIQUE,
@@ -173,6 +175,42 @@ const ouvrirAvec = (action: string) =>
 
 describe('Fiche d’une sortie de stock', () => {
     afterEach(() => window.history.replaceState({}, '', '/'));
+
+    it('sortie entièrement retournée : statut « Remise », mention « Retour intégral », valeur remise et valeur retournée', () => {
+        const page = monter(
+            {},
+            {
+                statut: 'remise',
+                statut_label: 'Remise',
+                etat_retour_label: 'Retour intégral',
+                montant: 360000,
+                montant_retourne: 360000,
+            },
+        );
+
+        expect(page.get('h1').text()).toContain('Remise');
+        expect(page.get('[data-testid="sortie-etat-retour"]').text()).toBe(
+            'Retour intégral',
+        );
+        expect(page.text()).toContain('Valeur remise');
+        expect(page.get('[data-testid="sortie-valeur-retours"]').text()).toBe(
+            'Retournée : 360 000 GNF · net après retours : 0 GNF',
+        );
+    });
+
+    it('sortie remise sans retour : ni mention ni valeur retournée', () => {
+        const page = monter(
+            {},
+            { statut: 'remise', statut_label: 'Remise', montant: 360000 },
+        );
+
+        expect(page.find('[data-testid="sortie-etat-retour"]').exists()).toBe(
+            false,
+        );
+        expect(
+            page.find('[data-testid="sortie-valeur-retours"]').exists(),
+        ).toBe(false);
+    });
 
     it('historique : du plus récent au plus ancien, avec utilisateur, action, statut et détail', () => {
         const lignes = monter()

@@ -19,6 +19,7 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
 | Surplus accepté à la réception d'une vente, sorti du stock (ECLOG-013, D2 révisée le 17/12/2026) | en place |
 | Surplus refusé à la réception d'une vente, arrivée confirmée sur la fiche (ECLOG-013 révisée, 20/12/2026) | codé, non déployé, web |
 | Véhicule bloqué pour tout nouveau chargement tant qu'un surplus n'est pas régularisé ; l'encaissement reste possible (ECLOG-014 révisée, 21/12/2026) | codé, non déployé : web, API et `elm-mobile-pro` (raison affichée dès la sélection du véhicule) ; `elm-mobile-client` affiche le refus du serveur au démarrage du chargement |
+| Départ d'un transfert refusé quand toutes les quantités chargées sont à zéro (ECLOG-015, 31/12/2026) | codé, non déployé : web et API ; `elm-mobile-client` affiche le refus du serveur |
 | Ancienne saisie (type + motif libre) | acceptée, convertie et tracée tant que le contrôle strict est désactivé ; le type n'est jamais cru |
 | Journal : saisies, répartitions, remplacement à l'invalidation, annulation exceptionnelle (JOURNAL-001 à 003, 005) | en place |
 | Trace des étapes au journal d'activité et à l'historique, ventes et transferts (JOURNAL-006, 17/12/2026) | en place |
@@ -142,6 +143,19 @@ obligatoire, verrou) restent celles de [saisie-quantites.md](saisie-quantites.md
   - **Vente au comptoir** : la page affiche désormais les refus du serveur (elle n'avait aucun
     composant de message, tout refus y était invisible).
 
+- **ECLOG-015** (31/12/2026) — Un transfert ne part jamais vide. Si toutes les quantités chargées sont
+  à zéro, la validation du chargement est refusée, sur le web comme par l'API (`confirmer-depart`),
+  avant toute demande de motif : « Aucune marchandise n'a été chargée. Vous ne pouvez pas valider le
+  départ de ce transfert. Si aucun produit ne doit être transféré, veuillez annuler le transfert. »
+  Rien n'est écrit (ni stock, ni journal des écarts, ni commission) et le transfert reste en
+  chargement : il n'est jamais annulé automatiquement. Dès qu'une ligne est chargée, les autres
+  peuvent rester à zéro, avec leur écart et leur motif. Une casse ou une perte constatée alors que
+  rien ne part n'est donc pas enregistrée par le chargement : elle se déclare par un ajustement de
+  stock. La règle ne s'applique ni aux ventes ni aux réceptions, où zéro partout reste accepté.
+  Mise en œuvre : `TransfertLogistiqueService::exigerMarchandiseChargee()` ; parcours complet :
+  `tests/e2e/logistique-chargement-vide.spec.ts`. Exemple : 10 et 10
+  demandés ; 0 et 0 chargés → refusé ; 10 et 0 → départ, écart de -10 à motiver sur la seconde ligne.
+
 ## Écran de saisie
 
 Une seule fenêtre sert aux quatre étapes (18/12/2026,
@@ -181,7 +195,8 @@ les contrôles.
   écart »).
 - **Bouton de validation** (19/12/2026) : désactivé dès l'ouverture et tant qu'une ligne est
   incomplète ou incohérente (quantité vide, négative ou invalide ; écart sans motif ; quantité
-  au-delà du plafond ; surplus sans traitement ou classement sans justification). Son infobulle
+  au-delà du plafond ; surplus sans traitement ou classement sans justification) ou, au chargement
+  d'un transfert, que toutes les quantités sont à zéro (ECLOG-015, message affiché dans la fenêtre). Son infobulle
   donne la première raison. Une ligne conforme n'exige aucun motif. Ce contrôle reprend les règles
   du contrôle à l'envoi (`erreursSaisie`, `erreursTraitements`) ; le serveur reste seul juge.
 - Sur téléphone (moins de 640 px), les lignes s'affichent en cartes et la fenêtre s'ouvre en bas
@@ -247,17 +262,21 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   source (REGUL-009) se compense aussi : sortie au site source rattachée à la compensation (l'entrée
   du retour reste au journal) et quantité retournée de la ligne diminuée d'autant. Une compensation
   qui retirerait du stock un site où la marchandise n'est plus disponible est refusée : le stock se
-  corrige d'abord par un ajustement d'inventaire.
+  corrige d'abord par un ajustement d'inventaire. **Révisée le 02/01/2027**
+  ([ADR 0084](adr/0084-circuit-unique-de-transfert-entre-sites.md), TRL-030 à TRL-039) : la
+  compensation ramène un transfert clôturé à « Réceptionné » ; l'écran présente avant confirmation
+  l'effet sur le stock, la valeur et le coût moyen, et le véhicule qui sera de nouveau bloqué ; elle
+  est refusée si la valeur du stock devenait négative ou incohérente avec sa quantité.
 - **REGUL-006** — Tant qu'une décision avec mouvement n'est pas compensée, la réception ne peut pas
   être invalidée. Tranché le 18/12/2026 par le propriétaire du produit : cela vaut aussi pour un
   retour après la réception ; toute correction passe par une compensation tracée. Un classement
   sans suite, sans mouvement, ne bloque pas l'invalidation. Le refus est relu sous le verrou du
   transfert, sur le web comme par l'API.
-- **REGUL-007** (révisée le 20/12/2026 pour les surplus) — Une régularisation ne crée ni ne
-  modifie aucune commission. Une part en attente reste visible après la clôture. Un **surplus** non
-  traité (en attente ou retour en cours) bloque la clôture du transfert, pas le versement des
-  commissions : la clôture se fait au dernier surplus traité si les commissions sont versées. Les
-  autres parts ne bloquent pas la clôture.
+- **REGUL-007** (révisée le 20/12/2026 pour les surplus, le 02/01/2027 par l'ADR 0084) — Une
+  régularisation ne crée ni ne modifie aucune commission. **Toute part à régulariser** non traitée
+  (en attente ou retour en cours), surplus ou non, bloque la clôture du transfert, pas le versement
+  des commissions : la clôture se fait au dernier écart traité si les commissions sont versées. Une
+  part en attente d'un transfert clôturé avant cette révision reste visible et régularisable.
 - **REGUL-008** — L'utilisateur doit couvrir chaque site dont le stock bouge : affecté au site, ou
   agissant sur toutes les agences.
 - **REGUL-011** (20/12/2026) — Le traitement choisi à la réception pour un surplus est une
@@ -269,6 +288,9 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   `logistique.regulariser_ecarts` et couvre les sites concernés (REGUL-008) ; sinon elle reste à
   décider dans « Écarts à régulariser ». Un stock du site source insuffisant pour « Conserver »
   (REGUL-004) n'empêche pas l'approbation : ce surplus reste en attente et un message l'indique.
+  Sur la fiche du transfert (web), ce message s'affiche en avertissement orange après la
+  notification de succès, jusqu'à sa fermeture (recette SUR-08, 01/01/2027). L'API mobile et
+  l'approbation automatique ne le renvoient pas encore.
 - **REGUL-013** (20/12/2026) — « Retourner au site source » ne crée aucun mouvement : pour le
   système, la marchandise n'a jamais quitté la source. La part passe « Retour en cours » ;
   « Confirmer l'arrivée » sur la fiche du transfert (`logistique.enregistrer_retour`, site source
@@ -339,7 +361,10 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   ventes, jamais ceux des transferts.
 - **JOURNAL-004** — Tout mouvement de stock né d'un écart a pour origine sa part ou sa décision.
   Les pertes de chargement sont affichées sous Casse ou Perte ; les régularisations sous le motif
-  « Écart logistique ».
+  « Écart logistique ». Un contre-mouvement (compensation, invalidation d'une réception, annulation)
+  s'affiche « Annulation — » suivi du motif et de la référence du mouvement annulé
+  (`MouvementStockMotifService::annoter()`, 31/12/2026), jamais avec l'identifiant interne de ses
+  notes ; les mouvements déjà enregistrés en profitent sans réécriture.
 - **JOURNAL-005** — Les colonnes d'écart des lignes restent remplies (sens calculé, résumé des
   motifs) pour les écrans, les notifications, Stat-Écarts et l'API existants.
 - **JOURNAL-006** (17/12/2026) — Sur la fiche d'une vente ou d'une distribution, le chargement et la

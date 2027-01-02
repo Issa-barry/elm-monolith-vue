@@ -270,6 +270,33 @@ class SaisieQuantitesTransfertTest extends TestCase
         $this->assertNull($bidon->ecart_motif);
     }
 
+    /** ECLOG-015 : un transfert ne part jamais vide, même avec un motif ; il n'est pas annulé pour autant. */
+    public function test_un_chargement_entierement_nul_est_refuse_sans_rien_enregistrer(): void
+    {
+        $transfert = $this->enChargement();
+        $avant = $this->etat($transfert);
+
+        foreach ([null, 'Rupture', 'Casse'] as $motif) {
+            $this->poster($transfert, $this->chargement($transfert, [0, 0], $motif))
+                ->assertSessionHasErrors(['statut' => TransfertLogistiqueService::MESSAGE_AUCUNE_MARCHANDISE_CHARGEE]);
+            $this->assertEquals($avant, $this->etat($transfert));
+        }
+
+        $this->assertSame(StatutTransfert::CHARGEMENT, $transfert->fresh()->statut);
+        $this->assertDatabaseCount('ecarts_saisies', 0);
+    }
+
+    public function test_une_seule_unite_chargee_suffit_au_depart(): void
+    {
+        $transfert = $this->enChargement();
+
+        $this->poster($transfert, $this->chargement($transfert, [0, 1], 'Rupture'))->assertSessionHasNoErrors();
+
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
+        $this->assertDatabaseCount('ecarts_saisies', 2);
+        $this->assertEquals(199, VarianteStock::where('site_id', $this->source->id)->sum('qte_stock'));
+    }
+
     public function test_une_reception_nulle_motivee_est_une_vraie_valeur(): void
     {
         $transfert = $this->enTransit();
@@ -409,6 +436,26 @@ class SaisieQuantitesTransfertTest extends TestCase
         $this->postJson(route('client.logistique.confirmer-depart', $transfert))->assertOk();
         $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
         $this->assertSame('Rupture', $this->lignes($transfert)[1]->motif_ecart_chargement);
+    }
+
+    public function test_api_le_depart_est_refuse_quand_rien_n_est_charge(): void
+    {
+        $transfert = $this->enChargement();
+        $this->connecterLivreur($transfert);
+        $saisir = fn (array $quantites) => $this->putJson(route('client.logistique.quantites-chargees', $transfert), [
+            'lignes' => $this->chargement($transfert, $quantites, 'Rupture'),
+        ])->assertOk();
+
+        $saisir([0, 0]);
+        $this->postJson(route('client.logistique.confirmer-depart', $transfert))
+            ->assertStatus(422)
+            ->assertJson(['message' => TransfertLogistiqueService::MESSAGE_AUCUNE_MARCHANDISE_CHARGEE]);
+        $this->assertSame(StatutTransfert::CHARGEMENT, $transfert->fresh()->statut);
+        $this->assertSame(0, MouvementStock::count());
+
+        $saisir([10, 0]);
+        $this->postJson(route('client.logistique.confirmer-depart', $transfert))->assertOk();
+        $this->assertSame(StatutTransfert::TRANSIT, $transfert->fresh()->statut);
     }
 
     public function test_api_la_reception_exige_le_motif_de_l_ecart(): void

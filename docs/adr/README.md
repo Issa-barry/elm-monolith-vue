@@ -103,7 +103,9 @@ amende ou remplace.
 | [0079](0079-moteur-commun-de-stock-et-sorties.md) | Moteur commun de stock : transferts, sorties et imputation à la destination | 2026-12-15 | Proposé ; lot 1 (valorisation au CUMP) codé ; lot 2 (destinations de sortie) codé |
 | [0080](0080-nombre-de-commandes-entre-deux-pleins.md) | Nombre de commandes entre deux pleins d'un véhicule | 2026-12-13 | Accepté (codé) |
 | [0081](0081-ecarts-de-quantites-logistiques.md) | Écarts de quantités logistiques : qualification, motifs, journal et régularisation | 2026-12-15 | Accepté, en partie codé |
-| [0082](0082-retour-de-livraison-declare-puis-receptionne.md) | Retour de livraison : déclaration, puis réception physique à l'agence | 2026-12-25 | Accepté (lots 1-4 faits, non déployé ; lot 5 à venir) |
+| [0082](0082-retour-de-livraison-declare-puis-receptionne.md) | Retour de livraison : déclaration, puis réception physique à l'agence | 2026-12-25 | Accepté (lots 1-5 faits, non déployé) |
+| [0083](0083-depenses-vue-consolidee-imputations-stock.md) | Dépenses : vue consolidée des dépenses saisies et des imputations issues du stock | 2027-01-01 | Accepté, aucun code |
+| [0084](0084-circuit-unique-de-transfert-entre-sites.md) | Circuit unique de transfert entre sites | 2027-01-01 | Accepté (lots 0 et 1 codés) |
 
-Dernier numéro attribué : **0082**. Le **0079** (module de gestion des matériels, annoncé par
-l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) et son lot 2 (destinations de sortie) sont codés. Le prochain ADR sera le **0083**.
+Dernier numéro attribué : **0084**. Le **0079** (module de gestion des matériels, annoncé par
+l'ADR 0078) est à l'état de proposition ; son lot 1 (valorisation au CUMP) et son lot 2 (destinations de sortie) sont codés. Le prochain ADR sera le **0085**.

@@ -12,7 +12,6 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useClickableTableRow } from '@/composables/useClickableTableRow';
-import { usePermissions } from '@/composables/usePermissions';
 import AppLayout from '@/layouts/AppLayout.vue';
 import {
     type CatalogueMotifsEcart,
@@ -72,6 +71,8 @@ interface Transfert {
     is_editable: boolean;
     can_annuler: boolean;
     can_valider_reception: boolean;
+    can_valider_chargement: boolean;
+    can_modifier: boolean;
     created_at: string;
     quantite_totale: number;
     site_destination_id: string | null;
@@ -123,7 +124,6 @@ const props = defineProps<{
     user_site_ids: string[];
 }>();
 
-const { can } = usePermissions();
 const toast = useToast();
 
 const { onRowClick, bodyRowPt } = useClickableTableRow<Transfert>(
@@ -720,10 +720,7 @@ const commStatutDot: Record<string, string> = {
                                             </Link>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
-                                            v-if="
-                                                data.is_editable &&
-                                                can('logistique.update')
-                                            "
+                                            v-if="data.can_modifier"
                                             as-child
                                         >
                                             <Link
@@ -738,7 +735,7 @@ const commStatutDot: Record<string, string> = {
                                         <DropdownMenuItem
                                             v-if="
                                                 data.is_brouillon &&
-                                                can('logistique.update')
+                                                data.can_valider_chargement
                                             "
                                             class="cursor-pointer text-blue-600 focus:text-blue-600"
                                             :disabled="
@@ -757,7 +754,7 @@ const commStatutDot: Record<string, string> = {
                                         <DropdownMenuItem
                                             v-if="
                                                 data.statut === 'chargement' &&
-                                                can('logistique.update')
+                                                data.can_valider_chargement
                                             "
                                             class="cursor-pointer text-blue-600 focus:text-blue-600"
                                             as-child

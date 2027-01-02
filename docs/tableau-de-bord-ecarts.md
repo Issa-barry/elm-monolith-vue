@@ -1,6 +1,6 @@
 # Tableau de bord des écarts de stock
 
-> **Statut** : en place (29/11/2026, lot 1) · Menu **Tableau de bord → Stat-Écarts**
+> **Statut** : en place (29/11/2026, lot 1) · Menu **Tableau de bord → Autres stats → Stat-Écarts**
 > (`/backoffice/tableau-de-bord/ecarts`, route `dashboard.ecarts`).
 
 Vue **strictement consultative** des écarts entre les quantités chargées et reçues des transferts,
