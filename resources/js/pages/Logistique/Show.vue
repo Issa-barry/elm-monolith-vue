@@ -570,7 +570,7 @@ function submitValiderAccord() {
             ),
         },
         {
-            onSuccess: () => {
+            onSuccess: (page) => {
                 showValidationCommissionDialog.value = false;
                 toast.add({
                     severity: 'success',
@@ -578,6 +578,18 @@ function submitValiderAccord() {
                     detail: 'Commission générée automatiquement.',
                     life: 4000,
                 });
+                // SUR-08 : un surplus laissé en attente à l'accord revient en avertissement du
+                // serveur (flash.warning). Affiché jusqu'à sa fermeture.
+                const avertissement = (
+                    page.props as { flash?: { warning?: string | null } }
+                ).flash?.warning;
+                if (avertissement) {
+                    toast.add({
+                        severity: 'warn',
+                        summary: 'Surplus restant à régulariser',
+                        detail: avertissement,
+                    });
+                }
                 nextTick(() => setActiveDetailTab('commission'));
             },
             onError: (errors) => {

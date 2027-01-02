@@ -162,6 +162,21 @@ class SurplusReceptionTransfertTest extends TestCase
         $this->assertSame(EcartRepartition::REGULARISATION_EN_ATTENTE, $this->surplus()->regularisation_statut);
     }
 
+    public function test_l_avertissement_du_surplus_en_attente_arrive_sur_la_fiche_du_transfert(): void
+    {
+        // Recette SUR-08 : le message est partagé à la page (flash.warning), avec le succès.
+        $transfert = $this->recuAvecSurplus(32, TraitementSurplus::CONSERVER);
+        VarianteStock::where('produit_variante_id', $this->varianteId)->where('site_id', $this->source->id)->update(['qte_stock' => 1]);
+
+        $this->followingRedirects()
+            ->post("/backoffice/logistique/{$transfert->id}/validation-reception", ['decision' => 'accord'])
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Logistique/Show')
+                ->where('flash.success', 'Réception approuvée. Commission générée automatiquement.')
+                ->where('flash.warning', fn (string $message) => str_contains($message, 'Stock disponible insuffisant au site source')));
+    }
+
     public function test_sans_la_permission_de_regulariser_le_surplus_reste_en_attente(): void
     {
         $transfert = $this->recuAvecSurplus(32, TraitementSurplus::CONSERVER);

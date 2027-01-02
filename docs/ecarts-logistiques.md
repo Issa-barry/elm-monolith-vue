@@ -284,6 +284,9 @@ de réception, quel que soit son motif ; « Retrouvé au site source » et le re
   `logistique.regulariser_ecarts` et couvre les sites concernés (REGUL-008) ; sinon elle reste à
   décider dans « Écarts à régulariser ». Un stock du site source insuffisant pour « Conserver »
   (REGUL-004) n'empêche pas l'approbation : ce surplus reste en attente et un message l'indique.
+  Sur la fiche du transfert (web), ce message s'affiche en avertissement orange après la
+  notification de succès, jusqu'à sa fermeture (recette SUR-08, 01/01/2027). L'API mobile et
+  l'approbation automatique ne le renvoient pas encore.
 - **REGUL-013** (20/12/2026) — « Retourner au site source » ne crée aucun mouvement : pour le
   système, la marchandise n'a jamais quitté la source. La part passe « Retour en cours » ;
   « Confirmer l'arrivée » sur la fiche du transfert (`logistique.enregistrer_retour`, site source
