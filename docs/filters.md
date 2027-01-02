@@ -73,6 +73,7 @@ interface FilterField {
   searchable?: boolean  // select uniquement : liste avec recherche par nom + croix d'effacement
   wide?: boolean        // champ inline plus large (280 px au lieu de 180) pour un libellé long
   defaultValue?: string // period uniquement : raccourci par défaut (non envoyé, pas un filtre actif)
+  aide?: string         // select / multi-select du tiroir : infobulle (InfoTooltip) à côté du libellé
 }
 
 type FilterFieldType =
