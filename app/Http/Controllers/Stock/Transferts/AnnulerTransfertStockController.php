@@ -19,8 +19,10 @@ class AnnulerTransfertStockController extends Controller
             ['motif' => ['required', 'string', 'max:500']],
             ['motif.required' => 'Le motif d’annulation est obligatoire.'],
         );
+        // Seul un transfert validé a des quantités réservées : une demande annulée n'en libère aucune.
+        $reservait = $transfert->estValide();
         $service->annuler($transfert, $request->user(), $data['motif']);
 
-        return back()->with('success', 'Transfert annulé : les quantités réservées sont libérées.');
+        return back()->with('success', $reservait ? 'Transfert annulé : les quantités réservées sont libérées.' : 'Transfert annulé.');
     }
 }

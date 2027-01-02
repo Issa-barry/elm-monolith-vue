@@ -662,7 +662,8 @@ class SortiesStockCircuitTest extends TestCase
         $this->valider($sortie)->assertSessionHasNoErrors();
 
         $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => ''])->assertSessionHasErrors('motif');
-        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors();
+        $this->actingAs($this->magasinier)->withHeader(OperationPaiement::ENTETE, $this->cleOperation())->patch(route('stock.sorties.annuler', $sortie), ['motif' => 'Pièce trouvée ailleurs'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée : les quantités réservées sont libérées.');
 
         $sortie->refresh();
         $this->assertSame(StatutSortieStock::ANNULEE, $sortie->statut);
@@ -677,6 +678,19 @@ class SortiesStockCircuitTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('sortie.montant_estime', fn ($valeur) => (float) $valeur === $estime)
                 ->where('sortie.montant_estime_partiel', false)
                 ->where('sortie.lignes.0.disponible', null));
+    }
+
+    /** Demande non validée : rien n'est réservé, le message n'annonce aucune libération, rejeu compris. */
+    public function test_l_annulation_d_une_demande_n_annonce_aucune_reservation_liberee(): void
+    {
+        $this->demander()->assertSessionHasNoErrors();
+        $sortie = $this->derniereSortie();
+
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-demande')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée.');
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-demande')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée.');
+        $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
     }
 
     public function test_une_sortie_remise_ne_s_annule_pas(): void
@@ -1451,7 +1465,9 @@ class SortiesStockCircuitTest extends TestCase
         $this->valider($sortie)->assertSessionHasNoErrors();
 
         $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
-        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors();
+        // Le rejeu rend le même message que l'annulation d'origine.
+        $this->annuler($sortie, 'Doublon', 'cle-annulation-1')->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Sortie annulée : les quantités réservées sont libérées.');
 
         $this->assertSame(StatutSortieStock::ANNULEE, $sortie->fresh()->statut);
         $this->assertSame(0, (int) $this->stock($this->pneu)->qte_reservee);
