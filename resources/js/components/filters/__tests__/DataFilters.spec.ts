@@ -1225,3 +1225,59 @@ describe('DataFilters — Agence déclarée comme champ de la barre rapide (Stoc
         );
     });
 });
+
+describe('DataFilters — aide d’un champ du tiroir', () => {
+    const tiroirOuvert = {
+        props: ['title', 'activeCount', 'applyDisabled'],
+        template: '<div><slot /></div>',
+    };
+    const aide = {
+        props: ['label'],
+        template:
+            '<span data-testid="aide-champ" :aria-label="label"><slot /></span>',
+    };
+
+    const monterAvecAide = (texte?: string) =>
+        shallowMount(DataFilters, {
+            props: {
+                url: '/liste',
+                values: {},
+                resultCount: 0,
+                triggerOnly: true,
+                fields: [
+                    {
+                        key: 'proprietaire_id',
+                        label: 'Propriétaire',
+                        type: 'select',
+                        options: [{ value: 'p1', label: 'Diallo' }],
+                        aide: texte,
+                    },
+                ],
+            },
+            global: {
+                stubs: {
+                    FilterBar: barreComplete,
+                    FilterDrawer: tiroirOuvert,
+                    InfoTooltip: aide,
+                    // Teleport désactivé (sans cible) : le tiroir reste dans le composant.
+                    teleport: false,
+                },
+            },
+        });
+
+    it('affiche l’infobulle à côté du libellé, hors de l’élément label', () => {
+        const wrapper = monterAvecAide('Règle propre à chaque famille.');
+
+        const bulle = wrapper.get('[data-testid="aide-champ"]');
+        expect(bulle.text()).toBe('Règle propre à chaque famille.');
+        expect(bulle.attributes('aria-label')).toBe('Aide : Propriétaire');
+        // Un bouton dans un <label> sans `for` serait activé par un clic sur le libellé.
+        expect(bulle.element.closest('label')).toBeNull();
+    });
+
+    it('n’affiche aucune infobulle sans aide', () => {
+        expect(
+            monterAvecAide().find('[data-testid="aide-champ"]').exists(),
+        ).toBe(false);
+    });
+});

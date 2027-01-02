@@ -37,6 +37,7 @@ Décision : [ADR 0065](adr/0065-visibilite-des-depenses-par-agence.md). Code : `
 |---|---|
 | Liste `GET /backoffice/depenses` (lignes **et** statistiques) | `DepenseListingService::query()` |
 | Export `GET depenses/export/excel`, impression `GET depenses/imprimer` | idem |
+| Liste, export CSV et impression, origines « Issues du stock » et « Toutes » : lignes automatiques issues des bons de sortie ([ADR 0083](adr/0083-depenses-vue-consolidee-imputations-stock.md), [DEPFIL-003](depenses-filtres.md#depfil-003--origine--dépenses-saisies-et-imputations-issues-du-stock)) : exigent en plus `sorties-stock.read` (jamais la permission de demander seule, même pour ses propres bons) et suivent le périmètre de la liste des bons, pas celui des dépenses | `ImputationsStockListing` + `PerimetreConsultationSorties` |
 | Fiche, modification, soumission, suppression, historique | `DepensePolicy::view/update/delete` |
 | Suggestions du filtre (concerné, téléphone, véhicule) | `SuggestionsDepenseController` |
 | Onglet Dépenses de la fiche agent | `AgentDepensesService::pourAgent()` (périmètre du consulteur) |

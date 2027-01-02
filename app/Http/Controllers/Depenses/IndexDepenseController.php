@@ -10,6 +10,9 @@ use App\Models\DepenseType;
 use App\Services\DroitCreationDepenseService;
 use App\Support\Depenses\DepenseListingService;
 use App\Support\Depenses\DepensePerimetre;
+use App\Support\Depenses\ImputationsStockListing;
+use App\Support\Depenses\ListeConsolideeDepenses;
+use App\Support\Depenses\OrigineDepenses;
 use App\Support\Periodes\Periode;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -21,11 +24,16 @@ class IndexDepenseController extends Controller
         private readonly DepenseListingService $listing,
         private readonly DroitCreationDepenseService $droitCreationDepense,
         private readonly DepensePerimetre $perimetre,
+        private readonly ListeConsolideeDepenses $consolidee,
+        private readonly ImputationsStockListing $imputationsStock,
     ) {}
 
     public function __invoke(Request $request): Response
     {
         $this->authorize('viewAny', Depense::class);
+        // Origine (ADR 0083) : `saisies` par défaut, la liste actuelle à l'identique (DEPIMP-001) ;
+        // `stock` et `toutes` ajoutent les imputations issues du stock, lues depuis les bons.
+        $origine = OrigineDepenses::depuisRequeteValidee($request);
 
         $user = auth()->user();
         $orgId = $user->organization_id;
@@ -36,34 +44,47 @@ class IndexDepenseController extends Controller
         }
         $siteIds = $this->perimetre->sitesFiltres($user, (array) $request->input('site_ids', []));
 
-        // Statistiques : seule requête de la liste à indication d'index (DepenseListingService::queryStatistiques).
-        $statsRow = $this->listing->queryStatistiques($user, $filters, $siteIds, $periode)
-            ->selectRaw(
-                'COUNT(*) as total,
-                COALESCE(SUM(montant), 0) as montant_total,
-                SUM(CASE WHEN statut = ? THEN 1 ELSE 0 END) as en_attente,
-                SUM(CASE WHEN statut = ? THEN 1 ELSE 0 END) as validees',
-                [StatutDepense::SOUMIS->value, StatutDepense::VALIDE->value]
-            )
-            ->first();
-
-        // Total de la pagination repris des statistiques (même requête, mêmes filtres) : une lecture
-        // complète de la période en moins à chaque affichage (docs/depenses-filtres.md).
-        $paginator = $this->listing->query($user, $filters, $siteIds, $periode)
-            ->with(['depenseType', 'site', 'user', 'validateur', 'commandeVente:id,reference', 'transfertLogistique:id,reference'])
-            ->paginate(30, total: (int) $statsRow->total)
-            ->withQueryString();
-
-        [$beneficiaireCache, $vehiculeInfoCache] = $this->listing->preloadBeneficiaires($paginator->items());
-
         $droitValidation = $this->droitCreationDepense->droitValidationPour($user, $orgId);
+        $statsImputationsStock = null;
+        $filtresRenvoyes = array_merge($filters, ['site_ids' => $siteIds ?? []], $periode->valeursFiltre());
+
+        if ($origine === ListeConsolideeDepenses::SAISIES) {
+            // Statistiques : seule requête de la liste à indication d'index (DepenseListingService::queryStatistiques).
+            $stats = $this->consolidee->statistiquesDepenses($user, $filters, $siteIds, $periode);
+
+            // Total de la pagination repris des statistiques (même requête, mêmes filtres) : une lecture
+            // complète de la période en moins à chaque affichage (docs/depenses-filtres.md).
+            $paginator = $this->listing->query($user, $filters, $siteIds, $periode)
+                ->with(['depenseType', 'site', 'user', 'validateur', 'commandeVente:id,reference', 'transfertLogistique:id,reference'])
+                ->paginate(30, total: $stats['total'])
+                ->withQueryString();
+
+            [$beneficiaireCache, $vehiculeInfoCache] = $this->listing->preloadBeneficiaires($paginator->items());
+            $depenses = $paginator->through(fn (Depense $d) => $this->listing->transform($d, $beneficiaireCache, $vehiculeInfoCache, $user, $droitValidation));
+        } else {
+            $filtresConsolides = array_merge($filters, $request->only('statut_imputation'));
+            $resultat = $this->consolidee->lister(
+                $origine,
+                $user,
+                $filtresConsolides,
+                $siteIds,
+                (array) $request->input('site_ids', []),
+                $periode,
+                (int) $request->input('page', 1),
+                $droitValidation,
+            );
+            $depenses = $resultat['paginator']->withQueryString();
+            $stats = $resultat['stats'];
+            $statsImputationsStock = $resultat['stats_imputations_stock'];
+            $filtresRenvoyes = array_merge($filtresRenvoyes, ['origine' => $origine], $request->only('statut_imputation'));
+        }
 
         $types = DepenseType::where('organization_id', $orgId)
             ->ordered()
             ->get(['id', 'libelle', 'categorie']);
 
         return Inertia::render('Depenses/Index', [
-            'depenses' => $paginator->through(fn (Depense $d) => $this->listing->transform($d, $beneficiaireCache, $vehiculeInfoCache, $user, $droitValidation)),
+            'depenses' => $depenses,
             'types' => $types->map(fn ($t) => ['id' => $t->id, 'libelle' => $t->libelle, 'categorie' => $t->categorie->value]),
             // Filtre Agence : agences du périmètre de consultation, calculé par le serveur.
             'sites' => $this->perimetre->sitesProposes($user),
@@ -72,14 +93,14 @@ class IndexDepenseController extends Controller
             'vehicules' => $this->listing->optionsVehicules($orgId),
             'categories' => CategorieDepense::options(),
             'statuts' => StatutDepense::options(),
-            'filters' => array_merge($filters, ['site_ids' => $siteIds ?? []], $periode->valeursFiltre()),
-            'stats' => [
-                'total' => (int) $statsRow->total,
-                'montant_total' => (float) $statsRow->montant_total,
-                'en_attente' => (int) $statsRow->en_attente,
-                'validees' => (int) $statsRow->validees,
-            ],
+            'filters' => $filtresRenvoyes,
+            'stats' => $stats,
             'can_create' => $user->can('depenses.create'),
+            // ADR 0083 : choix de l'origine proposé seulement avec la permission des bons (DEPIMP-023).
+            'origine' => $origine,
+            'peut_voir_imputations_stock' => $this->imputationsStock->peutVoir($user),
+            'statuts_imputation' => ImputationsStockListing::optionsStatutsImputation(),
+            'stats_imputations_stock' => $statsImputationsStock,
         ]);
     }
 }

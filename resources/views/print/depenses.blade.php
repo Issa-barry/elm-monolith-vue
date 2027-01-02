@@ -158,6 +158,9 @@
 </div>
 
 <div class="page">
+    {{-- ADR 0083 (DEPIMP-034) : en « Issues du stock » ou « Toutes », les dépenses saisies puis les
+         imputations issues du stock, chacune avec ses totaux par agence, sans total général commun. --}}
+    @if(!($consolidee ?? false) || $avec_depenses_saisies)
     @forelse($sites as $siteData)
     <div class="site-section{{ !$loop->first ? ' new-page' : '' }}">
 
@@ -166,7 +169,7 @@
                 <div class="org-name">{!! $org?->name ?? 'ELM' !!}</div>
             </div>
             <div class="doc-title">
-                <div class="doc-type">Liste des dépenses{{ $siteData['site_nom'] ? ' — '.$siteData['site_nom'] : '' }}</div>
+                <div class="doc-type">{{ ($consolidee ?? false) ? 'Dépenses saisies' : 'Liste des dépenses' }}{{ $siteData['site_nom'] ? ' — '.$siteData['site_nom'] : '' }}</div>
                 <div class="doc-date">Imprimé le {{ $generated_at->format('d/m/Y à H:i') }} par {!! $printed_by !!}</div>
             </div>
         </div>
@@ -251,6 +254,12 @@
 
     </div>
     @empty
+    @if($consolidee ?? false)
+    <div class="header">
+        <div><div class="org-name">{{ $org?->name ?? 'ELM' }}</div></div>
+        <div class="doc-title"><div class="doc-type">Dépenses saisies</div></div>
+    </div>
+    @endif
     <table>
         <thead>
             <tr>
@@ -273,6 +282,11 @@
         </tbody>
     </table>
     @endforelse
+    @endif
+
+    @if($consolidee ?? false)
+    @include('print.partials.depenses-imputations-stock')
+    @endif
 </div>
 
 <script>
