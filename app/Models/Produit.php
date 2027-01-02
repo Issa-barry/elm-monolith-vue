@@ -206,6 +206,20 @@ class Produit extends Model
         return $this->variantes()->where('is_default', true);
     }
 
+    /**
+     * Variante dont le formulaire principal (Produits > Modifier, API de mise à jour) affiche le
+     * code-barres et les prix : la variante par défaut, sinon la première déclinaison (ordre de
+     * position). Un produit à déclinaisons n'a pas de variante par défaut : variantePrincipale()
+     * est alors vide alors que le produit a bien des variantes.
+     */
+    public function varianteDuFormulaire(): ?ProduitVariante
+    {
+        $variantes = $this->relationLoaded('variantes') ? $this->variantes : $this->variantes()->get();
+
+        return $variantes->firstWhere('is_default', true)
+            ?? $variantes->sortBy([['position', 'asc'], ['id', 'asc']])->first();
+    }
+
     public function options(): HasMany
     {
         return $this->hasMany(ProduitOption::class)->orderBy('position');
