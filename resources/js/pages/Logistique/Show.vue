@@ -411,7 +411,13 @@ function avancerDirect() {
                 });
             },
             onError: (errors) => {
-                dialogErrors.value = Object.values(errors).flat() as string[];
+                // Refus du serveur (véhicule bloqué depuis la préparation, SUR-25) : la raison
+                // s'affiche à l'écran, aucune fenêtre n'étant ouverte pour la montrer.
+                toast.add({
+                    severity: 'error',
+                    summary: 'Chargement non démarré',
+                    detail: Object.values(errors).flat().join(' '),
+                });
             },
             onFinish: () => {
                 processing.value = false;

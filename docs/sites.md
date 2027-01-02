@@ -83,6 +83,11 @@ enfants.
   trinôme du rôle.
 - Elle n'accorde aucune écriture : un rôle qui a aussi « Créer » ou « Modifier » continue d'agir
   uniquement dans ses agences de rattachement.
+- Fiche produit (31/12/2026, recette AG-05) : stock par agence, stock par variante, total, mouvements,
+  motifs et mises de côté limités aux agences consultables (`EtatStock::sitesConsultables()`), comme
+  la page Stock et l'historique du produit. La fenêtre « Ajuster le stock » reçoit aussi le stock
+  des agences où le rôle peut ajuster (droits d'ajustement). La valeur du stock au coût moyen reste
+  celle de l'organisation (coût moyen par variante, ADR 0079).
 - Tout nouvel écran de liste applique `voitToutesLesAgences()` pour la lecture et
   `agitSurToutesLesAgences()` pour choisir les agences d'une écriture — jamais `isAdmin()` pour
   décider de ce qui est affiché ou de l'agence où l'on agit. `isAdmin()` reste réservé aux

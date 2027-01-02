@@ -48,6 +48,16 @@ class TransfertLogistiqueController extends Controller
 {
     private const DATE_DISPLAY_FORMAT = 'd/m/Y';
 
+    /**
+     * Dates prévues du formulaire web : AAAA-MM-JJ seulement. Un « 05/01/2027 » serait lu à
+     * l'américaine (1er mai) et enregistré sans message.
+     */
+    private const MESSAGES_DATES_PREVUES = [
+        'date_depart_prevue.date_format' => 'La date de départ prévue n\'est pas valide (format attendu : AAAA-MM-JJ).',
+        'date_arrivee_prevue.date_format' => 'La date d\'arrivée prévue n\'est pas valide (format attendu : AAAA-MM-JJ).',
+        'date_arrivee_prevue.after_or_equal' => 'La date d\'arrivée doit être postérieure ou égale à la date de départ.',
+    ];
+
     public function __construct(private readonly VehiculeCapaciteService $vehiculeCapaciteService) {}
 
     // ── Index (rétro-compatibilité — redirect géré dans routes/web.php) ──────
@@ -362,8 +372,8 @@ class TransfertLogistiqueController extends Controller
             'site_destination_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId)],
             'vehicule_id' => ['required', 'string', Rule::exists('vehicules', 'id')->where('organization_id', $orgId)->where('livraison_logistique', true)],
             'equipe_livraison_id' => ['nullable', 'string', Rule::exists('equipes_livraison', 'id')->where('organization_id', $orgId)],
-            'date_depart_prevue' => ['nullable', 'date'],
-            'date_arrivee_prevue' => ['nullable', 'date', 'after_or_equal:date_depart_prevue'],
+            'date_depart_prevue' => ['nullable', 'date_format:Y-m-d'],
+            'date_arrivee_prevue' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_depart_prevue'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'lignes' => ['required', 'array', 'min:1'],
             'lignes.*.produit_id' => ['required', 'string', Rule::exists('produits', 'id')->where('organization_id', $orgId)],
@@ -382,7 +392,7 @@ class TransfertLogistiqueController extends Controller
             'site_source_id.exists' => 'Le site source sélectionné n\'appartient pas à votre organisation.',
             'vehicule_id.required' => 'Le véhicule est obligatoire.',
             'vehicule_id.exists' => 'Seuls les véhicules autorisés pour la logistique peuvent réaliser un transfert.',
-            'date_arrivee_prevue.after_or_equal' => 'La date d\'arrivée doit être postérieure ou égale à la date de départ.',
+            ...self::MESSAGES_DATES_PREVUES,
             'lignes.required' => 'Au moins une ligne produit est requise.',
             'lignes.*.produit_id.required' => 'Chaque ligne doit avoir un produit.',
             'lignes.*.quantite_demandee.min' => 'La quantité doit être supérieure à 0.',
@@ -564,8 +574,15 @@ class TransfertLogistiqueController extends Controller
 
         $siteSourceModel = $transfert_logistique->siteSource;
 
+        // Le formulaire renvoie les dates telles quelles : AAAA-MM-JJ, jamais le format d'affichage.
+        $transfert = [
+            ...$this->mapTransfertDetail($transfert_logistique),
+            'date_depart_prevue' => $transfert_logistique->date_depart_prevue?->format('Y-m-d'),
+            'date_arrivee_prevue' => $transfert_logistique->date_arrivee_prevue?->format('Y-m-d'),
+        ];
+
         return Inertia::render('Logistique/Create', [
-            'transfert' => $this->mapTransfertDetail($transfert_logistique),
+            'transfert' => $transfert,
             'site_source' => $siteSourceModel ? ['id' => $siteSourceModel->id, 'nom' => $siteSourceModel->nom] : null,
             'is_admin' => false,
             'sites' => Site::where('organization_id', $orgId)->select('id', 'nom')->orderBy('nom')->get(),
@@ -593,8 +610,8 @@ class TransfertLogistiqueController extends Controller
             'site_destination_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId)],
             'vehicule_id' => ['required', 'string', Rule::exists('vehicules', 'id')->where('organization_id', $orgId)->where('livraison_logistique', true)],
             'equipe_livraison_id' => ['nullable', 'string', Rule::exists('equipes_livraison', 'id')->where('organization_id', $orgId)],
-            'date_depart_prevue' => ['nullable', 'date'],
-            'date_arrivee_prevue' => ['nullable', 'date', 'after_or_equal:date_depart_prevue'],
+            'date_depart_prevue' => ['nullable', 'date_format:Y-m-d'],
+            'date_arrivee_prevue' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_depart_prevue'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'lignes' => ['required', 'array', 'min:1'],
             'lignes.*.produit_id' => ['required', 'string', Rule::exists('produits', 'id')->where('organization_id', $orgId)],
@@ -604,6 +621,7 @@ class TransfertLogistiqueController extends Controller
         ], [
             'vehicule_id.required' => 'Le véhicule est obligatoire.',
             'vehicule_id.exists' => 'Seuls les véhicules autorisés pour la logistique peuvent réaliser un transfert.',
+            ...self::MESSAGES_DATES_PREVUES,
             'lignes.*.produit_id.required' => 'Chaque ligne doit avoir un produit.',
             'lignes.*.quantite_demandee.min' => 'La quantité doit être supérieure à 0.',
         ]);
