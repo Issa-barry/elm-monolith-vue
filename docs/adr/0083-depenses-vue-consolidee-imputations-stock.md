@@ -1,8 +1,9 @@
 # ADR 0083 — Dépenses : vue consolidée des dépenses saisies et des imputations issues du stock
 
 - **Date** : 2027-01-01
-- **Statut** : **accepté, lots 1, 2 et 3 faits** (serveur et écran le 01/01/2027, commit local
-  8e878c13 ; largeur du tableau et lot 3, export et impression, le 02/01/2027, non commités). Les six
+- **Statut** : **accepté, lots 1, 2 et 3 faits** (serveur et écran le 01/01/2027, commit
+  8e878c13 ; largeur du tableau et lot 3, export et impression, le 02/01/2027, commit 4a3676b1 ;
+  pull request #649 vers `dev`, non déployé). Les six
   arbitrages ont été rendus par le propriétaire du produit le 01/01/2027 (section 3). Le développement suit le découpage en lots de la section 11.
 - **Périmètre** : page Finance › Dépenses (liste, export CSV, impression), cf.
   [depenses-filtres.md](../depenses-filtres.md), [depenses-visibilite.md](../depenses-visibilite.md)
