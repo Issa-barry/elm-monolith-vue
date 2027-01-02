@@ -55,7 +55,7 @@ class TransfertLogistiqueStockTest extends TestCase
         $this->admin = User::factory()->create(['organization_id' => $this->org->id]);
         $this->actingAs($this->admin);
 
-        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L']);
+        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L', 'type' => 'fabricable']);
     }
 
     private function makeSite(string $nom): Site

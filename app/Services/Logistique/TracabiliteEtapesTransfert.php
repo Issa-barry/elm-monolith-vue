@@ -25,8 +25,9 @@ final class TracabiliteEtapesTransfert
     /**
      * @param  array<string, EcartQualifie>  $ecarts  saisie qualifiée, indexée par ligne
      * @param  ?string  $commentaire  commentaire général facultatif de l'étape ; ne remplace aucun motif
+     * @param  ?array<string, mixed>  $charge  contrôle de la charge totale au départ : totaux, limites et mesures manquantes (ADR 0084, TRL-015)
      */
-    public static function tracer(TransfertLogistique $transfert, EtapeEcart $etape, array $ecarts, ?string $auteurId, ?string $commentaire = null): void
+    public static function tracer(TransfertLogistique $transfert, EtapeEcart $etape, array $ecarts, ?string $auteurId, ?string $commentaire = null, ?array $charge = null): void
     {
         self::exigerTransaction();
 
@@ -48,6 +49,7 @@ final class TracabiliteEtapesTransfert
             'quantite' => array_sum(array_column($lignes, 'quantite')),
             'lignes' => $lignes,
             'commentaire' => $commentaire,
+            'charge' => $charge,
         ], fn ($valeur) => $valeur !== null), $auteurId);
     }
 
@@ -87,7 +89,7 @@ final class TracabiliteEtapesTransfert
 
     private static function produit(TransfertLigne $ligne): string
     {
-        return $ligne->variante?->produit?->nom ?? 'Produit';
+        return $ligne->designation;
     }
 
     private static function exigerTransaction(): void

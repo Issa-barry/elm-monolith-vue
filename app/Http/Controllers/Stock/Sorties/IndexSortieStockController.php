@@ -12,6 +12,7 @@ use App\Services\Stock\ActivationSortiesStockService;
 use App\Support\Periodes\Periode;
 use App\Support\Stock\Sorties\PerimetreConsultationSorties;
 use App\Support\Stock\Sorties\PresentationSortieStock;
+use App\Support\Stock\Sorties\RechercheSorties;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -49,19 +50,7 @@ class IndexSortieStockController extends Controller
                 'lignes.variante.produit', 'lignes.variante.valeurs.option',
             ]);
 
-        $recherche = trim((string) ($filters['recherche'] ?? ''));
-        if ($recherche !== '') {
-            $like = '%'.$recherche.'%';
-            // Regroupée : la recherche ne doit jamais élargir le périmètre.
-            $query->where(fn (Builder $q) => $q
-                ->where('numero', 'like', $like)
-                ->orWhere('vehicule_immatriculation', 'like', $like)
-                ->orWhere('proprietaire_nom', 'like', $like)
-                ->orWhere('site_beneficiaire_nom', 'like', $like)
-                ->orWhereHas('vehicule', fn (Builder $q) => $q->where('immatriculation', 'like', $like)->orWhere('nom_vehicule', 'like', $like))
-                ->orWhereHas('lignes', fn (Builder $q) => $q->where('libelle_snapshot', 'like', $like)->orWhere('numero_serie', 'like', $like)
-                    ->orWhereHas('variante.produit', fn (Builder $q) => $q->where('nom', 'like', $like))));
-        }
+        RechercheSorties::appliquer($query, (string) ($filters['recherche'] ?? ''));
 
         $periode->appliquer($query, 'date_intervention', colonneDate: true);
 

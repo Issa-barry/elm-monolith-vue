@@ -97,9 +97,18 @@ class ClotureAutomatiqueTransfertTest extends TestCase
 
     // ── Conditions de clôture (TRL-026, TRL-028) ──────────────────────────────
 
-    public function test_sans_commission_ni_ecart_l_approbation_cloture(): void
+    /** Sans produit Fabricable ni écart, l'accord est automatique et la clôture suit (TRL-024, TRL-026). */
+    public function test_sans_fabricable_ni_ecart_la_reception_cloture_sans_approbation(): void
     {
         $transfert = $this->recu(30, 'materiel');
+
+        $this->assertSame('accord', $transfert->validation_reception);
+        $this->assertSame(StatutTransfert::CLOTURE, $transfert->statut);
+    }
+
+    public function test_sans_commission_l_approbation_d_un_ecart_documente_cloture(): void
+    {
+        $transfert = $this->recu(28, 'materiel', 'deterioration');
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->statut);
 
         $this->approuver($transfert)->assertSessionHasNoErrors();
@@ -117,7 +126,7 @@ class ClotureAutomatiqueTransfertTest extends TestCase
 
     public function test_un_refus_ne_cloture_jamais(): void
     {
-        $transfert = $this->recu(30, 'materiel');
+        $transfert = $this->recu(28, 'materiel', 'deterioration');
 
         $this->post("/backoffice/logistique/{$transfert->id}/validation-reception", ['decision' => 'refus', 'motif' => 'À revoir'])
             ->assertSessionHasNoErrors();
@@ -143,6 +152,22 @@ class ClotureAutomatiqueTransfertTest extends TestCase
         // L'annulation d'un versement laisse le transfert clôturé.
         $this->verser($part, 0);
         $this->assertSame(StatutTransfert::CLOTURE, $transfert->fresh()->statut);
+    }
+
+    /** ADR 0084, critère 12 : stock déplacé, aucune commission ni alerte malgré un barème actif. */
+    public function test_un_produit_fabricable_hors_flotte_ne_genere_aucune_commission_et_se_cloture(): void
+    {
+        $this->bareme($this->equipe, $this->livreur);
+        $transfert = $this->enChargement('fabricable');
+        $transfert->update(['mode_transport' => 'autre', 'vehicule_id' => null, 'equipe_livraison_id' => null, 'transporteur_nom' => 'Porteur']);
+        TransfertLogistiqueService::avancerStatut($transfert->fresh());
+        $this->receptionner($transfert->fresh(), 30);
+
+        $this->approuver($transfert->fresh())->assertSessionHasNoErrors();
+
+        $this->assertSame(0, CommissionEnveloppePart::count());
+        $this->assertSame(StatutTransfert::CLOTURE, $transfert->fresh()->statut);
+        $this->assertCount(0, app(CommissionMonitoringService::class)->anomalies($this->org->id));
     }
 
     public function test_une_commission_en_erreur_bloque_jusqu_a_sa_relance_et_son_versement(): void

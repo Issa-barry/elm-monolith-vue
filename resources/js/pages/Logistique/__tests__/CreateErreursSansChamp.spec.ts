@@ -13,6 +13,15 @@ vi.mock('@inertiajs/vue3', () => ({
     useForm: (donnees: Record<string, unknown>) =>
         reactive({
             ...donnees,
+            data() {
+                return Object.fromEntries(
+                    Object.keys(donnees).map((c) => [
+                        c,
+                        (this as Record<string, unknown>)[c],
+                    ]),
+                );
+            },
+            clearErrors: vi.fn(),
             errors: formulaire.erreurs,
             processing: false,
             post: vi.fn(),
@@ -32,29 +41,50 @@ const monter = () =>
                 { id: 2, nom: 'Matoto' },
             ],
             vehicules: [],
-            equipes: [],
+            modes_transport: [
+                { value: 'flotte', label: 'Véhicule de la flotte' },
+                { value: 'autre', label: 'Autre moyen de transport' },
+            ],
             produits: [
                 {
-                    id: 1,
+                    id: 11,
+                    produit_id: 1,
                     nom: 'Pack de 6',
                     categorie_id: null,
-                    gere_stock: false,
-                    stocks_par_site: {},
+                    fabricable: true,
+                    poids_kg: null,
+                    volume_m3: null,
+                    stocks_par_site: { 1: 100 },
                 },
             ],
             transfert: {
                 id: 9,
                 site_destination_id: 2,
                 vehicule_id: null,
-                equipe_livraison_id: null,
+                mode_transport: null,
+                transporteur_nom: null,
+                transporteur_telephone: null,
+                transport_reference: null,
                 date_depart_prevue: '2027-01-05',
                 date_arrivee_prevue: '2027-01-06',
                 notes: null,
-                lignes: [{ produit_id: 1, quantite_demandee: 5, notes: '' }],
+                lignes: [
+                    {
+                        produit_id: 1,
+                        variante_id: 11,
+                        quantite_demandee: 5,
+                        notes: '',
+                    },
+                ],
             },
         } as never,
         global: {
-            stubs: { AutoComplete: true, Dropdown: true, InputNumber: true },
+            stubs: {
+                AutoComplete: true,
+                RadioButton: true,
+                Dropdown: true,
+                InputNumber: true,
+            },
         },
     });
 

@@ -9,6 +9,7 @@ use App\Enums\CommissionMotifNonGeneration;
 use App\Enums\DeclencheurCommissionLogistique;
 use App\Enums\DeclencheurCommissionVente;
 use App\Enums\ModeRemiseGrossiste;
+use App\Enums\ModeTransportTransfert;
 use App\Enums\NatureOperation;
 use App\Enums\StatutCommandeVente;
 use App\Enums\StatutCommission;
@@ -193,6 +194,8 @@ class CommissionMonitoringService
             ->where('organization_id', $organizationId)
             ->where('created_at', '>=', $depuis)
             ->whereNotIn('statut', [StatutTransfert::ANNULE->value, StatutTransfert::RETOURNE->value])
+            // Transport hors flotte : aucune commission n'est attendue (ADR 0084, section 6).
+            ->where(fn (Builder $q) => $q->whereNull('mode_transport')->orWhere('mode_transport', '!=', ModeTransportTransfert::AUTRE->value))
             ->when(
                 $declencheurLogistique === DeclencheurCommissionLogistique::RECEPTION_EFFECTUEE,
                 fn (Builder $q) => $q->where('validation_reception', 'accord'),

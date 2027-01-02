@@ -24,6 +24,8 @@ interface Variante {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     is_active: boolean;
     media_id?: string | null;
     image_url?: string | null;
@@ -68,6 +70,8 @@ const form = useForm({
     prix_vente: null as number | null,
     prix_achat: null as number | null,
     cout: null as number | null,
+    poids_kg: null as number | null,
+    volume_m3: null as number | null,
     is_active: true,
     media_id: null as string | null,
 });
@@ -84,6 +88,8 @@ watch(
         form.prix_vente = v.prix_vente;
         form.prix_achat = v.prix_achat;
         form.cout = v.cout;
+        form.poids_kg = v.poids_kg ?? null;
+        form.volume_m3 = v.volume_m3 ?? null;
         form.is_active = v.is_active;
         form.media_id = v.media_id ?? null;
     },
@@ -338,6 +344,52 @@ function submit() {
                         class="w-full"
                         input-class="w-full"
                     />
+                </div>
+
+                <!-- Mesures par unité de stock, emballage compris (ADR 0084, TRL-013) -->
+                <div>
+                    <Label for="variante-poids" class="mb-1.5"
+                        >Poids unitaire, emballage compris (kg)</Label
+                    >
+                    <InputNumber
+                        input-id="variante-poids"
+                        v-model="form.poids_kg"
+                        :min="0"
+                        :max="999999"
+                        :max-fraction-digits="3"
+                        locale="fr-FR"
+                        class="w-full"
+                        input-class="w-full"
+                        :invalid="!!form.errors.poids_kg"
+                    />
+                    <p
+                        v-if="form.errors.poids_kg"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ form.errors.poids_kg }}
+                    </p>
+                </div>
+                <div>
+                    <Label for="variante-volume" class="mb-1.5"
+                        >Volume unitaire, emballage compris (m³)</Label
+                    >
+                    <InputNumber
+                        input-id="variante-volume"
+                        v-model="form.volume_m3"
+                        :min="0"
+                        :max="9999"
+                        :max-fraction-digits="5"
+                        locale="fr-FR"
+                        class="w-full"
+                        input-class="w-full"
+                        :invalid="!!form.errors.volume_m3"
+                    />
+                    <p
+                        v-if="form.errors.volume_m3"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ form.errors.volume_m3 }}
+                    </p>
                 </div>
             </div>
 

@@ -8281,6 +8281,12 @@
                             "null"
                         ]
                     },
+                    "produit_libelle": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
                     "variante_libelle": {
                         "type": [
                             "string",
@@ -8352,6 +8358,7 @@
                     "id",
                     "variante_id",
                     "produit_nom",
+                    "produit_libelle",
                     "variante_libelle",
                     "sku",
                     "produit_image_url",
@@ -8510,6 +8517,38 @@
                             "nom"
                         ]
                     },
+                    "mode_transport": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Moyen de transport et contr\u00f4le de la charge totale fig\u00e9 au d\u00e9part (ADR 0084, lot 2)."
+                    },
+                    "transporteur_nom": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "transporteur_telephone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "transport_reference": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "controle_charge": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {}
+                    },
                     "date_depart_prevue": {
                         "type": [
                             "string",
@@ -8578,6 +8617,12 @@
                                             "type": "string"
                                         },
                                         "produit_nom": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "produit_libelle": {
                                             "type": [
                                                 "string",
                                                 "null"
@@ -8664,6 +8709,7 @@
                                         "id",
                                         "variante_id",
                                         "produit_nom",
+                                        "produit_libelle",
                                         "variante_libelle",
                                         "sku",
                                         "produit_image_url",
@@ -8791,6 +8837,11 @@
                     "statut_color",
                     "site_source",
                     "site_destination",
+                    "mode_transport",
+                    "transporteur_nom",
+                    "transporteur_telephone",
+                    "transport_reference",
+                    "controle_charge",
                     "date_depart_prevue",
                     "date_depart_reelle",
                     "date_arrivee_prevue",

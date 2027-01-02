@@ -123,6 +123,8 @@ class VehiculeController extends Controller
             // Capacités maximales de chargement, propres à CE véhicule (aucun héritage depuis
             // le type — cf. VehiculeCapaciteService).
             'capacites' => $this->vehiculeCapaciteService->capacitesParCategorieAvecNoms($v),
+            'charge_utile_kg' => $v->charge_utile_kg,
+            'volume_utile_m3' => $v->volume_utile_m3,
             // Catégories exigeant une capacité pour être vendues, absentes de ce véhicule (ADR 0042).
             'capacites_manquantes' => $this->vehiculeCapaciteService->capacitesObligatoiresManquantes($v),
             'site_id' => $v->site_id,
@@ -1192,6 +1194,9 @@ class VehiculeController extends Controller
                 'distinct',
             ],
             'capacites.*.capacite_max' => 'required|integer|min:1|max:99999',
+            // Charge totale (ADR 0084, TRL-012) : vide = non contrôlée, jamais zéro.
+            'charge_utile_kg' => 'nullable|numeric|decimal:0,3|gt:0|max:999999',
+            'volume_utile_m3' => 'nullable|numeric|decimal:0,5|gt:0|max:9999',
         ];
     }
 
@@ -1286,6 +1291,8 @@ class VehiculeController extends Controller
             'capacites.*.categorie_id.distinct' => 'Chaque catégorie ne peut avoir qu\'une seule ligne de capacité.',
             'capacites.*.capacite_max.required' => 'La capacité est obligatoire.',
             'capacites.*.capacite_max.min' => 'La capacité doit être supérieure à 0.',
+            'charge_utile_kg.gt' => 'La charge utile doit être supérieure à 0. Laissez le champ vide pour ne pas la contrôler.',
+            'volume_utile_m3.gt' => 'Le volume utile doit être supérieur à 0. Laissez le champ vide pour ne pas le contrôler.',
         ];
     }
 }

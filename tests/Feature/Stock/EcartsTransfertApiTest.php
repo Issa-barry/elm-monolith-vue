@@ -69,7 +69,7 @@ class EcartsTransfertApiTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Bidon'])->variantePrincipale()->first()->id;
+        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Bidon', 'type' => 'fabricable'])->variantePrincipale()->first()->id;
         foreach ([[$this->source, 1000], [$this->destination, 0]] as [$site, $quantite]) {
             VarianteStock::create([
                 'organization_id' => $this->org->id,

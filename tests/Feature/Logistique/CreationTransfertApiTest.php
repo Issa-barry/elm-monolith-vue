@@ -104,6 +104,28 @@ class CreationTransfertApiTest extends TestCase
         $this->creer(quantite: 50)->assertCreated();
     }
 
+    public function test_la_charge_totale_est_refusee_comme_sur_le_web(): void
+    {
+        $this->vehicule->update(['charge_utile_kg' => 1000]);
+        $this->produit->variantePrincipale()->first()->update(['poids_kg' => 15]);
+
+        $reponse = $this->creer(quantite: 70);
+        $this->assertRefusee($reponse, 'lignes');
+        $this->assertStringContainsString('dépassement de 50 kg', $reponse->json('errors.lignes.0'));
+
+        $this->creer(quantite: 66)->assertCreated();
+    }
+
+    public function test_un_transport_hors_flotte_se_cree_par_l_api(): void
+    {
+        $this->assertRefusee($this->creer(extra: ['mode_transport' => 'autre', 'vehicule_id' => null]), 'transporteur_nom');
+
+        $this->creer(extra: ['mode_transport' => 'autre', 'vehicule_id' => null, 'transporteur_nom' => 'Porteur'])->assertCreated();
+        $transfert = TransfertLogistique::sole();
+        $this->assertNull($transfert->vehicule_id);
+        $this->assertSame('Porteur', $transfert->transporteur_nom);
+    }
+
     public function test_un_vehicule_non_autorise_pour_la_logistique_est_refuse(): void
     {
         $this->vehicule->update(['livraison_logistique' => false]);

@@ -4,7 +4,10 @@ namespace App\Services;
 
 use App\Models\Categorie;
 use App\Models\Produit;
+use App\Models\ProduitVariante;
 use App\Models\Vehicule;
+use App\Support\Vehicules\ControleChargeTotale;
+use App\Support\Vehicules\MesureCharge;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +40,10 @@ use Illuminate\Validation\ValidationException;
  * être VENDUE avec un véhicule que si ce véhicule a une capacité configurée pour elle — l'absence
  * de plafond n'y vaut plus « illimité » mais « vente refusée ». Les transferts logistiques ne sont
  * pas concernés (l'appelant décide via `$exigerCapaciteObligatoire`).
+ *
+ * Second niveau (ADR 0084, TRL-012 à TRL-018) : charge totale du véhicule, en poids et en volume,
+ * cf. chargeTotale(). Réservé aux transferts de la flotte : ni la vente, ni la distribution, ni le PDV
+ * ne l'appellent.
  */
 class VehiculeCapaciteService
 {
@@ -152,6 +159,63 @@ class VehiculeCapaciteService
                 ]);
             }
         }
+    }
+
+    /**
+     * Charge totale du véhicule pour un ou plusieurs documents chargés ensemble : somme de quantité ×
+     * mesure unitaire, sur toutes les lignes. Une limite absente n'est pas contrôlée et ne vaut jamais
+     * zéro ; une mesure absente n'est jamais déduite, le total connu reste calculé (TRL-015).
+     *
+     * @param  iterable<iterable<array{variante_id: string, quantite: int}>>  $documents
+     */
+    public function chargeTotale(Vehicule $vehicule, iterable $documents): ControleChargeTotale
+    {
+        $quantites = [];
+        foreach ($documents as $lignes) {
+            foreach ($lignes as $ligne) {
+                if ((int) $ligne['quantite'] > 0) {
+                    $quantites[$ligne['variante_id']] = ($quantites[$ligne['variante_id']] ?? 0) + (int) $ligne['quantite'];
+                }
+            }
+        }
+
+        $limites = [
+            MesureCharge::POIDS => MesureCharge::enUnites(MesureCharge::POIDS, $vehicule->charge_utile_kg),
+            MesureCharge::VOLUME => MesureCharge::enUnites(MesureCharge::VOLUME, $vehicule->volume_utile_m3),
+        ];
+        $colonnes = [MesureCharge::POIDS => 'poids_kg', MesureCharge::VOLUME => 'volume_m3'];
+        $totaux = [MesureCharge::POIDS => 0, MesureCharge::VOLUME => 0];
+        $complets = [MesureCharge::POIDS => true, MesureCharge::VOLUME => true];
+        $manquants = [];
+
+        $variantes = ProduitVariante::withTrashed()->with('produit')->whereIn('id', array_keys($quantites))->get();
+        foreach ($variantes as $variante) {
+            $absentes = [];
+            foreach ($colonnes as $mesure => $colonne) {
+                $unitaire = MesureCharge::enUnites($mesure, $variante->{$colonne});
+                if ($unitaire !== null) {
+                    $totaux[$mesure] += $unitaire * $quantites[$variante->id];
+
+                    continue;
+                }
+
+                $complets[$mesure] = false;
+                if ($limites[$mesure] !== null) {
+                    $absentes[] = $mesure;
+                }
+            }
+
+            if ($absentes !== []) {
+                $manquants[] = ['produit' => $variante->designation, 'mesures' => $absentes];
+            }
+        }
+
+        return new ControleChargeTotale(
+            $vehicule->nom_vehicule,
+            new MesureCharge(MesureCharge::POIDS, $totaux[MesureCharge::POIDS], $limites[MesureCharge::POIDS], $complets[MesureCharge::POIDS]),
+            new MesureCharge(MesureCharge::VOLUME, $totaux[MesureCharge::VOLUME], $limites[MesureCharge::VOLUME], $complets[MesureCharge::VOLUME]),
+            $manquants,
+        );
     }
 
     /**

@@ -44,6 +44,7 @@ class EditLogistiqueParametrageController extends Controller
         return Inertia::render('settings/Logistique', [
             'declencheur_commission_logistique' => Parametre::getDeclencheurCommissionLogistique($orgId)->value,
             'approbation_reception_logistique_obligatoire' => Parametre::isApprobationReceptionLogistiqueObligatoire($orgId),
+            'mesures_transfert_exigees' => Parametre::isMesuresTransfertExigees($orgId),
             'declencheurs_commission_logistique_options' => DeclencheurCommissionLogistique::options(),
             'sites' => $sites,
         ]);

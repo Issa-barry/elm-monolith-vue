@@ -127,13 +127,6 @@ final class ClotureTransfertService
 
         // Aucune tentative alors que des produits ouvrent droit à commission (déclencheur changé
         // entre le départ et l'approbation) : la commission manque, le transfert reste ouvert.
-        return $enveloppes->isNotEmpty() || $transfert->commission !== null || ! self::aDesLignesEligibles($transfert);
-    }
-
-    private static function aDesLignesEligibles(TransfertLogistique $transfert): bool
-    {
-        $transfert->loadMissing('lignes.variante.produit.produitType');
-
-        return EligibiliteCommissionTransfert::repartir($transfert->lignes)['eligibles']->isNotEmpty();
+        return $enveloppes->isNotEmpty() || $transfert->commission !== null || ! EligibiliteCommissionTransfert::commissionAttendue($transfert);
     }
 }

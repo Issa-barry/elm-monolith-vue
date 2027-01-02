@@ -72,6 +72,8 @@ interface Variante {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     is_default: boolean;
     is_active: boolean;
     options: VarianteOption[];
@@ -117,6 +119,8 @@ interface Produit {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     qte_stock: number | null;
     nombre_sites_alerte_active: number;
     nombre_sites_stock: number;

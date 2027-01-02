@@ -23,6 +23,8 @@ jamais remis en stock (ADR 0032) : le site source perd le chargé, la destinatio
   réception sans invalidation n'écrit rien.
 - **TRF-STOCK-002** — Invalider une réception annule son ENTRÉE par un contre-mouvement (le
   mouvement d'origine reste au journal, marqué annulé) et remet le transfert en Livraison en cours.
+  Sans produit Fabricable ni écart, la réception est accordée et clôturée aussitôt (ADR 0084,
+  TRL-024) : elle ne s'invalide plus.
 - **TRF-STOCK-003** — La réception saisie ensuite entre en stock pour la nouvelle quantité reçue,
   autant de fois que la réception est invalidée puis ressaisie.
 - **TRF-STOCK-004** — Le journal distingue ces passages par le rang `occurrence` (0 pour le

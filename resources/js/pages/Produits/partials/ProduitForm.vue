@@ -93,6 +93,8 @@ interface Variante {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     is_default: boolean;
     is_active: boolean;
     options: VarianteGroupee['options'];
@@ -115,6 +117,8 @@ interface FormData {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     // DISPONIBILITÉ — notion INDÉPENDANTE de l'alerte (cf. docblock StockStatutService côté
     // serveur) : "tous" = ce produit est vendu/géré partout (défaut) ; "selection" = seulement
     // sur les sites listés dans sites_disponibles. Un site non disponible n'a jamais de rupture
@@ -1174,6 +1178,57 @@ const depasseLimiteVariantes = computed(
                         class="w-full"
                         input-class="w-full"
                     />
+                </div>
+                <!-- Mesures par unité de stock, emballage compris (ADR 0084, TRL-013) -->
+                <div v-if="typeHasStock">
+                    <Label for="poids_kg" class="mb-1.5"
+                        >Poids unitaire, emballage compris (kg)</Label
+                    >
+                    <InputNumber
+                        input-id="poids_kg"
+                        :model-value="form.poids_kg ?? null"
+                        :min="0"
+                        :max="999999"
+                        :max-fraction-digits="3"
+                        locale="fr-FR"
+                        class="w-full"
+                        input-class="w-full"
+                        :invalid="!!errors.poids_kg"
+                        @update:model-value="
+                            $emit('update:form', { ...form, poids_kg: $event })
+                        "
+                    />
+                    <p
+                        v-if="errors.poids_kg"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ errors.poids_kg }}
+                    </p>
+                </div>
+                <div v-if="typeHasStock">
+                    <Label for="volume_m3" class="mb-1.5"
+                        >Volume unitaire, emballage compris (m³)</Label
+                    >
+                    <InputNumber
+                        input-id="volume_m3"
+                        :model-value="form.volume_m3 ?? null"
+                        :min="0"
+                        :max="9999"
+                        :max-fraction-digits="5"
+                        locale="fr-FR"
+                        class="w-full"
+                        input-class="w-full"
+                        :invalid="!!errors.volume_m3"
+                        @update:model-value="
+                            $emit('update:form', { ...form, volume_m3: $event })
+                        "
+                    />
+                    <p
+                        v-if="errors.volume_m3"
+                        class="mt-1 text-xs text-destructive"
+                    >
+                        {{ errors.volume_m3 }}
+                    </p>
                 </div>
             </div>
 

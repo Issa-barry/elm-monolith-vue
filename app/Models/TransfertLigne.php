@@ -18,6 +18,7 @@ class TransfertLigne extends Model
     protected $fillable = [
         'transfert_logistique_id',
         'variante_id',
+        'produit_libelle',
         'quantite_demandee',
         'quantite_chargee',
         'motif_ecart_chargement',
@@ -54,6 +55,15 @@ class TransfertLigne extends Model
     }
 
     // ── Accessors ─────────────────────────────────────────────────────────────
+
+    /**
+     * Produit affiché et tracé : libellé figé à la demande (ADR 0084, TRL-002), ou nom actuel du
+     * produit pour une ligne créée avant cette règle.
+     */
+    public function getDesignationAttribute(): string
+    {
+        return $this->produit_libelle ?? $this->variante?->produit?->nom ?? 'Produit';
+    }
 
     /**
      * Écart numérique : reçu + retourné − chargé (null si données incomplètes). La marchandise

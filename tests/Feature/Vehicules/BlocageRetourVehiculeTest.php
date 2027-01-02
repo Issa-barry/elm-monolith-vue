@@ -8,6 +8,7 @@ use App\Features\ModuleFeature;
 use App\Models\Categorie;
 use App\Models\CommandeVente;
 use App\Models\CommandeVenteRetour;
+use App\Models\EquipeLivraison;
 use App\Models\Organization;
 use App\Models\Parametre;
 use App\Models\Produit;
@@ -257,6 +258,8 @@ class BlocageRetourVehiculeTest extends TestCase
             'is_active' => true,
         ]);
         $vehicule->capacites()->create(['organization_id' => $this->org->id, 'categorie_id' => $this->categorie->id, 'capacite_max' => 99999]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
 
         return $vehicule;
     }

@@ -26,6 +26,9 @@ class Vehicule extends Model
         'type_vehicule_id',
         'capacite_packs',
         'capacite_bouteilles',
+        // Limites de la charge totale (ADR 0084, TRL-012) : absentes = non contrôlées, jamais zéro.
+        'charge_utile_kg',
+        'volume_utile_m3',
         'derogation_impayes_autorisee',
         'seuil_derogation_impayes',
         'proprietaire_id',
@@ -86,6 +89,8 @@ class Vehicule extends Model
             'livraison_grossiste' => 'boolean',
             'capacite_packs' => 'integer',
             'capacite_bouteilles' => 'integer',
+            'charge_utile_kg' => 'float',
+            'volume_utile_m3' => 'float',
             'derogation_impayes_autorisee' => 'boolean',
             'seuil_derogation_impayes' => 'integer',
         ];

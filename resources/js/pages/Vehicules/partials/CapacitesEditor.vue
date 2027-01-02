@@ -29,10 +29,17 @@ export interface CapaciteRow {
 const props = defineProps<{
     modelValue: CapaciteRow[];
     categoriesProduit: CategorieOption[];
+    /** Charge totale (ADR 0084, TRL-012) : null = non contrôlée, jamais zéro. */
+    chargeUtileKg?: number | null;
+    volumeUtileM3?: number | null;
     errors?: Record<string, string>;
 }>();
 
-const emit = defineEmits<{ 'update:modelValue': [CapaciteRow[]] }>();
+const emit = defineEmits<{
+    'update:modelValue': [CapaciteRow[]];
+    'update:chargeUtileKg': [number | null];
+    'update:volumeUtileM3': [number | null];
+}>();
 
 function errorFor(
     index: number,
@@ -199,5 +206,58 @@ function removeRow(index: number): void {
         >
             Toutes les catégories ont déjà une ligne de capacité définie.
         </p>
+
+        <div class="mt-5 grid gap-4 border-t pt-4 sm:grid-cols-2">
+            <div>
+                <Label for="charge-utile" class="mb-1.5"
+                    >Charge utile (kg)</Label
+                >
+                <InputNumber
+                    input-id="charge-utile"
+                    :model-value="chargeUtileKg ?? null"
+                    :min="0"
+                    :max="999999"
+                    :max-fraction-digits="3"
+                    locale="fr-FR"
+                    class="w-full"
+                    input-class="w-full"
+                    :invalid="!!errors?.charge_utile_kg"
+                    @update:model-value="emit('update:chargeUtileKg', $event)"
+                />
+                <p
+                    v-if="errors?.charge_utile_kg"
+                    class="mt-1 text-xs text-destructive"
+                >
+                    {{ errors.charge_utile_kg }}
+                </p>
+            </div>
+            <div>
+                <Label for="volume-utile" class="mb-1.5"
+                    >Volume utile (m³)</Label
+                >
+                <InputNumber
+                    input-id="volume-utile"
+                    :model-value="volumeUtileM3 ?? null"
+                    :min="0"
+                    :max="9999"
+                    :max-fraction-digits="5"
+                    locale="fr-FR"
+                    class="w-full"
+                    input-class="w-full"
+                    :invalid="!!errors?.volume_utile_m3"
+                    @update:model-value="emit('update:volumeUtileM3', $event)"
+                />
+                <p
+                    v-if="errors?.volume_utile_m3"
+                    class="mt-1 text-xs text-destructive"
+                >
+                    {{ errors.volume_utile_m3 }}
+                </p>
+            </div>
+            <p class="text-xs text-muted-foreground sm:col-span-2">
+                Limites du chargement complet, toutes catégories réunies,
+                contrôlées pour les transferts entre sites. Vide = non contrôlé.
+            </p>
+        </div>
     </div>
 </template>

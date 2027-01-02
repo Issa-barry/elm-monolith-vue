@@ -15,8 +15,8 @@ puis une réception au site destinataire.
 **Création fermée.** Le transfert logistique devient l'unique circuit de transfert entre sites. Les
 transferts de stock déjà créés se consultent, se terminent ou s'annulent normalement ; aucun nouveau
 ne peut être créé. L'accès complet sera retiré au lot 5 de l'ADR 0084. Recensement des transferts à
-terminer : [transferts-recensement-adr-0084.md](transferts-recensement-adr-0084.md). Jusqu'au lot 2, un
-produit non fabriqué n'a donc plus de circuit de transfert entre sites.
+terminer : [transferts-recensement-adr-0084.md](transferts-recensement-adr-0084.md). Depuis le
+lot 2, un produit non fabriqué se transfère par ce circuit, avec ou sans véhicule de la flotte.
 
 Les transferts de stock **ne dépendent pas** de l'activation du circuit des sorties (décision du
 19/12/2026) : ils sont disponibles dès que les rôles ont les permissions.

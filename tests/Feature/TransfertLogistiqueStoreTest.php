@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Features\ModuleFeature;
+use App\Models\EquipeLivraison;
 use App\Models\Organization;
 use App\Models\Produit;
 use App\Models\Site;
@@ -64,12 +65,16 @@ class TransfertLogistiqueStoreTest extends TestCase
 
     private function makeVehicule(Organization $org, bool $livraisonLogistique = true): Vehicule
     {
-        return Vehicule::factory()->create([
+        $vehicule = Vehicule::factory()->create([
             'organization_id' => $org->id,
             'livraison_vente' => ! $livraisonLogistique,
             'livraison_logistique' => $livraisonLogistique,
             'is_active' => true,
         ]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $org->id, 'vehicule_id' => $vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
+
+        return $vehicule;
     }
 
     private function makeProduit(Organization $org): Produit

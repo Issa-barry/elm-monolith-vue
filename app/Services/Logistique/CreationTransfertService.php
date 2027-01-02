@@ -11,21 +11,25 @@ use App\Models\Vehicule;
 use App\Services\Commission\CommissionPartageLivraisonCategorieChecker;
 use App\Services\TransfertActiviteService;
 use App\Services\TransfertLogistiqueService;
-use App\Services\VehiculeCapaciteService;
 use App\Services\Vehicules\BlocageChargementVehiculeService;
 use App\Support\Commission\EligibiliteCommissionTransfert;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Création d'un transfert, commune au web et à l'API (ADR 0084, section 8) : véhicule non bloqué,
- * capacité par catégorie, partage de commission, variantes, stock disponible au site de départ, trace
- * et notification de l'équipe. La modification web réutilise les mêmes contrôles.
+ * Création et modification d'un transfert, communes au web et à l'API (ADR 0084, section 8) : moyen de
+ * transport, véhicule non bloqué, capacité à deux niveaux, partage de commission, variantes, stock
+ * disponible au site de départ, trace et notification de l'équipe.
  */
 final class CreationTransfertService
 {
-    public function __construct(private readonly VehiculeCapaciteService $capacites) {}
+    public function __construct(
+        private readonly TransportTransfertService $transports,
+        private readonly ControleChargeTransfertService $charges,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data  données validées, site de départ compris
@@ -34,28 +38,30 @@ final class CreationTransfertService
      */
     public function creer(string $orgId, array $data): TransfertLogistique
     {
-        BlocageChargementVehiculeService::exigerChargeable($orgId, $data['vehicule_id'] ?? null);
-        $this->verifierCapacite($data);
-        $this->verifierPartageLivraison($data, $orgId);
+        ['transport' => $transport, 'vehicule' => $vehicule] = $this->transports->resoudre($orgId, $data);
+        $lignes = $this->lignes($orgId, $data['lignes']);
 
-        $transfert = DB::transaction(function () use ($orgId, $data) {
-            // Lignes et stock contrôlés avant toute création.
-            $lignes = $this->lignesControlees($data['site_source_id'], $data['lignes']);
+        if ($vehicule !== null) {
+            BlocageChargementVehiculeService::exigerChargeable($orgId, $vehicule->id);
+            $this->charges->exigerAffectation($vehicule, $lignes);
+            $this->verifierPartageLivraison(['vehicule_id' => $vehicule->id, 'lignes' => $lignes], $orgId);
+        }
+
+        $transfert = DB::transaction(function () use ($orgId, $data, $transport, $lignes) {
+            // Stock contrôlé avant toute création.
+            $this->exigerStock($data['site_source_id'], $lignes);
 
             $transfert = TransfertLogistique::create([
                 'organization_id' => $orgId,
                 'site_source_id' => $data['site_source_id'],
                 'site_destination_id' => $data['site_destination_id'],
-                'vehicule_id' => $data['vehicule_id'] ?? null,
-                'equipe_livraison_id' => $data['equipe_livraison_id'] ?? null,
+                ...$transport,
                 'date_depart_prevue' => $data['date_depart_prevue'] ?? null,
                 'date_arrivee_prevue' => $data['date_arrivee_prevue'] ?? null,
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            foreach ($lignes as $ligne) {
-                $transfert->lignes()->create($ligne);
-            }
+            $this->enregistrerLignes($transfert, $lignes);
 
             TransfertActiviteService::log($transfert, 'creation');
 
@@ -70,53 +76,105 @@ final class CreationTransfertService
     }
 
     /**
-     * Lignes prêtes à enregistrer : variante résolue, une seule ligne par variante, stock disponible
-     * au site de départ.
+     * Modification d'un brouillon (TRL-003) : mêmes contrôles que la création ; le site de départ ne
+     * change jamais. Le partage de commission n'est revu que si le véhicule change.
      *
-     * @param  array<int, array<string, mixed>>  $lignes
-     * @return list<array{variante_id: string, quantite_demandee: int, notes: ?string}>
+     * @param  array<string, mixed>  $data  données validées
      *
      * @throws ValidationException
      */
-    public function lignesControlees(string $siteSourceId, array $lignes): array
+    public function modifier(TransfertLogistique $transfert, array $data): void
     {
-        $parVariante = [];
+        $orgId = $transfert->organization_id;
+        ['transport' => $transport, 'vehicule' => $vehicule] = $this->transports->resoudre($orgId, $data);
+        $lignes = $this->lignes($orgId, $data['lignes']);
+
+        if ($vehicule !== null) {
+            BlocageChargementVehiculeService::exigerChargeable($orgId, $vehicule->id);
+            $this->charges->exigerAffectation($vehicule, $lignes);
+            if ($vehicule->id !== $transfert->vehicule_id) {
+                $this->verifierPartageLivraison(['vehicule_id' => $vehicule->id, 'lignes' => $lignes], $orgId);
+            }
+        }
+
+        DB::transaction(function () use ($transfert, $data, $transport, $lignes) {
+            $verrouille = TransfertLogistique::whereKey($transfert->getKey())->lockForUpdate()->firstOrFail();
+            if (! $verrouille->isEditable()) {
+                throw ValidationException::withMessages(['lignes' => 'Ce transfert n\'est plus en brouillon : il ne peut plus être modifié. Actualisez la page.']);
+            }
+
+            // Stock contrôlé avant toute modification, comme à la création.
+            $this->exigerStock($verrouille->site_source_id, $lignes);
+
+            $verrouille->update([
+                'site_destination_id' => $data['site_destination_id'],
+                ...$transport,
+                'date_depart_prevue' => $data['date_depart_prevue'] ?? null,
+                'date_arrivee_prevue' => $data['date_arrivee_prevue'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $verrouille->lignes()->delete();
+            $this->enregistrerLignes($verrouille, $lignes);
+        });
+
+        $transfert->refresh();
+    }
+
+    /**
+     * Lignes résolues : variante précise d'un produit géré en stock, une seule fois par transfert
+     * (TRL-001, TRL-002), avec le libellé du produit à figer.
+     *
+     * @param  array<int, array<string, mixed>>  $lignes
+     * @return list<array{produit_id: string, variante_id: string, produit_libelle: string, quantite_demandee: int, notes: ?string}>
+     *
+     * @throws ValidationException
+     */
+    private function lignes(string $orgId, array $lignes): array
+    {
+        $resolues = [];
         foreach ($lignes as $ligne) {
-            $variante = $this->variante($ligne);
-            $parVariante[$variante->id] ??= [
+            $variante = $this->variante($orgId, $ligne);
+            if (isset($resolues[$variante->id])) {
+                $this->refuserLigne("« {$variante->designation} » figure sur plusieurs lignes : regroupez la quantité sur une seule ligne.");
+            }
+
+            $resolues[$variante->id] = [
+                'produit_id' => $variante->produit_id,
                 'variante_id' => $variante->id,
+                'produit_libelle' => Str::limit($variante->designation, 497),
                 'quantite_demandee' => (int) $ligne['quantite_demandee'],
                 'notes' => $ligne['notes'] ?? null,
             ];
         }
-        $controlees = array_values($parVariante);
 
+        return array_values($resolues);
+    }
+
+    /**
+     * @param  list<array{variante_id: string, quantite_demandee: int}>  $lignes
+     *
+     * @throws ValidationException
+     */
+    private function exigerStock(string $siteSourceId, array $lignes): void
+    {
         $erreurs = [];
         TransfertLogistiqueService::verifierDisponibiliteLignes(
             $siteSourceId,
-            array_map(fn (array $l) => ['variante_id' => $l['variante_id'], 'quantite' => $l['quantite_demandee']], $controlees),
+            array_map(fn (array $l) => ['variante_id' => $l['variante_id'], 'quantite' => $l['quantite_demandee']], $lignes),
             $erreurs,
         );
 
         if ($erreurs !== []) {
             throw ValidationException::withMessages(['lignes' => $erreurs]);
         }
-
-        return $controlees;
     }
 
-    /**
-     * Même contrôle que la vente web et le PDV, sans exiger un chargement complet : un transfert peut
-     * charger moins que la capacité du véhicule, jamais plus.
-     *
-     * @throws ValidationException
-     */
-    public function verifierCapacite(array $data): void
+    /** @param  list<array<string, mixed>>  $lignes */
+    private function enregistrerLignes(TransfertLogistique $transfert, array $lignes): void
     {
-        $vehicule = Vehicule::query()->find($data['vehicule_id'] ?? null);
-
-        if ($vehicule !== null) {
-            $this->capacites->verifier($vehicule, $data['lignes'] ?? [], 'quantite_demandee', false);
+        foreach ($lignes as $ligne) {
+            $transfert->lignes()->create(Arr::except($ligne, 'produit_id'));
         }
     }
 
@@ -158,7 +216,7 @@ final class CreationTransfertService
 
         throw ValidationException::withMessages([
             'vehicule_id' => sprintf(
-                'Impossible de créer ce transfert : le partage de commission du véhicule %s n\'est pas conforme pour le processus « Transfert logistique ». %s Corrigez la répartition de l\'équipe avant de continuer.',
+                'Impossible d\'utiliser ce véhicule pour ce transfert : le partage de commission du véhicule %s n\'est pas conforme pour le processus « Transfert logistique ». %s Corrigez la répartition de l\'équipe avant de continuer.',
                 $vehicule->nom_vehicule,
                 $nonConformites->map(fn (array $nc) => CommissionPartageLivraisonCategorieChecker::libelleNonConformite($nc))->implode(' '),
             ),
@@ -166,14 +224,14 @@ final class CreationTransfertService
     }
 
     /**
-     * Variante à transférer : celle demandée, ou l'unique variante du produit. Les formulaires ne
-     * proposent encore qu'un choix de produit.
+     * Variante à transférer : celle demandée, ou l'unique variante du produit (application qui n'envoie
+     * encore que le produit).
      *
      * @throws ValidationException
      */
-    private function variante(array $ligne): ProduitVariante
+    private function variante(string $orgId, array $ligne): ProduitVariante
     {
-        $produit = Produit::with(['variantes', 'produitType'])->findOrFail($ligne['produit_id']);
+        $produit = Produit::with(['variantes', 'produitType'])->where('organization_id', $orgId)->findOrFail($ligne['produit_id']);
 
         // Un service ne se transfère pas : il n'a pas de stock (ADR 0084, critère 8).
         if (! $produit->produitType?->gere_stock) {

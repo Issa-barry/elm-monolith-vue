@@ -64,6 +64,8 @@ interface Variante {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     is_default: boolean;
     is_active: boolean;
     options: VarianteOption[];
@@ -86,6 +88,8 @@ interface ProduitData {
     prix_vente: number | null;
     prix_achat: number | null;
     cout: number | null;
+    poids_kg?: number | null;
+    volume_m3?: number | null;
     description: string | null;
     image_url: string | null;
     variantes_count: number;
@@ -164,6 +168,8 @@ const form = useForm({
     prix_vente: props.produit.prix_vente,
     prix_achat: props.produit.prix_achat,
     cout: props.produit.cout,
+    poids_kg: props.produit.poids_kg ?? null,
+    volume_m3: props.produit.volume_m3 ?? null,
     disponibilite_mode: disponibiliteModeInitial,
     sites_disponibles: sitesDisponiblesInitial,
     seuils_site: props.sites.map((s) => ({

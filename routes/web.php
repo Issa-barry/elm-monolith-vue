@@ -178,6 +178,7 @@ use App\Http\Controllers\Logistique\CompenserRegularisationEcartController;
 use App\Http\Controllers\Logistique\ConfirmerArriveeSurplusController;
 use App\Http\Controllers\Logistique\DeciderRegularisationEcartController;
 use App\Http\Controllers\Logistique\EnregistrerRetourTransfertController;
+use App\Http\Controllers\Logistique\ModifierTransportTransfertController;
 use App\Http\Controllers\Logistique\OuvrirEcartReceptionController;
 use App\Http\Controllers\Logistique\OuvrirTransfertRedirigeController;
 use App\Http\Controllers\PackingController;
@@ -1500,6 +1501,8 @@ Route::prefix('backoffice')->group(function () {
             Route::post('logistique/{transfert_logistique}/regularisations/{regularisation}/arrivee', ConfirmerArriveeSurplusController::class)->name('logistique.regularisations.arrivee.store');
 
             // Changement de destination d'un transfert parti (ADR 0077)
+            // Transport du transfert, jusqu'à l'expédition (ADR 0084, TRL-007)
+            Route::put('logistique/{transfert_logistique}/transport', ModifierTransportTransfertController::class)->name('logistique.transport.update');
             Route::post('logistique/{transfert_logistique}/destination', ChangerDestinationTransfertController::class)->name('logistique.destination.update');
 
             // Validation admin de la réception (génère la commission automatiquement)

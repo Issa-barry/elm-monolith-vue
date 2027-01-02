@@ -19,6 +19,10 @@ Le formulaire web ne propose que des produits Fabricable, mais l'API de créatio
 produit de l'organisation. Le client va aussi déplacer du matériel entre ses sites. Or seul le
 produit fini transporté pour la distribution justifie une commission.
 
+> **Mise à jour du 02/01/2027** ([ADR 0084](0084-circuit-unique-de-transfert-entre-sites.md), lot 2) :
+> le formulaire web propose désormais tous les produits gérés en stock. Un transport hors flotte
+> n'ouvre droit à aucune commission. La règle ci-dessous ne change pas.
+
 ## Décision
 
 1. **Éligibilité ligne par ligne, selon le type de produit** : seule une ligne dont le produit est

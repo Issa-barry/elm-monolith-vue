@@ -52,6 +52,8 @@ interface FormData {
     photo: File | null;
     is_active: boolean;
     capacites: CapaciteRow[];
+    charge_utile_kg: number | null;
+    volume_utile_m3: number | null;
     // Dérogation impayés : gérée exclusivement depuis la fiche véhicule (Vehicules/Show.vue),
     // jamais depuis ce formulaire — ces deux champs ne font que transiter tels quels (round-trip)
     // pour ne jamais les écraser lors d'une simple modification d'un autre champ du véhicule.
@@ -517,6 +519,14 @@ function handleSubmit() {
                 :errors="errors as Record<string, string>"
                 @update:model-value="
                     $emit('update:form', { ...form, capacites: $event })
+                "
+                :charge-utile-kg="form.charge_utile_kg"
+                :volume-utile-m3="form.volume_utile_m3"
+                @update:charge-utile-kg="
+                    $emit('update:form', { ...form, charge_utile_kg: $event })
+                "
+                @update:volume-utile-m3="
+                    $emit('update:form', { ...form, volume_utile_m3: $event })
                 "
             />
         </div>

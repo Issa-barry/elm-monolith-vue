@@ -190,6 +190,9 @@ même principe de barème dynamique au transfert logistique interne.
   - Transfert sans aucune ligne Fabricable : aucune enveloppe, aucune alerte « commission
     manquante », aucune anomalie au monitoring. Un transfert Fabricable sans barème reste signalé.
   - Le partage des livreurs n'est exigé à la création que pour les catégories des lignes Fabricable.
+  - **Transport hors flotte** (ADR 0084, lot 2) : aucune commission, pour aucun bénéficiaire, même sur
+    des produits Fabricable ; lignes tracées avec le motif « transport hors flotte », sans anomalie au
+    monitoring.
   - Non rétroactive : les enveloppes déjà générées ne sont ni recalculées ni annulées. Les ventes
     (distribution client et transfert grossiste compris) ne sont pas concernées.
 

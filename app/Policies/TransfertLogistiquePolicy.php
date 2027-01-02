@@ -39,6 +39,15 @@ class TransfertLogistiquePolicy
             && $this->couvreSites($user, $transfert, ['source']);
     }
 
+    /** Organiser le transport (TRL-007), au site de départ et jusqu'à l'expédition. */
+    public function organiserTransport(User $user, TransfertLogistique $transfert): bool
+    {
+        return $user->can('logistique.update')
+            && $this->sameOrganization($user, $transfert)
+            && $transfert->isTransportModifiable()
+            && $this->couvreSites($user, $transfert, ['source']);
+    }
+
     public function delete(User $user, TransfertLogistique $transfert): bool
     {
         return $user->can('logistique.delete')
