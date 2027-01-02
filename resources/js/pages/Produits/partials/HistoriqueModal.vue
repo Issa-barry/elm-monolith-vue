@@ -142,6 +142,8 @@ const FIELD_LABELS: Record<string, string> = {
     prix_achat: "Prix d'achat",
     prix_usine: 'Prix usine',
     cout: 'Coût',
+    poids_kg: 'Poids unitaire (kg)',
+    volume_m3: 'Volume unitaire (m³)',
     qte_stock: 'Stock',
     seuil_alerte_stock: "Seuil d'alerte",
     description: 'Description',

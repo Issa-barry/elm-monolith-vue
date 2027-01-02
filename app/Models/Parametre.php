@@ -172,6 +172,8 @@ class Parametre extends Model
      */
     public const CLE_LOGISTIQUE_APPROBATION_RECEPTION_OBLIGATOIRE = 'logistique_approbation_reception_obligatoire';
 
+    public const CLE_LOGISTIQUE_MESURES_EXIGEES = 'logistique_mesures_produits_exigees';
+
     public const CLE_MAX_PHOTOS_PRODUIT = 'max_photos_produit';
 
     public const CLE_MAX_OPTIONS_PRODUIT = 'max_options_produit';
@@ -691,6 +693,29 @@ class Parametre extends Model
             ],
         );
         Cache::forget(self::cacheKey($orgId, self::CLE_LOGISTIQUE_APPROBATION_RECEPTION_OBLIGATOIRE));
+    }
+
+    /**
+     * Poids et volume des produits exigés au départ d'un transfert de la flotte (ADR 0084, TRL-016).
+     * Désactivé par défaut : une mesure manquante laisse partir le transfert en « Contrôle incomplet ».
+     */
+    public static function isMesuresTransfertExigees(string $orgId): bool
+    {
+        return (bool) self::get($orgId, self::CLE_LOGISTIQUE_MESURES_EXIGEES, false);
+    }
+
+    public static function setMesuresTransfertExigees(string $orgId, bool $valeur): void
+    {
+        static::updateOrCreate(
+            ['organization_id' => $orgId, 'cle' => self::CLE_LOGISTIQUE_MESURES_EXIGEES],
+            [
+                'valeur' => $valeur ? '1' : '0',
+                'type' => self::TYPE_BOOLEAN,
+                'groupe' => self::GROUPE_VENTES,
+                'description' => 'Exiger le poids et le volume des produits au départ d\'un transfert de la flotte, quand le véhicule a une charge ou un volume utile',
+            ],
+        );
+        Cache::forget(self::cacheKey($orgId, self::CLE_LOGISTIQUE_MESURES_EXIGEES));
     }
 
     public static function getMaxPhotosProduit(string $orgId): int

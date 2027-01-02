@@ -26,6 +26,8 @@ final class ProduitAuditSnapshot
             'prix_usine' => $variante?->prix_usine,
             'prix_usine_tricycle' => $variante?->prix_usine_tricycle,
             'cout' => $variante?->cout,
+            'poids_kg' => $variante?->poids_kg,
+            'volume_m3' => $variante?->volume_m3,
             'qte_stock' => $produit->qte_stock,
             'description' => $produit->description,
             'code_barres' => $variante?->code_barres,
@@ -39,7 +41,7 @@ final class ProduitAuditSnapshot
         $oldDiff = [];
         $newDiff = [];
 
-        $normalize = fn ($v) => is_numeric($v) ? rtrim(number_format((float) $v, 2, '.', ''), '0') : (string) ($v ?? '');
+        $normalize = fn ($v) => is_numeric($v) ? rtrim(number_format((float) $v, 5, '.', ''), '0') : (string) ($v ?? '');
 
         foreach ($allKeys as $key) {
             $oldVal = $before[$key] ?? null;

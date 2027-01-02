@@ -6,6 +6,7 @@ use App\Enums\StatutCommandeVente;
 use App\Features\ModuleFeature;
 use App\Models\Categorie;
 use App\Models\CommandeVente;
+use App\Models\EquipeLivraison;
 use App\Models\Organization;
 use App\Models\Parametre;
 use App\Models\Produit;
@@ -87,13 +88,19 @@ class VehiculeCapaciteTest extends TestCase
     {
         $proprietaire = Proprietaire::factory()->create(['organization_id' => $org->id]);
 
-        return Vehicule::factory()->create([
+        $vehicule = Vehicule::factory()->create([
             'organization_id' => $org->id,
             'proprietaire_id' => $proprietaire->id,
             'type_vehicule_id' => $typeVehicule->id,
             'livraison_vente' => ! $logistique,
             'livraison_logistique' => $logistique,
         ]);
+        if ($logistique) {
+            // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+            EquipeLivraison::create(['organization_id' => $org->id, 'vehicule_id' => $vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
+        }
+
+        return $vehicule;
     }
 
     private function makeSiteDestination(Organization $org): Site

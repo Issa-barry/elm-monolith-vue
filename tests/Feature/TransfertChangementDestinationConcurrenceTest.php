@@ -356,7 +356,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
         $this->agentSonfonia = $this->agent($org, $this->sonfonia);
         $this->agentLambanyi = $this->agent($org, $this->lambanyi);
 
-        $this->varianteId = $this->makeProduitAvecVariante($org, ['nom' => 'Eau 19L'])->variantePrincipale()->first()->id;
+        $this->varianteId = $this->makeProduitAvecVariante($org, ['nom' => 'Eau 19L', 'type' => 'fabricable'])->variantePrincipale()->first()->id;
         VarianteStock::create(['organization_id' => $org->id, 'produit_variante_id' => $this->varianteId, 'site_id' => $this->source->id, 'qte_stock' => 100]);
 
         $vehicule = Vehicule::factory()->create([

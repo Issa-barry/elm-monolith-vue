@@ -329,7 +329,6 @@ const ASTERISQUES_MANUELS_EXISTANTS = {
     'resources/js/pages/Install/Wizard.vue': 9,
     'resources/js/pages/Invitations/Accept.vue': 5,
     'resources/js/pages/Livreurs/partials/EditLivreurDialog.vue': 2,
-    'resources/js/pages/Logistique/Create.vue': 3,
     'resources/js/pages/Logistique/partials/ChangerDestinationDialog.vue': 2,
     'resources/js/pages/Logistique/partials/EcartsARegulariser.vue': 1,
     'resources/js/pages/Logistique/partials/RetourTransfertDialog.vue': 1,

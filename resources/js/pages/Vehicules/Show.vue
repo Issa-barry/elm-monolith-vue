@@ -117,6 +117,8 @@ interface VehiculeData {
     type_label: string;
     type_vehicule_id: string | null;
     capacites: CapaciteRow[];
+    charge_utile_kg?: number | null;
+    volume_utile_m3?: number | null;
     capacites_manquantes?: { categorie_id: string; categorie_nom: string }[];
     site_id: string | null;
     site_nom: string | null;
@@ -862,6 +864,31 @@ function formatGNF(val: number): string {
                                     >
                                         {{ c.categorie_nom }} :
                                         {{ c.capacite_max }}
+                                    </p>
+                                    <p
+                                        v-if="vehicule.charge_utile_kg"
+                                        class="mt-1 text-sm font-medium"
+                                    >
+                                        Charge utile :
+                                        {{
+                                            vehicule.charge_utile_kg.toLocaleString(
+                                                'fr-FR',
+                                            )
+                                        }}
+                                        kg
+                                    </p>
+                                    <p
+                                        v-if="vehicule.volume_utile_m3"
+                                        class="mt-1 text-sm font-medium"
+                                    >
+                                        Volume utile :
+                                        {{
+                                            vehicule.volume_utile_m3.toLocaleString(
+                                                'fr-FR',
+                                                { maximumFractionDigits: 5 },
+                                            )
+                                        }}
+                                        m³
                                     </p>
                                     <p
                                         v-for="m in vehicule.capacites_manquantes ??

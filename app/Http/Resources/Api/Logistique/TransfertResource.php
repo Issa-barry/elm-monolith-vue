@@ -63,6 +63,13 @@ class TransfertResource extends JsonResource
                 ] : null;
             }),
 
+            // Moyen de transport et contrôle de la charge totale figé au départ (ADR 0084, lot 2).
+            'mode_transport' => $this->mode_transport?->value,
+            'transporteur_nom' => $this->transporteur_nom,
+            'transporteur_telephone' => $this->transporteur_telephone,
+            'transport_reference' => $this->transport_reference,
+            'controle_charge' => $this->controle_charge,
+
             'date_depart_prevue' => $this->date_depart_prevue?->toDateString(),
             'date_depart_reelle' => $this->date_depart_reelle?->toDateString(),
             'date_arrivee_prevue' => $this->date_arrivee_prevue?->toDateString(),

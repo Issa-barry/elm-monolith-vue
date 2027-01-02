@@ -15,16 +15,25 @@ import {
     type CatalogueMotifsEcart,
     type TraitementSurplusOption,
 } from '@/lib/saisieQuantites';
+import {
+    type ControleCharge as ControleChargeTransfert,
+    type ModeTransport,
+    type OptionModeTransport,
+    type TransportSaisi,
+    type VehiculeTransfert,
+} from '@/lib/transportTransfert';
 import ChangerDestinationDialog, {
     type DestinationPossible,
     type MotifChangementDestination,
 } from '@/pages/Logistique/partials/ChangerDestinationDialog.vue';
 import ChargementDialog from '@/pages/Logistique/partials/ChargementDialog.vue';
+import ControleCharge from '@/pages/Logistique/partials/ControleCharge.vue';
 import EcartsARegulariser, {
     type Regularisations,
 } from '@/pages/Logistique/partials/EcartsARegulariser.vue';
 import ReceptionDialog from '@/pages/Logistique/partials/ReceptionDialog.vue';
 import RetourTransfertDialog from '@/pages/Logistique/partials/RetourTransfertDialog.vue';
+import TransportDialog from '@/pages/Logistique/partials/TransportDialog.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, router } from '@inertiajs/vue3';
 import {
@@ -136,6 +145,15 @@ interface Transfert {
     vehicule_id: number | null;
     vehicule_nom: string | null;
     immatriculation: string | null;
+    mode_transport: ModeTransport | null;
+    mode_transport_label: string | null;
+    transporteur_nom: string | null;
+    transporteur_telephone: string | null;
+    transport_reference: string | null;
+    /** Figé au départ ; avant, charge prévue (ADR 0084, TRL-017). Null hors flotte. */
+    controle_charge: ControleChargeTransfert | null;
+    /** Faux hors flotte ou sans produit fabriqué : aucune commission n'est due. */
+    commission_attendue: boolean;
     equipe_livraison_id: number | null;
     equipe_nom: string | null;
     statut: string;
@@ -225,6 +243,10 @@ const props = defineProps<{
     can_valider_reception: boolean;
     can_annuler: boolean;
     can_update: boolean;
+    /** Transport modifiable jusqu'à l'expédition (ADR 0084, TRL-007). */
+    can_organiser_transport: boolean;
+    vehicules_possibles: VehiculeTransfert[];
+    modes_transport: OptionModeTransport[];
     can_valider_reception_admin: boolean;
     can_enregistrer_retour: boolean;
     motifs_retour: { value: string; label: string }[];
@@ -262,7 +284,9 @@ const STEPS = computed(() => [
     { key: 'reception', shortLabel: 'Réceptionné', icon: PackageCheck },
     {
         key: 'commission',
-        shortLabel: props.transfert.commission_statut_label ?? 'Commission',
+        shortLabel: props.transfert.commission_attendue
+            ? (props.transfert.commission_statut_label ?? 'Commission')
+            : 'Sans commission',
         icon: ShieldCheck,
     },
     { key: 'cloture', shortLabel: 'Clôturé', icon: CheckCircle2 },
@@ -292,6 +316,8 @@ const currentStepIdx = computed(() => {
 const commissionStepState = computed((): 'done' | 'current' | 'future' => {
     const s = props.transfert.statut;
     if (s !== 'reception' && s !== 'cloture') return 'future';
+    if (!props.transfert.commission_attendue)
+        return s === 'cloture' ? 'done' : 'future';
     if (!props.transfert.commission_generique_genere) return 'future';
     if (s === 'cloture' || props.transfert.commission_statut === 'paye')
         return 'done';
@@ -380,6 +406,19 @@ const dialogErrors = ref<string[]>([]);
 const showAnnulationDialog = ref(false);
 const showRetourDialog = ref(false);
 const showChangerDestinationDialog = ref(false);
+const showTransportDialog = ref(false);
+
+const transportActuel = computed<TransportSaisi>(() => ({
+    mode_transport: props.transfert.mode_transport,
+    vehicule_id: props.transfert.vehicule_id,
+    transporteur_nom: props.transfert.transporteur_nom ?? '',
+    transporteur_telephone: props.transfert.transporteur_telephone ?? '',
+    transport_reference: props.transfert.transport_reference ?? '',
+}));
+
+const chargeFigee = computed(
+    () => !['brouillon', 'chargement'].includes(props.transfert.statut),
+);
 
 // Colonne « Retourné » et historique dès le premier retour au site source (ADR 0029).
 const aDesRetours = computed(() =>
@@ -581,7 +620,9 @@ function submitValiderAccord() {
                 toast.add({
                     severity: 'success',
                     summary: 'Réception approuvée',
-                    detail: 'Commission générée automatiquement.',
+                    detail: props.transfert.commission_attendue
+                        ? 'Commission générée automatiquement.'
+                        : 'Aucune commission pour ce transfert.',
                     life: 4000,
                 });
                 // SUR-08 : un surplus laissé en attente à l'accord revient en avertissement du
@@ -774,6 +815,13 @@ function activiteDotClass(action: string): string {
                         ></DropdownMenuItem
                     >
                     <DropdownMenuItem
+                        v-if="can_organiser_transport"
+                        class="min-h-11 gap-2"
+                        @select="showTransportDialog = true"
+                        ><Truck class="size-4" /> Modifier le
+                        transport</DropdownMenuItem
+                    >
+                    <DropdownMenuItem
                         v-if="can_enregistrer_retour"
                         class="min-h-11 gap-2"
                         @select="showRetourDialog = true"
@@ -854,6 +902,15 @@ function activiteDotClass(action: string): string {
                             :href="`/backoffice/logistique/${transfert.id}/editer`"
                             ><Pencil class="mr-1.5 size-3.5" /> Modifier</Link
                         ></Button
+                    >
+                    <Button
+                        v-if="can_organiser_transport"
+                        variant="outline"
+                        size="sm"
+                        data-testid="transport-bouton"
+                        @click="showTransportDialog = true"
+                        ><Truck class="mr-1.5 size-3.5" /> Modifier le
+                        transport</Button
                     >
                     <Button
                         v-if="can_enregistrer_retour"
@@ -1120,10 +1177,26 @@ function activiteDotClass(action: string): string {
                     >
                         <div>
                             <p class="text-xs text-muted-foreground">
-                                Véhicule
+                                {{
+                                    transfert.mode_transport === 'autre'
+                                        ? transfert.mode_transport_label
+                                        : 'Véhicule'
+                                }}
                             </p>
                             <p class="mt-0.5 font-medium">
-                                {{ transfert.vehicule_nom ?? '—' }}
+                                {{ transfert.vehicule_nom ?? 'À définir' }}
+                            </p>
+                            <p
+                                v-if="transfert.transporteur_telephone"
+                                class="text-xs text-muted-foreground"
+                            >
+                                Tél. : {{ transfert.transporteur_telephone }}
+                            </p>
+                            <p
+                                v-if="transfert.transport_reference"
+                                class="text-xs text-muted-foreground"
+                            >
+                                Réf. : {{ transfert.transport_reference }}
                             </p>
                             <p
                                 v-if="transfert.immatriculation"
@@ -1173,6 +1246,17 @@ function activiteDotClass(action: string): string {
                         class="rounded-lg bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
                     >
                         {{ transfert.notes }}
+                    </div>
+
+                    <div v-if="transfert.controle_charge">
+                        <p class="mb-1 text-xs text-muted-foreground">
+                            {{
+                                chargeFigee
+                                    ? 'Charge du véhicule au départ'
+                                    : 'Charge prévue du véhicule'
+                            }}
+                        </p>
+                        <ControleCharge :controle="transfert.controle_charge" />
                     </div>
                 </div>
 
@@ -1501,6 +1585,21 @@ function activiteDotClass(action: string): string {
                         <!-- ── Panneau validation admin (avant décision) ──── -->
                         <div
                             v-if="
+                                !transfert.commission_attendue &&
+                                !transfert.commission &&
+                                !transfert.commission_generique_genere
+                            "
+                            class="px-5 py-8 text-center text-sm text-muted-foreground"
+                            data-testid="sans-commission"
+                        >
+                            {{
+                                transfert.mode_transport === 'autre'
+                                    ? 'Aucune commission : transport hors flotte.'
+                                    : 'Aucune commission : le transfert ne contient aucun produit fabriqué.'
+                            }}
+                        </div>
+                        <div
+                            v-else-if="
                                 (transfert.statut === 'reception' ||
                                     transfert.statut === 'cloture') &&
                                 !transfert.commission
@@ -2096,6 +2195,16 @@ function activiteDotClass(action: string): string {
             :motifs="motifs_changement_destination"
         />
 
+        <!-- ══ Dialog : Transport (ADR 0084, TRL-007) ═════════════════════════ -->
+        <TransportDialog
+            v-if="can_organiser_transport"
+            v-model:visible="showTransportDialog"
+            :transfert-id="transfert.id"
+            :transport="transportActuel"
+            :modes="modes_transport"
+            :vehicules="vehicules_possibles"
+        />
+
         <!-- ══ Dialog : Valider la réception ══════════════════════════════════ -->
         <ReceptionDialog
             v-model:visible="showReceptionDialog"
@@ -2522,6 +2631,22 @@ function activiteDotClass(action: string): string {
                                     }}
                                 </span>
                             </p>
+                            <p
+                                v-if="activite.action === 'transport_modifie'"
+                                class="mt-1 text-xs text-muted-foreground"
+                            >
+                                {{
+                                    activite.details?.ancien_transport ??
+                                    'Aucun transport'
+                                }}
+                                →
+                                {{ activite.details?.nouveau_transport ?? '—' }}
+                            </p>
+                            <ControleCharge
+                                v-if="activite.details?.charge"
+                                :controle="activite.details.charge"
+                                class="mt-1"
+                            />
                             <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
                             <DetailEtapeActivite
                                 :action="activite.action"

@@ -147,7 +147,7 @@ class TransfertEcartReceptionNotificationTest extends TestCase
     private function variante(string $nom): string
     {
         /** @var Produit $produit */
-        $produit = $this->makeProduitAvecVariante($this->org, ['nom' => $nom]);
+        $produit = $this->makeProduitAvecVariante($this->org, ['nom' => $nom, 'type' => 'fabricable']);
         $varianteId = $produit->variantePrincipale()->first()->id;
 
         VarianteStock::create([

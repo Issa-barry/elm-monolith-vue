@@ -28,11 +28,12 @@ class RessourcesController extends Controller
         // Ressource "logistique" : uniquement les véhicules autorisés pour ce workflow (cf.
         // Vehicule::scopeLivraisonLogistique(), même filtre que TransfertLogistiqueController)
         // — un véhicule vente-only (ou sans aucun usage, cf. import flotte) n'a pas sa place
-        // dans ce sélecteur mobile.
+        // dans ce sélecteur mobile. Sans équipe, il serait refusé (ADR 0084, TRL-008).
         $vehicules = Vehicule::query()
             ->where('organization_id', $user->organization_id)
             ->where('is_active', true)
             ->livraisonLogistique()
+            ->whereHas('equipe')
             ->orderBy('nom_vehicule')
             ->get(['id', 'nom_vehicule', 'immatriculation']);
 

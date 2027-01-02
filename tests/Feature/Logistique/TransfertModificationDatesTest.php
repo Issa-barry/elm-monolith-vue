@@ -4,6 +4,7 @@ namespace Tests\Feature\Logistique;
 
 use App\Enums\StatutTransfert;
 use App\Features\ModuleFeature;
+use App\Models\EquipeLivraison;
 use App\Models\Organization;
 use App\Models\Produit;
 use App\Models\Site;
@@ -70,6 +71,8 @@ class TransfertModificationDatesTest extends TestCase
             'livraison_logistique' => true,
             'is_active' => true,
         ]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $this->vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
         $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Pack', 'type' => 'materiel']);
         $variante = $this->produit->variantePrincipale()->first();
         VarianteStock::create(['organization_id' => $this->org->id, 'produit_variante_id' => $variante->id, 'site_id' => $this->siteSource->id, 'qte_stock' => 50]);

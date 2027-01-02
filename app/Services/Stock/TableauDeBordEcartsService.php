@@ -335,6 +335,7 @@ class TableauDeBordEcartsService
                     'validation_admin_accord' => 'Approuvée',
                     'validation_admin_refus' => 'Refusée',
                     'validation_admin_auto' => 'Approbation non requise',
+                    'validation_admin_auto_sans_ecart' => 'Accord automatique',
                     default => null,
                 },
                 'invalidations' => collect($historique)->where('action', 'reception_invalidee')->count(),

@@ -52,6 +52,8 @@ final class ProduitFormValidator
             'prix_vente' => 'nullable|integer|min:0',
             'prix_achat' => 'nullable|integer|min:0',
             'cout' => 'nullable|integer|min:0',
+            'poids_kg' => MesuresVariante::REGLE_POIDS,
+            'volume_m3' => MesuresVariante::REGLE_VOLUME,
             // L'activation ("être alerté ?") ET le seuil ne sont plus configurés au niveau
             // produit (anciennes colonnes alerte_stock_active/seuil_alerte_stock, conservées en
             // base à titre historique mais plus jamais écrites ici) : ils se règlent désormais
@@ -80,6 +82,6 @@ final class ProduitFormValidator
             // Rattachement optionnel au catalogue d'options réutilisables — purement informatif
             // pour l'enrichissement du catalogue, cf. VarianteService::enrichirCatalogue().
             'options.*.option_catalogue_id' => ['nullable', Rule::exists('option_catalogues', 'id')->where('organization_id', $orgId)],
-        ]);
+        ], MesuresVariante::messages());
     }
 }

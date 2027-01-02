@@ -111,7 +111,7 @@ class TransfertLogistiqueChangementDestinationTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L']);
+        $this->produit = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L', 'type' => 'fabricable']);
         $this->varianteId = $this->produit->variantePrincipale()->first()->id;
 
         $this->agentSource = $this->makeUser('manager', $this->source);

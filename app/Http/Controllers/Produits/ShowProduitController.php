@@ -269,6 +269,8 @@ class ShowProduitController extends Controller
                 'prix_vente' => $variantePrincipale?->prix_vente,
                 'prix_achat' => $variantePrincipale?->prix_achat,
                 'cout' => $variantePrincipale?->cout,
+                'poids_kg' => $variantePrincipale?->poids_kg,
+                'volume_m3' => $variantePrincipale?->volume_m3,
                 'qte_stock' => $totalStock,
                 // Résumé "X/Y agences" du bandeau Alerte — scopé aux agences DISPONIBLES : une
                 // agence où ce produit n'est pas vendu/géré n'a pas sa place dans ce ratio.
@@ -305,6 +307,8 @@ class ShowProduitController extends Controller
                     'prix_vente' => $v->prix_vente,
                     'prix_achat' => $v->prix_achat,
                     'cout' => $v->cout,
+                    'poids_kg' => $v->poids_kg,
+                    'volume_m3' => $v->volume_m3,
                     'is_default' => $v->is_default,
                     'is_active' => $v->is_active,
                     'options' => ProduitVarianteOptionsFormatter::pour($v),

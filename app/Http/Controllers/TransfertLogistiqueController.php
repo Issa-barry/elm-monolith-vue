@@ -2,26 +2,28 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\ModeTransportTransfert;
 use App\Enums\MotifChangementDestination;
 use App\Enums\MotifRetourTransfert;
-use App\Enums\ProduitStatut;
 use App\Enums\SiteStatut;
 use App\Enums\StatutCommission;
 use App\Enums\StatutTransfert;
 use App\Models\CommissionEnveloppe;
 use App\Models\CommissionEnveloppePart;
 use App\Models\CommissionLogistique;
-use App\Models\EquipeLivraison;
 use App\Models\Livreur;
 use App\Models\Produit;
 use App\Models\Site;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetour;
-use App\Models\VarianteStock;
 use App\Models\Vehicule;
+use App\Services\Logistique\ControleChargeTransfertService;
 use App\Services\Logistique\CreationTransfertService;
+use App\Services\Logistique\TransportTransfertService;
 use App\Services\VehiculeCapaciteService;
 use App\Services\Vehicules\BlocageChargementVehiculeService;
+use App\Support\Commission\EligibiliteCommissionTransfert;
+use App\Support\Logistique\VariantesTransferables;
 use App\Support\Periodes\Periode;
 use App\Support\Stock\Ecarts\FicheRegularisations;
 use App\Support\Stock\Ecarts\MotifEcart;
@@ -31,7 +33,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -53,6 +54,7 @@ class TransfertLogistiqueController extends Controller
     public function __construct(
         private readonly VehiculeCapaciteService $vehiculeCapaciteService,
         private readonly CreationTransfertService $creation,
+        private readonly ControleChargeTransfertService $charges,
     ) {}
 
     // ── Index (rétro-compatibilité — redirect géré dans routes/web.php) ──────
@@ -106,7 +108,7 @@ class TransfertLogistiqueController extends Controller
             'equipeLivraison:id,vehicule_id',
             'equipeLivraison.vehicule:id,nom_vehicule',
             'commission:id,transfert_logistique_id,statut,montant_total,montant_verse',
-            'lignes:id,transfert_logistique_id,variante_id,quantite_demandee,quantite_chargee,quantite_recue,quantite_retournee,ecart_type,ecart_motif',
+            'lignes:id,transfert_logistique_id,variante_id,produit_libelle,quantite_demandee,quantite_chargee,quantite_recue,quantite_retournee,ecart_type,ecart_motif',
             'lignes.variante:id,produit_id,sku',
             // image_url est un accesseur (dérivé de produit_medias, pas une colonne) : on charge
             // la relation medias plutôt que de la lister dans un select() limité aux colonnes.
@@ -311,14 +313,8 @@ class TransfertLogistiqueController extends Controller
                 ->orderBy('nom')
                 ->get(),
             'vehicules' => $this->vehiculesProposes($orgId),
-            'equipes' => EquipeLivraison::with('vehicule:id,nom_vehicule')
-                ->where('organization_id', $orgId)
-                ->where('is_active', true)
-                ->select('id', 'vehicule_id')
-                ->get()
-                ->sortBy(fn ($e) => $e->vehicule?->nom_vehicule)
-                ->values(),
-            'produits' => $this->produitsAvecStock($orgId),
+            'modes_transport' => ModeTransportTransfert::options(),
+            'produits' => VariantesTransferables::pour($orgId),
         ]);
     }
 
@@ -336,8 +332,9 @@ class TransfertLogistiqueController extends Controller
         return Vehicule::where('organization_id', $orgId)
             ->where('is_active', true)
             ->livraisonLogistique()
+            ->whereHas('equipe')
             ->with(['equipe:id,vehicule_id', 'capacites.categorie'])
-            ->select('id', 'nom_vehicule', 'immatriculation', 'type_vehicule_id')
+            ->select('id', 'nom_vehicule', 'immatriculation', 'type_vehicule_id', 'charge_utile_kg', 'volume_utile_m3')
             ->get()
             ->toBase()
             ->map(fn (Vehicule $v) => [
@@ -349,6 +346,9 @@ class TransfertLogistiqueController extends Controller
                 // Plafonds par catégorie de produit, propres à ce véhicule — même calcul que le
                 // contrôle serveur (VehiculeCapaciteService). Vide = véhicule non limité.
                 'capacites' => $this->vehiculeCapaciteService->capacitesParCategorieAvecNoms($v),
+                // Charge totale (ADR 0084, TRL-012) : null = non contrôlé, jamais zéro.
+                'charge_utile_kg' => $v->charge_utile_kg,
+                'volume_utile_m3' => $v->volume_utile_m3,
                 'blocage_surplus' => $blocages->get($v->id),
             ]);
     }
@@ -365,8 +365,7 @@ class TransfertLogistiqueController extends Controller
 
         $rules = [
             'site_destination_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId)],
-            'vehicule_id' => ['required', 'string', Rule::exists('vehicules', 'id')->where('organization_id', $orgId)->where('livraison_logistique', true)],
-            'equipe_livraison_id' => ['nullable', 'string', Rule::exists('equipes_livraison', 'id')->where('organization_id', $orgId)],
+            ...TransportTransfertService::regles($orgId),
             'date_depart_prevue' => ['nullable', 'date_format:Y-m-d'],
             'date_arrivee_prevue' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_depart_prevue'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -385,8 +384,7 @@ class TransfertLogistiqueController extends Controller
         $data = $request->validate($rules, [
             'site_source_id.required' => 'Le site source est obligatoire.',
             'site_source_id.exists' => 'Le site source sélectionné n\'appartient pas à votre organisation.',
-            'vehicule_id.required' => 'Le véhicule est obligatoire.',
-            'vehicule_id.exists' => 'Seuls les véhicules autorisés pour la logistique peuvent réaliser un transfert.',
+            ...TransportTransfertService::messages(),
             ...self::MESSAGES_DATES_PREVUES,
             'lignes.required' => 'Au moins une ligne produit est requise.',
             'lignes.*.produit_id.required' => 'Chaque ligne doit avoir un produit.',
@@ -485,6 +483,10 @@ class TransfertLogistiqueController extends Controller
             // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut.
             'can_annuler' => $transfert_logistique->isAnnulable() && $user->can('annuler', $transfert_logistique),
             'can_update' => $user->can('update', $transfert_logistique),
+            'can_organiser_transport' => $peutOrganiserTransport = $transfert_logistique->isTransportModifiable()
+                && $user->can('organiserTransport', $transfert_logistique),
+            'vehicules_possibles' => $peutOrganiserTransport ? $this->vehiculesProposes($transfert_logistique->organization_id) : [],
+            'modes_transport' => ModeTransportTransfert::options(),
             'can_verser_commission' => $user->can('verserCommission', $transfert_logistique),
             'can_valider_reception_admin' => $user->can('validerReceptionAdmin', $transfert_logistique),
             // État revérifié ici : Gate::before laisse passer le super admin quel que soit le statut.
@@ -534,14 +536,8 @@ class TransfertLogistiqueController extends Controller
             'is_admin' => false,
             'sites' => Site::where('organization_id', $orgId)->select('id', 'nom')->orderBy('nom')->get(),
             'vehicules' => $this->vehiculesProposes($orgId),
-            'equipes' => EquipeLivraison::with('vehicule:id,nom_vehicule')
-                ->where('organization_id', $orgId)
-                ->where('is_active', true)
-                ->select('id', 'vehicule_id')
-                ->get()
-                ->sortBy(fn ($e) => $e->vehicule?->nom_vehicule)
-                ->values(),
-            'produits' => $this->produitsAvecStock($orgId),
+            'modes_transport' => ModeTransportTransfert::options(),
+            'produits' => VariantesTransferables::pour($orgId, $transfert_logistique->lignes->pluck('variante_id')->all()),
         ]);
     }
 
@@ -555,8 +551,7 @@ class TransfertLogistiqueController extends Controller
 
         $data = $request->validate([
             'site_destination_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId)],
-            'vehicule_id' => ['required', 'string', Rule::exists('vehicules', 'id')->where('organization_id', $orgId)->where('livraison_logistique', true)],
-            'equipe_livraison_id' => ['nullable', 'string', Rule::exists('equipes_livraison', 'id')->where('organization_id', $orgId)],
+            ...TransportTransfertService::regles($orgId),
             'date_depart_prevue' => ['nullable', 'date_format:Y-m-d'],
             'date_arrivee_prevue' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_depart_prevue'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -566,8 +561,7 @@ class TransfertLogistiqueController extends Controller
             'lignes.*.quantite_demandee' => ['required', 'integer', 'min:1'],
             'lignes.*.notes' => ['nullable', 'string', 'max:250'],
         ], [
-            'vehicule_id.required' => 'Le véhicule est obligatoire.',
-            'vehicule_id.exists' => 'Seuls les véhicules autorisés pour la logistique peuvent réaliser un transfert.',
+            ...TransportTransfertService::messages(),
             ...self::MESSAGES_DATES_PREVUES,
             'lignes.*.produit_id.required' => 'Chaque ligne doit avoir un produit.',
             'lignes.*.quantite_demandee.min' => 'La quantité doit être supérieure à 0.',
@@ -580,30 +574,7 @@ class TransfertLogistiqueController extends Controller
             return back()->withErrors(['site_destination_id' => 'Le site destination doit être différent du site source.']);
         }
 
-        BlocageChargementVehiculeService::exigerChargeable($orgId, $data['vehicule_id']);
-        $this->creation->verifierCapacite($data);
-
-        DB::transaction(function () use ($data, $transfert_logistique) {
-            // Lignes et stock contrôlés avant toute modification, comme à la création.
-            $lignesData = $this->creation->lignesControlees($data['site_source_id'], $data['lignes']);
-
-            $transfert_logistique->update([
-                'site_source_id' => $data['site_source_id'],
-                'site_destination_id' => $data['site_destination_id'],
-                'vehicule_id' => $data['vehicule_id'] ?? null,
-                'equipe_livraison_id' => $data['equipe_livraison_id'] ?? null,
-                'date_depart_prevue' => $data['date_depart_prevue'] ?? null,
-                'date_arrivee_prevue' => $data['date_arrivee_prevue'] ?? null,
-                'notes' => $data['notes'] ?? null,
-            ]);
-
-            // Remplacer toutes les lignes
-            $transfert_logistique->lignes()->delete();
-
-            foreach ($lignesData as $ligneDatum) {
-                $transfert_logistique->lignes()->create($ligneDatum);
-            }
-        });
+        $this->creation->modifier($transfert_logistique, $data);
 
         return redirect()->route('logistique.show', $transfert_logistique)
             ->with('success', 'Transfert mis à jour.');
@@ -646,7 +617,8 @@ class TransfertLogistiqueController extends Controller
             'site_destination_nom' => $t->siteDestination?->nom,
             // Destination vue par la liste, renvoyée à la réception (ADR 0077).
             'site_destination_id' => $t->site_destination_id,
-            'vehicule_nom' => $t->vehicule?->nom_vehicule,
+            // Hors flotte, la colonne « Véhicule » des listes montre le transporteur (TRL-009).
+            'vehicule_nom' => $t->isHorsFlotte() ? $t->transporteur_nom : $t->vehicule?->nom_vehicule,
             'immatriculation' => $t->vehicule?->immatriculation,
             'equipe_nom' => $t->equipeLivraison?->nom,
             'statut' => $t->statut?->value,
@@ -677,7 +649,7 @@ class TransfertLogistiqueController extends Controller
             'lignes_reception' => $t->statut === StatutTransfert::TRANSIT
                 ? $t->lignes->map(fn ($l) => [
                     'id' => $l->id,
-                    'produit_nom' => $l->variante?->produit?->nom,
+                    'produit_nom' => $l->designation,
                     'variante_libelle' => $l->variante?->libelle,
                     'quantite_chargee' => $l->quantite_chargee,
                     'quantite_recue' => $l->quantite_recue,
@@ -727,6 +699,15 @@ class TransfertLogistiqueController extends Controller
         $base['notes'] = $t->notes;
         $base['vehicule_id'] = $t->vehicule_id;
         $base['equipe_livraison_id'] = $t->equipe_livraison_id;
+        $base['mode_transport'] = $t->mode_transport?->value;
+        $base['mode_transport_label'] = $t->mode_transport?->label();
+        $base['transporteur_nom'] = $t->transporteur_nom;
+        $base['transporteur_telephone'] = $t->transporteur_telephone;
+        $base['transport_reference'] = $t->transport_reference;
+        // Figé au départ (TRL-017) ; avant, charge prévue sur les quantités demandées.
+        $base['controle_charge'] = $t->controle_charge ?? $this->charges->controlePrevu($t)?->toArray();
+        // Aucune commission hors flotte ni sans produit Fabricable : ce n'est pas un oubli (section 6).
+        $base['commission_attendue'] = EligibiliteCommissionTransfert::commissionAttendue($t);
         $base['site_source_id'] = $t->site_source_id;
         $base['site_destination_id'] = $t->site_destination_id;
         $base['createur'] = $t->createur ? trim($t->createur->prenom.' '.$t->createur->nom) : null;
@@ -740,7 +721,7 @@ class TransfertLogistiqueController extends Controller
             'id' => $l->id,
             'variante_id' => $l->variante_id,
             'produit_id' => $l->variante?->produit_id,
-            'produit_nom' => $l->variante?->produit?->nom,
+            'produit_nom' => $l->designation,
             'variante_libelle' => $l->variante?->libelle,
             'sku' => $l->variante?->sku,
             'produit_image_url' => $l->variante?->produit?->image_url,
@@ -918,66 +899,5 @@ class TransfertLogistiqueController extends Controller
             $totalVerse > 0 => StatutCommission::PARTIEL,
             default => StatutCommission::IMPAYE,
         };
-    }
-
-    /**
-     * Produits proposés au formulaire de transfert (create()/edit()), enrichis du stock
-     * disponible PAR SITE (04/09/2026) — le formulaire ne propose qu'un sélecteur de produit
-     * (pas encore de variante, cf. CreationTransfertService), donc le stock est calculé sur
-     * la variante par défaut/unique, même résolution qu'à l'enregistrement. Contrairement au
-     * dropdown vente (CommandeVenteFormBuilder::produitsActifs()), TOUS les sites de
-     * l'organisation sont renvoyés en une fois (pas seulement le site source courant) : le site
-     * source peut changer côté client (sélecteur admin, cf. Logistique/Create.vue) sans
-     * round-trip serveur, jamais un stock par défaut implicite pour un site non encore choisi.
-     * Même formule que MouvementStockService::quantiteDisponible() (qte_stock − qte_reservee),
-     * appliquée en bulk ici pour éviter un N+1 par (produit, site) — même pattern que
-     * CommandeVenteFormBuilder::produitsActifs(). Un produit non géré en stock (type service)
-     * n'est jamais plafonné (gere_stock=false, aucune entrée stocks_par_site) : Logistique/
-     * Create.vue doit le traiter comme toujours disponible, à l'image de
-     * TransfertLogistiqueService::verifierDisponibiliteLignes() qui l'ignore côté serveur.
-     *
-     * Éligibilité (04/09/2026) : ACTIF + produitType.code === 'fabricable' uniquement. Un
-     * transfert logistique déplace le produit fini entre sites (dépôt → point de vente) ; le
-     * matériel, la matière de production et les produits Achat/Vente ne transitent pas par ce
-     * circuit (décision confirmée le 04/09/2026, revient sur l'élargissement à tout
-     * gere_stock=true tenté plus tôt le même jour).
-     *
-     * @return array<int, array{id: string, nom: string, categorie_id: ?string, gere_stock: bool, stocks_par_site: array<string, int>}>
-     */
-    private function produitsAvecStock(string $orgId): array
-    {
-        $produits = Produit::where('organization_id', $orgId)
-            ->where('statut', ProduitStatut::ACTIF)
-            ->whereHas('produitType', fn ($q) => $q->where('code', 'fabricable'))
-            ->with(['variantes', 'produitType'])
-            ->orderBy('nom')
-            ->get();
-
-        $varianteIdParProduit = $produits->mapWithKeys(
-            fn (Produit $p) => [$p->id => ($p->variantes->firstWhere('is_default', true) ?? $p->variantes->first())?->id]
-        );
-        $stocksParVariante = VarianteStock::whereIn('produit_variante_id', $varianteIdParProduit->filter()->values())
-            ->get(['produit_variante_id', 'site_id', 'qte_stock', 'qte_reservee'])
-            ->groupBy('produit_variante_id');
-
-        return $produits->map(function (Produit $p) use ($varianteIdParProduit, $stocksParVariante) {
-            $gereStock = (bool) $p->produitType?->gere_stock;
-            $varianteId = $varianteIdParProduit->get($p->id);
-
-            $stocksParSite = [];
-            if ($gereStock && $varianteId) {
-                foreach ($stocksParVariante->get($varianteId, collect()) as $s) {
-                    $stocksParSite[(string) $s->site_id] = (int) $s->qte_stock - (int) $s->qte_reservee;
-                }
-            }
-
-            return [
-                'id' => $p->id,
-                'nom' => $p->nom,
-                'categorie_id' => $p->categorie_id,
-                'gere_stock' => $gereStock,
-                'stocks_par_site' => $stocksParSite,
-            ];
-        })->values()->all();
     }
 }

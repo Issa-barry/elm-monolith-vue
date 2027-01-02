@@ -20,21 +20,12 @@ use Tests\Concerns\HasProduitVariante;
 use Tests\TestCase;
 
 /**
- * Chantier UX du 04/09/2026 : le formulaire de transfert logistique (Logistique/Create.vue)
- * n'affichait ni ne plafonnait le stock disponible du site source avant soumission — l'erreur
- * n'apparaissait qu'après coup (cf. TransfertLogistiqueCreationStockInsuffisantTest, qui couvre
- * déjà ce contrôle backend strict). Ce test couvre l'enrichissement des props `produits` de
- * create()/edit() (TransfertLogistiqueController::produitsAvecStock()) : chaque produit porte
- * désormais `gere_stock` et `stocks_par_site` (disponible = qte_stock − qte_reservee, PAR site),
- * pour permettre au frontend de désactiver un produit en rupture et de plafonner la quantité,
- * SANS jamais dupliquer le calcul serveur (TransfertLogistiqueService::verifierDisponibiliteLignes()
- * reste la seule protection réelle).
+ * Prop `produits` du formulaire de transfert (create() et edit(), VariantesTransferables) : une entrée
+ * par variante, avec `stocks_par_site` (disponible = qte_stock − qte_reservee, PAR site), pour
+ * désactiver un produit en rupture et plafonner la quantité. Le contrôle du serveur à l'enregistrement
+ * reste la seule protection réelle (TransfertLogistiqueCreationStockInsuffisantTest).
  *
- * Couvre aussi l'éligibilité au sélecteur (04/09/2026) : `produitsAvecStock()` ne proposait
- * auparavant AUCUN filtre (tout produit de l'organisation, y compris archivé ou de type
- * `service`). Filtre désormais sur ACTIF + produitType.code === 'fabricable' uniquement — un
- * transfert logistique déplace le produit fini entre sites, le matériel/la matière de
- * production/les produits Achat-Vente ne transitent pas par ce circuit.
+ * Éligibilité : tout produit actif géré en stock, jamais un service (ADR 0084, TRL-002).
  */
 class TransfertLogistiqueProduitsStockParSiteTest extends TestCase
 {
@@ -115,7 +106,7 @@ class TransfertLogistiqueProduitsStockParSiteTest extends TestCase
         $ligne = $this->trouverProduit($this->produitsProp(), 'Pack Bouteille 1500ml');
 
         $this->assertNotNull($ligne);
-        $this->assertTrue($ligne['gere_stock']);
+        $this->assertTrue($ligne['fabricable']);
         $this->assertSame(800, $ligne['stocks_par_site'][(string) $this->siteSource->id]);
     }
 
@@ -142,7 +133,7 @@ class TransfertLogistiqueProduitsStockParSiteTest extends TestCase
         $ligne = $this->trouverProduit($this->produitsProp(), 'Jamais Stocké');
 
         $this->assertNotNull($ligne);
-        $this->assertTrue($ligne['gere_stock']);
+        $this->assertTrue($ligne['fabricable']);
         $this->assertArrayNotHasKey((string) $this->siteSource->id, $ligne['stocks_par_site']);
     }
 
@@ -196,13 +187,10 @@ class TransfertLogistiqueProduitsStockParSiteTest extends TestCase
     }
 
     /**
-     * Règle confirmée le 04/09/2026 (revient sur un élargissement à tout produitType.gere_stock=true
-     * tenté plus tôt le même jour) : seul le type `fabricable` est éligible au transfert
-     * logistique — matériel, matière de production et Achat/Vente sont gérés en stock mais ne
-     * transitent pas par ce circuit (dépôt → point de vente), même s'ils ne sont pas vendables
-     * en Ventes (`vendable=false`).
+     * ADR 0084 (TRL-002), remplace la règle du 04/09/2026 qui réservait le transfert aux produits
+     * Fabricable : tout produit géré en stock se transfère, jamais un service.
      */
-    public function test_produit_materiel_matiere_production_et_achat_vente_ne_sont_pas_proposes_au_transfert(): void
+    public function test_tout_produit_gere_en_stock_est_propose_au_transfert(): void
     {
         foreach (['materiel', 'matiere_production', 'achat_vente'] as $type) {
             $produit = $this->makeProduitAvecVariante($this->org, ['nom' => "Produit {$type}", 'type' => $type]);
@@ -217,7 +205,10 @@ class TransfertLogistiqueProduitsStockParSiteTest extends TestCase
         $produits = $this->produitsProp();
 
         foreach (['materiel', 'matiere_production', 'achat_vente'] as $type) {
-            $this->assertNull($this->trouverProduit($produits, "Produit {$type}"), "Le type {$type} ne doit pas être proposé au transfert.");
+            $ligne = $this->trouverProduit($produits, "Produit {$type}");
+            $this->assertNotNull($ligne, "Le type {$type} doit être proposé au transfert.");
+            $this->assertFalse($ligne['fabricable']);
+            $this->assertSame(50, $ligne['stocks_par_site'][(string) $this->siteSource->id]);
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ModeTransportTransfert;
 use App\Enums\StatutTransfert;
 use App\Services\ReferenceNumeroService;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +35,14 @@ class TransfertLogistique extends Model
         'site_destination_id',
         'vehicule_id',
         'equipe_livraison_id',
+        'mode_transport',
+        'transporteur_nom',
+        'transporteur_telephone',
+        'transport_reference',
+        // Poids et volume connus au départ, figés avec le résultat du contrôle (ADR 0084, TRL-017).
+        'poids_depart_kg',
+        'volume_depart_m3',
+        'controle_charge',
         'statut',
         'date_depart_prevue',
         'date_depart_reelle',
@@ -57,6 +66,10 @@ class TransfertLogistique extends Model
     {
         return [
             'statut' => StatutTransfert::class,
+            'mode_transport' => ModeTransportTransfert::class,
+            'poids_depart_kg' => 'float',
+            'volume_depart_m3' => 'float',
+            'controle_charge' => 'array',
             'date_depart_prevue' => 'date',
             'date_depart_reelle' => 'date',
             'date_arrivee_prevue' => 'date',
@@ -80,6 +93,13 @@ class TransfertLogistique extends Model
 
     protected static function booted(): void
     {
+        // Un véhicule affecté sans mode précisé (application pas encore à jour) : mode flotte.
+        static::saving(function (TransfertLogistique $t) {
+            if ($t->mode_transport === null && $t->vehicule_id !== null) {
+                $t->mode_transport = ModeTransportTransfert::FLOTTE;
+            }
+        });
+
         static::creating(function (TransfertLogistique $t) {
             if (empty($t->reference)) {
                 // Remplace l'ancien MAX(numero)+1 non verrouillé (course possible entre deux
@@ -221,6 +241,18 @@ class TransfertLogistique extends Model
     }
 
     // ── Méthodes d'état ───────────────────────────────────────────────────────
+
+    /** Transport par un moyen extérieur à la flotte (ADR 0084, TRL-009). */
+    public function isHorsFlotte(): bool
+    {
+        return $this->mode_transport === ModeTransportTransfert::AUTRE;
+    }
+
+    /** Le transport s'organise et se modifie jusqu'à l'expédition (ADR 0084, TRL-007). */
+    public function isTransportModifiable(): bool
+    {
+        return in_array($this->statut, [StatutTransfert::BROUILLON, StatutTransfert::CHARGEMENT], true);
+    }
 
     public function isBrouillon(): bool
     {

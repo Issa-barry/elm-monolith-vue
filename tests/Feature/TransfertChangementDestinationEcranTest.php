@@ -8,6 +8,7 @@ use App\Enums\StatutTransfert;
 use App\Enums\TypeEcartLogistique;
 use App\Features\ModuleFeature;
 use App\Jobs\DispatchPushNotificationsJob;
+use App\Models\EquipeLivraison;
 use App\Models\MouvementStock;
 use App\Models\Organization;
 use App\Models\Site;
@@ -88,7 +89,9 @@ class TransfertChangementDestinationEcranTest extends TestCase
         $this->vehicule = Vehicule::factory()->create([
             'organization_id' => $this->org->id, 'livraison_vente' => false, 'livraison_logistique' => true, 'is_active' => true,
         ]);
-        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L'])->variantePrincipale()->first()->id;
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $this->vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
+        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Eau 19L', 'type' => 'fabricable'])->variantePrincipale()->first()->id;
 
         $this->agentSource = $this->makeUser('manager', $this->source);
         $this->actingAs($this->agentSource);

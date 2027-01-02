@@ -18,6 +18,7 @@ class TransfertLigneResource extends JsonResource
             'id' => $this->id,
             'variante_id' => $this->variante_id,
             'produit_nom' => $produit?->nom,
+            'produit_libelle' => $this->produit_libelle,
             'variante_libelle' => $variante?->libelle,
             'sku' => $variante?->sku,
             'produit_image_url' => $produit && $produit->image_url ? url($produit->image_url) : null,

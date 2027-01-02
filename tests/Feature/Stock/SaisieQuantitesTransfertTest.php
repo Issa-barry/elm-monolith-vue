@@ -73,7 +73,7 @@ class SaisieQuantitesTransfertTest extends TestCase
         ]);
 
         foreach (['Pack', 'Bidon'] as $nom) {
-            $variante = $this->makeProduitAvecVariante($this->org, ['nom' => $nom])->variantePrincipale()->first();
+            $variante = $this->makeProduitAvecVariante($this->org, ['nom' => $nom, 'type' => 'fabricable'])->variantePrincipale()->first();
             foreach ([[$this->source, 100], [$this->destination, 0]] as [$site, $quantite]) {
                 VarianteStock::create([
                     'organization_id' => $this->org->id,

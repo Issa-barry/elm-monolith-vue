@@ -9,6 +9,7 @@ use App\Models\CommandeVente;
 use App\Models\CommissionEnveloppe;
 use App\Models\CommissionEnveloppePart;
 use App\Models\CommissionProcessus;
+use App\Models\EquipeLivraison;
 use App\Models\Livreur;
 use App\Models\Organization;
 use App\Models\Parametre;
@@ -114,6 +115,8 @@ class ReferenceMetierParPrefixeTest extends TestCase
             'organization_id' => $this->org->id,
             'livraison_logistique' => true,
         ]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
 
         $this->actingAs($this->user)
             ->post(route('logistique.store'), [

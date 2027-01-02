@@ -18,7 +18,11 @@ class ProduitService
         'code_barres', 'prix_usine', 'prix_usine_tricycle',
         'prix_externe', 'prix_revendeur', 'prix_distributeur',
         'prix_vente', 'prix_achat', 'cout',
+        'poids_kg', 'volume_m3',
     ];
+
+    /** Mesures décimales par unité de stock (ADR 0084, TRL-013). */
+    private const CHAMPS_MESURES = ['poids_kg', 'volume_m3'];
 
     /** Sous-ensemble de CHAMPS_VARIANTE réservé aux produits fabricables (cf. PrixVenteNatureResolver). */
     private const CHAMPS_PRIX_NATURE = ['prix_externe', 'prix_revendeur', 'prix_distributeur'];
@@ -167,13 +171,17 @@ class ProduitService
         }
     }
 
-    private function normaliserChampVariante(string $champ, mixed $valeur): int|string|null
+    private function normaliserChampVariante(string $champ, mixed $valeur): int|float|string|null
     {
         if ($valeur === null || (is_string($valeur) && trim($valeur) === '')) {
             return null;
         }
 
-        return $champ === 'code_barres' ? trim((string) $valeur) : (int) $valeur;
+        return match (true) {
+            $champ === 'code_barres' => trim((string) $valeur),
+            in_array($champ, self::CHAMPS_MESURES, true) => (float) $valeur,
+            default => (int) $valeur,
+        };
     }
 
     /**

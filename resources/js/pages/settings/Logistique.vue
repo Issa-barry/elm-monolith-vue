@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import HeadingSmall from '@/components/HeadingSmall.vue';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -25,6 +27,8 @@ interface SiteRow {
 const props = defineProps<{
     declencheur_commission_logistique: string;
     approbation_reception_logistique_obligatoire: boolean;
+    /** Poids et volume exigés au départ d'un transfert de la flotte (ADR 0084, TRL-016). */
+    mesures_transfert_exigees: boolean;
     declencheurs_commission_logistique_options: DeclencheurOption[];
     sites: SiteRow[];
 }>();
@@ -44,6 +48,7 @@ const form = useForm({
     declencheur_commission_logistique: props.declencheur_commission_logistique,
     approbation_reception_logistique_obligatoire:
         props.approbation_reception_logistique_obligatoire,
+    mesures_transfert_exigees: props.mesures_transfert_exigees,
 });
 
 function submit() {
@@ -183,7 +188,7 @@ function onSiteChange(site: SiteRow, e: Event) {
                     >
                         <ShieldCheck class="h-4 w-4 text-muted-foreground" />
                         <h3 class="text-sm font-semibold text-foreground">
-                            Approbation des réceptions
+                            Départs et réceptions
                         </h3>
                     </div>
 
@@ -267,6 +272,37 @@ function onSiteChange(site: SiteRow, e: Event) {
                             naît alors déjà au départ du transfert, avant même
                             la réception.
                         </p>
+                        <p class="mt-2 px-3 text-xs text-muted-foreground">
+                            Un transfert sans aucun produit fabriqué suit une
+                            règle fixe : approuvé automatiquement sans écart,
+                            toujours à approuver avec un écart.
+                        </p>
+
+                        <!-- Mesures exigées au départ (ADR 0084, TRL-016) -->
+                        <div class="mt-4 flex items-start gap-3 border-t pt-4">
+                            <Checkbox
+                                id="mesures-transfert-exigees"
+                                v-model="form.mesures_transfert_exigees"
+                                :disabled="form.processing"
+                                class="mt-0.5"
+                            />
+                            <div>
+                                <Label
+                                    for="mesures-transfert-exigees"
+                                    class="cursor-pointer"
+                                >
+                                    Exiger le poids et le volume des produits au
+                                    départ d'un transfert
+                                </Label>
+                                <p class="mt-1 text-xs text-muted-foreground">
+                                    Concerne les véhicules qui ont une charge
+                                    utile ou un volume utile. Décoché, un
+                                    produit sans mesure part avec la mention «
+                                    Contrôle incomplet ». À cocher une fois le
+                                    catalogue renseigné.
+                                </p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 

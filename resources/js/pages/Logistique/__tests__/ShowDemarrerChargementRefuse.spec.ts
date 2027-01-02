@@ -59,6 +59,13 @@ const transfert = {
     is_editable: true,
     created_at: '2026-12-31T10:00:00Z',
     retours: [],
+    mode_transport: 'flotte' as const,
+    mode_transport_label: 'Véhicule de la flotte',
+    transporteur_nom: null,
+    transporteur_telephone: null,
+    transport_reference: null,
+    controle_charge: null,
+    commission_attendue: true,
 };
 
 const monter = () =>
@@ -77,6 +84,9 @@ const monter = () =>
             can_valider_reception: false,
             can_annuler: true,
             can_update: true,
+            can_organiser_transport: false,
+            vehicules_possibles: [],
+            modes_transport: [],
             can_valider_reception_admin: false,
             can_enregistrer_retour: false,
             motifs_retour: [],

@@ -68,6 +68,8 @@ const form = useForm({
     photo: null as File | null,
     is_active: true,
     capacites: [] as CapaciteRow[],
+    charge_utile_kg: null as number | null,
+    volume_utile_m3: null as number | null,
     // Dérogation impayés : jamais activée à la création, gérée exclusivement depuis la fiche
     // véhicule une fois créé (cf. Vehicules/Show.vue).
     derogation_impayes_autorisee: false,

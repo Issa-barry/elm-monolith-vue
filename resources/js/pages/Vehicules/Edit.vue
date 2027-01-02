@@ -46,6 +46,8 @@ interface VehiculeData {
     equipe_id: number | null;
     derogation_impayes_autorisee: boolean;
     seuil_derogation_impayes: number | null;
+    charge_utile_kg: number | null;
+    volume_utile_m3: number | null;
 }
 
 const props = defineProps<{
@@ -82,6 +84,8 @@ const form = useForm({
     photo: null as File | null,
     is_active: props.vehicule.is_active,
     capacites: [...props.capacites] as CapaciteRow[],
+    charge_utile_kg: props.vehicule.charge_utile_kg,
+    volume_utile_m3: props.vehicule.volume_utile_m3,
     // Dérogation impayés : gérée exclusivement depuis la fiche véhicule (Vehicules/Show.vue) —
     // ces deux champs ne font que transiter tels quels, jamais modifiés depuis ce formulaire.
     derogation_impayes_autorisee: props.vehicule.derogation_impayes_autorisee,

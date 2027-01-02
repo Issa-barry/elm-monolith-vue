@@ -4,14 +4,16 @@ namespace App\Support\Commission;
 
 use App\Models\Produit;
 use App\Models\TransfertLigne;
+use App\Models\TransfertLogistique;
 use Illuminate\Support\Collection;
 
 /**
  * Éligibilité d'une ligne de transfert logistique à la commission (ADR 0078) : seuls les produits
  * de type Fabricable ouvrent droit à commission, pour tous les bénéficiaires (propriétaire, équipe
  * de livraison, site, consultant). Les autres lignes sont exclues avant tout calcul, même face à
- * une règle de barème globale, et tracées dans la tentative de génération. Les ventes ne passent
- * jamais par ici.
+ * une règle de barème globale, et tracées dans la tentative de génération. Un transport hors flotte
+ * n'ouvre droit à aucune commission, pour aucun bénéficiaire (ADR 0084, section 6) : toutes ses lignes
+ * sont exclues. Les ventes ne passent jamais par ici.
  */
 final class EligibiliteCommissionTransfert
 {
@@ -19,17 +21,37 @@ final class EligibiliteCommissionTransfert
 
     public const MOTIF_EXCLUSION = 'produit non Fabricable';
 
+    public const MOTIF_HORS_FLOTTE = 'transport hors flotte';
+
     public static function produitEligible(?Produit $produit): bool
     {
         return $produit?->produitType?->code === self::TYPE_PRODUIT_ELIGIBLE;
     }
 
-    /**
-     * @param  Collection<int, TransfertLigne>  $lignes  avec variante.produit.produitType chargés
-     * @return array{eligibles: Collection<int, TransfertLigne>, exclues: Collection<int, TransfertLigne>}
-     */
-    public static function repartir(Collection $lignes): array
+    /** Au moins un produit Fabricable, quel que soit le transport (ADR 0084, TRL-024). */
+    public static function contientProduitEligible(TransfertLogistique $transfert): bool
     {
+        $transfert->loadMissing('lignes.variante.produit.produitType');
+
+        return $transfert->lignes->contains(fn (TransfertLigne $ligne) => self::produitEligible($ligne->variante?->produit));
+    }
+
+    /** Une commission est attendue : transport de la flotte et au moins un produit Fabricable. */
+    public static function commissionAttendue(TransfertLogistique $transfert): bool
+    {
+        return ! $transfert->isHorsFlotte() && self::contientProduitEligible($transfert);
+    }
+
+    /** @return array{eligibles: Collection<int, TransfertLigne>, exclues: Collection<int, TransfertLigne>} */
+    public static function repartir(TransfertLogistique $transfert): array
+    {
+        $transfert->loadMissing('lignes.variante.produit.produitType');
+        $lignes = $transfert->lignes;
+
+        if ($transfert->isHorsFlotte()) {
+            return ['eligibles' => $lignes->take(0)->values(), 'exclues' => $lignes->values()];
+        }
+
         [$eligibles, $exclues] = $lignes->partition(
             fn (TransfertLigne $ligne) => self::produitEligible($ligne->variante?->produit)
         );
@@ -43,7 +65,7 @@ final class EligibiliteCommissionTransfert
      *
      * @return array{transfert_ligne_id: string, variante_id: ?string, produit_id: ?string, produit: ?string, type_produit: ?string, quantite: ?int, motif: string}
      */
-    public static function trace(TransfertLigne $ligne, string $champQuantite): array
+    public static function trace(TransfertLigne $ligne, string $champQuantite, string $motif = self::MOTIF_EXCLUSION): array
     {
         $produit = $ligne->variante?->produit;
         $quantite = $ligne->{$champQuantite};
@@ -55,7 +77,7 @@ final class EligibiliteCommissionTransfert
             'produit' => $produit?->nom,
             'type_produit' => $produit?->produitType?->code,
             'quantite' => $quantite === null ? null : (int) $quantite,
-            'motif' => self::MOTIF_EXCLUSION,
+            'motif' => $motif,
         ];
     }
 

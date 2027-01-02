@@ -71,7 +71,7 @@ class SurplusReceptionTransfertTest extends TestCase
             'livraison_logistique' => true,
             'is_active' => true,
         ]);
-        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Bidon'])->variantePrincipale()->first()->id;
+        $this->varianteId = $this->makeProduitAvecVariante($this->org, ['nom' => 'Bidon', 'type' => 'fabricable'])->variantePrincipale()->first()->id;
 
         $this->admin = User::factory()->create(['organization_id' => $this->org->id]);
         $this->admin->assignRole('admin_entreprise');

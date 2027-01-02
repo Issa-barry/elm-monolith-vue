@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Produit;
 use App\Models\ProduitVariante;
 use App\Services\ProduitService;
+use App\Support\Produits\MesuresVariante;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -35,9 +36,11 @@ class UpdateProduitVarianteController extends Controller
             'prix_vente' => 'nullable|integer|min:0',
             'prix_achat' => 'nullable|integer|min:0',
             'cout' => 'nullable|integer|min:0',
+            'poids_kg' => MesuresVariante::REGLE_POIDS,
+            'volume_m3' => MesuresVariante::REGLE_VOLUME,
             'is_active' => 'boolean',
             'media_id' => ['nullable', Rule::exists('produit_medias', 'id')->where('produit_id', $produit->id)],
-        ]);
+        ], MesuresVariante::messages());
 
         // Valide les prix EFFECTIFS (valeurs déjà sur la variante, écrasées par celles envoyées)
         // — même logique que ProduitService::mettreAJourSimple() pour ne pas rejeter une mise à

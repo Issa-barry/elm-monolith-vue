@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\StatutTransfert;
 use App\Features\ModuleFeature;
+use App\Models\EquipeLivraison;
 use App\Models\Organization;
 use App\Models\Parametre;
 use App\Models\Produit;
@@ -85,6 +86,8 @@ class TransfertLogistiqueCreationStockInsuffisantTest extends TestCase
             'livraison_logistique' => true,
             'is_active' => true,
         ]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $this->vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
 
         $this->produit = $this->makeProduitAvecVariante(
             $this->org,
@@ -294,6 +297,8 @@ class TransfertLogistiqueCreationStockInsuffisantTest extends TestCase
             'livraison_logistique' => true,
             'is_active' => true,
         ]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $orgB->id, 'vehicule_id' => $vehiculeB->id, 'nom' => 'Équipe', 'is_active' => true]);
         $produitB = $this->makeProduitAvecVariante($orgB, ['nom' => 'Pack B', 'type' => 'materiel']);
         VarianteStock::create([
             'organization_id' => $orgB->id,

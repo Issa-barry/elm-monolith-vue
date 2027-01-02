@@ -10,12 +10,14 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\ClotureTransfertService;
+use App\Services\Logistique\ControleChargeTransfertService;
 use App\Services\Logistique\SurplusReceptionService;
 use App\Services\Logistique\TracabiliteEtapesTransfert;
+use App\Services\Logistique\TransportTransfertService;
 use App\Services\Stock\JournalEcartsService;
 use App\Services\Stock\PertesChargementService;
 use App\Services\Stock\RegularisationEcartsService;
-use App\Services\Vehicules\BlocageChargementVehiculeService;
+use App\Support\Commission\EligibiliteCommissionTransfert;
 use App\Support\Logistique\SaisieEcartsApi;
 use App\Support\Stock\Ecarts\EcartQualifie;
 use App\Support\Stock\Ecarts\EtapeEcart;
@@ -106,6 +108,13 @@ class TransfertLogistiqueService
             self::validerPreconditions($transfert, $suivant, PertesChargementService::quantitesParLigne($qualifies));
 
             $updates = ['statut' => $suivant->value];
+            $controleCharge = null;
+
+            // L'équipe du véhicule charge le transfert depuis son application : elle est rattachée au
+            // plus tard ici, si le transfert a été enregistré sans elle.
+            if ($suivant === StatutTransfert::CHARGEMENT && $transfert->equipe_livraison_id === null) {
+                $updates['equipe_livraison_id'] = EquipeLivraison::idPourVehicule($transfert->vehicule_id);
+            }
 
             // Départ réel enregistré quand le camion part (TRANSIT)
             if ($suivant === StatutTransfert::TRANSIT) {
@@ -116,6 +125,13 @@ class TransfertLogistiqueService
                 if ($equipeId !== null) {
                     $updates['equipe_livraison_id'] = $equipeId;
                     $updates['equipe_figee_at'] = now();
+                }
+                // TRL-017 : poids, volume et résultat du contrôle figés au départ (mode flotte).
+                $controleCharge = app(ControleChargeTransfertService::class)->controleDepart($transfert)?->toArray();
+                if ($controleCharge !== null) {
+                    $updates['poids_depart_kg'] = $controleCharge['poids']['total'];
+                    $updates['volume_depart_m3'] = $controleCharge['volume']['total'];
+                    $updates['controle_charge'] = $controleCharge;
                 }
             }
 
@@ -132,7 +148,7 @@ class TransfertLogistiqueService
             if ($etape !== null) {
                 self::journaliserEcarts($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id());
                 // Historique du transfert : détail figé de l'étape, une seule fois (verrou ci-dessus).
-                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id(), $commentaire);
+                TracabiliteEtapesTransfert::tracer($transfert, $etape, $qualifies, $receptionnaire?->id ?? Auth::id(), $commentaire, $controleCharge);
             }
 
             // Sortie stock source : marchandises physiquement parties (TRANSIT)
@@ -158,7 +174,14 @@ class TransfertLogistiqueService
                 // déclenchement réel de la commission suit ensuite exactement la même règle que
                 // l'accord manuel (cf. CommissionTriggerService::onTransfertReceptionEffectuee(),
                 // no-op sous CHARGEMENT_VALIDE puisque la commission existe déjà depuis le départ).
-                if (! self::approbationReceptionObligatoire($transfert)) {
+                //
+                // Aucun produit Fabricable (ADR 0084, TRL-024) : sans écart, accord automatique quel que
+                // soit le réglage, aucune commission n'étant en jeu ; avec écart, approbation manuelle.
+                $sansFabricable = ! EligibiliteCommissionTransfert::contientProduitEligible($transfert);
+                $accordAutomatique = $sansFabricable
+                    ? ! self::aUnEcartDeReception($qualifies)
+                    : ! self::approbationReceptionObligatoire($transfert);
+                if ($accordAutomatique) {
                     $transfert->update([
                         'validation_reception' => 'accord',
                         'validated_by' => null,
@@ -168,7 +191,7 @@ class TransfertLogistiqueService
 
                     CommissionTriggerService::onTransfertReceptionEffectuee($transfert);
 
-                    TransfertActiviteService::log($transfert, 'validation_admin_auto');
+                    TransfertActiviteService::log($transfert, $sansFabricable ? 'validation_admin_auto_sans_ecart' : 'validation_admin_auto');
 
                     // Accord automatique : les traitements de surplus proposés s'exécutent aussitôt,
                     // avec les droits du réceptionnaire (révision du 20/12/2026).
@@ -433,6 +456,18 @@ class TransfertLogistiqueService
         });
     }
 
+    /** @param  array<string, EcartQualifie>  $ecarts */
+    private static function aUnEcartDeReception(array $ecarts): bool
+    {
+        foreach ($ecarts as $ecart) {
+            if ($ecart->ecart !== 0 || $ecart->excedent > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Résout si l'approbation admin de la réception est obligatoire pour CE transfert —
      * dérogation du site destination si explicitement configurée, sinon repli sur le paramètre
@@ -483,9 +518,9 @@ class TransfertLogistiqueService
     }
 
     /**
-     * BROUILLON → CHARGEMENT : véhicule + au moins une ligne requise, et véhicule non bloqué (surplus
-     * de réception non régularisé, ADR 0081 ; retour de vente non réceptionné, ADR 0082) — recontrôlé
-     * ici, le blocage a pu apparaître depuis la création.
+     * BROUILLON → CHARGEMENT : au moins une ligne et un transport complet (ADR 0084, TRL-007 à TRL-009).
+     * En mode flotte, le véhicule n'est pas bloqué (surplus de réception non régularisé, ADR 0081 ;
+     * retour de vente non réceptionné, ADR 0082).
      */
     private static function checkChargement(TransfertLogistique $t, array &$errors): void
     {
@@ -495,11 +530,7 @@ class TransfertLogistiqueService
             $errors[] = 'Le transfert doit contenir au moins une ligne produit.';
         }
 
-        if (! $t->vehicule_id) {
-            $errors[] = 'Un véhicule doit être assigné avant de démarrer le chargement.';
-        } elseif ($blocage = BlocageChargementVehiculeService::message($t->organization_id, $t->vehicule_id)) {
-            $errors[] = $blocage;
-        }
+        $errors = [...$errors, ...TransportTransfertService::erreursDemarrage($t)];
     }
 
     /**
@@ -529,11 +560,14 @@ class TransfertLogistiqueService
         }
 
         self::checkDisponibiliteStockSource($t, $errors, $pertes);
+
+        // Capacité à deux niveaux, sur les quantités réellement chargées (ADR 0084, TRL-017).
+        $errors = [...$errors, ...app(ControleChargeTransfertService::class)->erreursDepart($t)];
     }
 
     private static function nomArticle(TransfertLigne $ligne): string
     {
-        return $ligne->variante?->produit?->nom ?? 'Produit';
+        return $ligne->designation;
     }
 
     /**

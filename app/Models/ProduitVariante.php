@@ -29,6 +29,9 @@ class ProduitVariante extends Model
         'prix_vente',
         'prix_achat',
         'cout',
+        // Mesures par unité de stock, emballage compris (ADR 0084, TRL-013) : saisies, jamais déduites.
+        'poids_kg',
+        'volume_m3',
         'is_default',
         'is_active',
         'combo_hash',
@@ -45,6 +48,8 @@ class ProduitVariante extends Model
         'prix_vente' => 'integer',
         'prix_achat' => 'integer',
         'cout' => 'integer',
+        'poids_kg' => 'float',
+        'volume_m3' => 'float',
         'is_default' => 'boolean',
         'is_active' => 'boolean',
         'position' => 'integer',
@@ -135,6 +140,15 @@ class ProduitVariante extends Model
         return $this->produit?->image_url;
     }
 
+    /** Nom du produit suivi de la déclinaison (« Pneu — 195/65 R15 »), tel qu'on le choisit et le fige. */
+    public function getDesignationAttribute(): string
+    {
+        $nom = $this->produit?->nom ?? 'Produit';
+        $libelle = $this->libelle;
+
+        return $libelle === '' ? $nom : "{$nom} — {$libelle}";
+    }
+
     /**
      * Libellé lisible de la combinaison (ex: "Noir / M"). Vide pour la variante par défaut.
      */
@@ -148,7 +162,9 @@ class ProduitVariante extends Model
         // uniquement sur cette colonne mélange les options entre elles dès que deux valeurs
         // de deux options différentes partagent la même position (ex: "Noir" et "S" en 0).
         // Il faut d'abord ordonner par la position de l'OPTION, puis par celle de la valeur.
-        $valeurs = $this->valeurs()->with('option')->get()->all();
+        $valeurs = $this->relationLoaded('valeurs')
+            ? $this->valeurs->loadMissing('option')->all()
+            : $this->valeurs()->with('option')->get()->all();
         usort($valeurs, fn ($a, $b) => [$a->option->position, $a->position] <=> [$b->option->position, $b->position]);
 
         return collect($valeurs)->pluck('valeur')->implode(' / ');

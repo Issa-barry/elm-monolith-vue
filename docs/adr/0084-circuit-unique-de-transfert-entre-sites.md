@@ -3,7 +3,7 @@
 - **Date** : 2027-01-01
 - **Statut** : **accepté** — validé par le propriétaire du produit le 01/01/2027 ; **lot 0 codé** le
   01/01/2027 (création des TS fermée, recensement fait) ; **lot 1 codé** le 02/01/2027, non déployé
-  (section 14.1) ; les lots 2 à 5 attendent une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
+  (section 14.1) ; **lot 2 codé** le 02/01/2027, non déployé (section 14.2) ; les lots 3 à 5 attendent une autorisation séparée. Arbitrages sur les mesures manquantes (TRL-015, TRL-016) et sur l'annulation après
   clôture (section 4.7) rendus le 01/01/2027
 - **Périmètre** : tout déplacement physique de stock entre deux sites de l'organisation
 - **Remplacera en partie, une fois codé** :
@@ -430,6 +430,30 @@ Précisions retenues :
   les autres étapes la reçoivent avec les lots 3 et 4. D'ici là, le verrou du transfert et le contrôle
   du statut écartent un double envoi de ces étapes, mais pas celui d'une création.
 - `logistique.valider_demande` et `logistique.clore_non_recu` arrivent avec le lot 3.
+
+### 14.2 Lot 2, tel que codé (02/01/2027)
+
+| Règles | Mise en œuvre |
+|---|---|
+| TRL-001, TRL-002 | `VariantesTransferables` propose chaque variante active d'un produit géré en stock ; `CreationTransfertService` refuse un service et une variante présente sur deux lignes, et fige le libellé (`transfert_lignes.produit_libelle`). |
+| TRL-007 à TRL-009 | `TransportTransfertService`, commun au web et à l'API. Bouton « Modifier le transport » jusqu'à l'expédition (`PUT logistique/{transfert}/transport`, permission `logistique.update`, site de départ), tracé dans l'historique. |
+| TRL-011 à TRL-018 | `VehiculeCapaciteService::chargeTotale()` et `ControleChargeTransfertService`. Limites sur la fiche du véhicule, mesures sur la variante, réglage « Exiger le poids et le volume des produits au départ d'un transfert » (Paramètres → Logistique). Totaux et résultat figés au départ (`poids_depart_kg`, `volume_depart_m3`, `controle_charge`). |
+| TRL-024 | Accord automatique tracé `validation_admin_auto_sans_ecart` ; avec un écart, approbation manuelle même si l'organisation approuve automatiquement. |
+| Section 6 | `EligibiliteCommissionTransfert` : hors flotte, aucune commission pour aucun bénéficiaire, et aucune anomalie au monitoring. |
+
+Précisions retenues :
+
+- Le lot 2 est actif dès sa livraison, sans interrupteur : le réglage d'activation de la section 13
+  concerne la validation et la réservation (lot 3).
+- Une variante en double est refusée. Auparavant, seule la première ligne était gardée, sans message.
+- L'équipe est toujours celle du véhicule : un véhicule **sans équipe** est refusé à l'affectation et
+  au démarrage du chargement. `equipe_livraison_id` n'est plus lu à la création ni à la modification.
+- Le partage de commission n'est revu, à la modification, que si le véhicule change.
+- **Conséquence de TRL-024 et TRL-026** : sans produit Fabricable ni écart, la réception est accordée
+  puis clôturée aussitôt. Elle ne peut donc plus être renvoyée en livraison ; une erreur de saisie se
+  corrige par un ajustement de stock.
+- La migration `2027_01_03_100000` ne préremplit aucune mesure ; les transferts qui ont un véhicule
+  passent en mode `flotte`.
 
 ## 15. Critères d'acceptation
 

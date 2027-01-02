@@ -254,7 +254,7 @@ class BlocageSurplusVehiculeTest extends TestCase
     {
         $compte = User::factory()->create(['organization_id' => $this->org->id, 'telephone' => '+224620000777']);
         $livreur = Livreur::factory()->create(['organization_id' => $this->org->id, 'telephone' => '+224620000777', 'user_id' => $compte->id, 'is_active' => true]);
-        $equipe = EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $this->vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
+        $equipe = EquipeLivraison::where('vehicule_id', $this->vehicule->id)->sole();
         EquipeLivreur::create(['equipe_id' => $equipe->id, 'livreur_id' => $livreur->id, 'role' => 'chauffeur', 'montant_par_pack' => 0, 'ordre' => 1]);
 
         $this->creerTransfert($this->vehicule, ['equipe_livraison_id' => $equipe->id])->assertSessionHasNoErrors();
@@ -380,6 +380,8 @@ class BlocageSurplusVehiculeTest extends TestCase
             'is_active' => true,
         ]);
         $vehicule->capacites()->create(['organization_id' => $this->org->id, 'categorie_id' => $this->categorie->id, 'capacite_max' => 99999]);
+        // Un transfert de la flotte exige une équipe sur le véhicule (ADR 0084, TRL-008).
+        EquipeLivraison::create(['organization_id' => $this->org->id, 'vehicule_id' => $vehicule->id, 'nom' => 'Équipe', 'is_active' => true]);
 
         return $vehicule;
     }

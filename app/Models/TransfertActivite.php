@@ -50,6 +50,8 @@ class TransfertActivite extends Model
         'validation_admin_accord' => 'a approuvé la réception (commission générée)',
         'validation_admin_refus' => 'a refusé la réception',
         'validation_admin_auto' => 'a réceptionné le transfert (commission générée automatiquement, approbation non requise)',
+        'validation_admin_auto_sans_ecart' => 'a réceptionné le transfert sans écart (accord automatique : aucun produit fabriqué)',
+        'transport_modifie' => 'a modifié le transport',
         'retour_enregistre' => 'a enregistré un retour au site source',
         'retourne' => 'a enregistré le retour total au site source (transfert retourné)',
         'destination_changee' => 'a changé la destination du transfert',

@@ -290,13 +290,15 @@ class CommissionEnveloppeGenerator
      *
      * Seules les lignes de produits Fabricable entrent dans le calcul (ADR 0078) : les autres sont
      * écartées ici, avant toute résolution de barème (règle globale comprise), pour tous les
-     * bénéficiaires, et transmises au contexte pour être tracées dans la tentative.
+     * bénéficiaires, et transmises au contexte pour être tracées dans la tentative. Un transport hors
+     * flotte écarte de la même façon toutes ses lignes (ADR 0084, section 6).
      */
     private static function contexteDepuisTransfertLogistique(TransfertLogistique $transfert, string $champQuantite): CommissionOperationContext
     {
         $transfert->loadMissing(['lignes.variante.produit.categorie', 'lignes.variante.produit.produitType', 'vehicule.equipe.membres.livreur', 'vehicule.proprietaire', 'siteSource']);
 
-        ['eligibles' => $lignesEligibles, 'exclues' => $lignesExclues] = EligibiliteCommissionTransfert::repartir($transfert->lignes);
+        ['eligibles' => $lignesEligibles, 'exclues' => $lignesExclues] = EligibiliteCommissionTransfert::repartir($transfert);
+        $motifExclusion = $transfert->isHorsFlotte() ? EligibiliteCommissionTransfert::MOTIF_HORS_FLOTTE : EligibiliteCommissionTransfert::MOTIF_EXCLUSION;
 
         $verbeEvenement = $champQuantite === 'quantite_recue' ? 'réceptionné' : 'chargé';
 
@@ -312,9 +314,8 @@ class CommissionEnveloppeGenerator
             sourceLigneType: TransfertLigne::class,
             quantiteField: $champQuantite,
             lignes: $lignesEligibles,
-            // Toujours true : un TransfertLogistique exige structurellement un véhicule
-            // (contrairement à une CommandeVente) — aucun équivalent de
-            // commission_eligible_snapshot ici, comportement inchangé.
+            // Toujours true : seul un transfert de la flotte, donc avec un véhicule, garde des lignes
+            // éligibles — aucun équivalent de commission_eligible_snapshot ici.
             vehiculeEligibleCommission: true,
             equipeLivraison: $transfert->equipeLivraisonPourCommission()?->loadMissing('membres.livreur'),
             notifSourceLabel: 'transfert_logistique',
@@ -323,7 +324,7 @@ class CommissionEnveloppeGenerator
             notifUrlPath: '/backoffice/logistique/',
             notifActionLabel: 'Voir le transfert',
             lignesExclues: $lignesExclues
-                ->map(fn (TransfertLigne $ligne) => EligibiliteCommissionTransfert::trace($ligne, $champQuantite))
+                ->map(fn (TransfertLigne $ligne) => EligibiliteCommissionTransfert::trace($ligne, $champQuantite, $motifExclusion))
                 ->all(),
         );
     }
@@ -457,7 +458,7 @@ class CommissionEnveloppeGenerator
                 // Alerte régularisation : succès total mais 0 enveloppe (aucun barème nulle
                 // part, cas silencieux légitime), ou au moins une cible en erreur (PARTIEL/ERREUR).
                 // Jamais pour une opération sans aucune ligne éligible (transfert de matériel seul,
-                // ADR 0078) : aucune commission n'y est due, ce n'est pas un oubli de barème.
+                // ADR 0078 ; transport hors flotte, ADR 0084) : aucune commission n'y est due, ce n'est pas un oubli de barème.
                 $aucuneLigneEligible = $ctx->lignes->isEmpty() && ! empty($ctx->lignesExclues);
                 if ((! $auMoinsUneEnveloppe && ! $aucuneLigneEligible) || ! empty($erreursCibles)) {
                     $motif = empty($erreursCibles) ? null : implode(' | ', $erreursCibles);

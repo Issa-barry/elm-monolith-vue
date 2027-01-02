@@ -4,10 +4,10 @@ namespace App\Http\Controllers\Api\Backoffice\Logistique;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\Logistique\TransfertResource;
-use App\Models\EquipeLivraison;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Services\Logistique\CreationTransfertService;
+use App\Services\Logistique\TransportTransfertService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,7 +61,8 @@ class TransfertsController extends Controller
         $data = $request->validate([
             'site_source_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId)],
             'site_destination_id' => ['required', 'string', Rule::exists('sites', 'id')->where('organization_id', $orgId), 'different:site_source_id'],
-            'vehicule_id' => ['nullable', 'string', Rule::exists('vehicules', 'id')->where('organization_id', $orgId)->where('livraison_logistique', true)],
+            // `mode_transport` absent et véhicule présent : flotte, comme l'envoient les applications publiées.
+            ...TransportTransfertService::regles($orgId),
             'date_depart_prevue' => ['nullable', 'date'],
             'date_arrivee_prevue' => ['nullable', 'date', 'after_or_equal:date_depart_prevue'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -70,7 +71,7 @@ class TransfertsController extends Controller
             'lignes.*.variante_id' => ['nullable', 'string', Rule::exists('produit_variantes', 'id')->where('organization_id', $orgId)],
             'lignes.*.quantite_demandee' => ['required', 'integer', 'min:1'],
         ], [
-            'vehicule_id.exists' => 'Seuls les véhicules autorisés pour la logistique peuvent réaliser un transfert.',
+            ...TransportTransfertService::messages(),
             'date_arrivee_prevue.after_or_equal' => 'La date d\'arrivée doit être postérieure ou égale à la date de départ.',
         ]);
 
@@ -83,10 +84,7 @@ class TransfertsController extends Controller
 
         // Mêmes contrôles que le web (ADR 0084, section 8) ; l'équipe est celle du véhicule, sans
         // quoi son livreur ne voit pas le transfert dans son application.
-        $transfert = $this->creation->creer($orgId, [
-            ...$data,
-            'equipe_livraison_id' => EquipeLivraison::idPourVehicule($data['vehicule_id'] ?? null),
-        ]);
+        $transfert = $this->creation->creer($orgId, $data);
 
         $transfert->load([
             'siteSource:id,nom',
