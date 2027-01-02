@@ -8,6 +8,7 @@ use App\Models\ProduitVariante;
 use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Models\Vehicule;
+use App\Services\Stock\EffetCompensationService;
 use App\Services\Stock\RegularisationEcartsService;
 
 /**
@@ -99,14 +100,38 @@ final class FicheRegularisations
                 ))
                 : [],
             'decisions' => $part->regularisations
-                ->map(fn (EcartRegularisation $r) => self::decision($r, $part, $transfert, $user))
+                ->map(fn (EcartRegularisation $r) => self::decision($r, $part, $transfert, $user, $vehicules))
                 ->values()
                 ->all(),
         ];
     }
 
-    private static function decision(EcartRegularisation $r, EcartRepartition $part, TransfertLogistique $transfert, User $user): array
+    /**
+     * Ce que l'annulation de la décision produira, affiché avant confirmation (ADR 0084, TRL-035,
+     * TRL-037) : mouvements, effet sur la valeur, statut du transfert et véhicule de nouveau bloqué.
+     *
+     * @return array<string, mixed>
+     */
+    private static function apercu(EcartRegularisation $r, EcartRepartition $part, TransfertLogistique $transfert, $vehicules): array
     {
+        $effet = EffetCompensationService::apercu($transfert, $r, $part);
+
+        return [
+            'mouvements' => $effet['mouvements'],
+            'valorisation' => $effet['valorisation'],
+            'refus' => $effet['refus'],
+            'rouvre_transfert' => $transfert->isCloture(),
+            'vehicule_bloque' => $part->est_excedent && $part->saisie->vehicule_id
+                ? $vehicules->get($part->saisie->vehicule_id)
+                : null,
+        ];
+    }
+
+    private static function decision(EcartRegularisation $r, EcartRepartition $part, TransfertLogistique $transfert, User $user, $vehicules): array
+    {
+        $peutCompenser = $r->decision !== DecisionRegularisation::COMPENSATION
+            && ! $r->estCompensee()
+            && $user->can('compenserRegularisation', [$transfert, $r]);
         $compensation = $r->compensee_par_id !== null
             ? $part->regularisations->firstWhere('id', $r->compensee_par_id)
             : null;
@@ -123,9 +148,8 @@ final class FicheRegularisations
             'compensee_at' => $r->compensee_at?->format('d/m/Y H:i'),
             'compensation_motif' => $compensation?->commentaire,
             'compensation_auteur' => $compensation ? self::nom($compensation->auteur) : null,
-            'peut_compenser' => $r->decision !== DecisionRegularisation::COMPENSATION
-                && ! $r->estCompensee()
-                && $user->can('compenserRegularisation', [$transfert, $r]),
+            'peut_compenser' => $peutCompenser,
+            'apercu_compensation' => $peutCompenser ? self::apercu($r, $part, $transfert, $vehicules) : null,
             'arrivee_confirmee_at' => $r->arrivee_confirmee_at?->format('d/m/Y H:i'),
             'peut_confirmer_arrivee' => $r->decision === DecisionRegularisation::RETOUR_SURPLUS
                 && ! $r->estCompensee()

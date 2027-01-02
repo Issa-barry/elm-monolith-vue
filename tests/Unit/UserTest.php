@@ -132,7 +132,9 @@ class UserTest extends TestCase
      * `logistique.annuler_regularisation` (18/12/2026, régularisation des écarts, ADR 0081) = 267,
      * puis les 8 droits `sorties-stock.*` (18/12/2026, circuit des bons de sortie, ADR 0079 lot 3) = 275,
      * puis les 8 droits `transferts-stock.*` (19/12/2026, transferts de stock, ADR 0079 lot 5) = 283,
-     * puis `ventes.receptionner_retour` (26/12/2026, réception d'un retour de livraison, ADR 0082) = 284.
+     * puis `ventes.receptionner_retour` (26/12/2026, réception d'un retour de livraison, ADR 0082) = 284,
+     * puis `logistique.annuler` et `logistique.approuver_reception`, moins `logistique.cloturer`
+     * (02/01/2027, une permission par étape d'un transfert, ADR 0084) = 285.
      */
     public function test_permissions_map_returns_211_keys(): void
     {
@@ -142,7 +144,7 @@ class UserTest extends TestCase
         $map = $user->permissionsMap();
 
         $this->assertCount(PermissionCatalog::totalCount(), $map);
-        $this->assertCount(284, $map);
+        $this->assertCount(285, $map);
 
         // Les derniers ajouts, nommément : une permission perdue à une fusion est désignée par son nom.
         foreach ([

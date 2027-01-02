@@ -17,6 +17,7 @@ use App\Models\TransfertLogistique;
 use App\Models\User;
 use App\Models\VarianteStock;
 use App\Models\Vehicule;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\Logistique\SurplusReceptionService;
 use App\Services\TransfertLogistiqueService;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
@@ -162,6 +163,21 @@ class SurplusReceptionTransfertTest extends TestCase
         $this->assertSame(EcartRepartition::REGULARISATION_EN_ATTENTE, $this->surplus()->regularisation_statut);
     }
 
+    public function test_l_avertissement_du_surplus_en_attente_arrive_sur_la_fiche_du_transfert(): void
+    {
+        // Recette SUR-08 : le message est partagé à la page (flash.warning), avec le succès.
+        $transfert = $this->recuAvecSurplus(32, TraitementSurplus::CONSERVER);
+        VarianteStock::where('produit_variante_id', $this->varianteId)->where('site_id', $this->source->id)->update(['qte_stock' => 1]);
+
+        $this->followingRedirects()
+            ->post("/backoffice/logistique/{$transfert->id}/validation-reception", ['decision' => 'accord'])
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Logistique/Show')
+                ->where('flash.success', 'Réception approuvée. Commission générée automatiquement.')
+                ->where('flash.warning', fn (string $message) => str_contains($message, 'Stock disponible insuffisant au site source')));
+    }
+
     public function test_sans_la_permission_de_regulariser_le_surplus_reste_en_attente(): void
     {
         $transfert = $this->recuAvecSurplus(32, TraitementSurplus::CONSERVER);
@@ -249,7 +265,7 @@ class SurplusReceptionTransfertTest extends TestCase
         $this->commissionVersee($transfert);
 
         // Commissions versées, mais le surplus est encore en retour : pas de clôture.
-        $this->assertFalse(SurplusReceptionService::cloturerSiPossible($transfert->fresh()));
+        $this->assertFalse(ClotureTransfertService::cloturerSiPossible($transfert->fresh()));
         $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
 
         // L'arrivée confirmée est le dernier traitement : le transfert se clôture aussitôt.
@@ -261,12 +277,14 @@ class SurplusReceptionTransfertTest extends TestCase
     public function test_sans_surplus_la_cloture_suit_les_commissions(): void
     {
         $transfert = $this->recuAvecSurplus(30, null);
-        $transfert->update(['validation_reception' => 'accord']);
+        $transfert->update(['validation_reception' => 'accord', 'cloture_automatique' => true]);
+        $commission = $this->commissionVersee($transfert);
+        $commission->update(['montant_verse' => 0, 'statut' => StatutCommission::IMPAYE]);
 
-        $this->assertFalse(SurplusReceptionService::cloturerSiPossible($transfert->fresh()));
+        $this->assertFalse(ClotureTransfertService::cloturerSiPossible($transfert->fresh()));
 
-        $this->commissionVersee($transfert);
-        $this->assertTrue(SurplusReceptionService::cloturerSiPossible($transfert->fresh()));
+        $commission->update(['montant_verse' => 3000, 'statut' => StatutCommission::PAYE]);
+        $this->assertTrue(ClotureTransfertService::cloturerSiPossible($transfert->fresh()));
         $this->assertSame(StatutTransfert::CLOTURE, $transfert->fresh()->statut);
     }
 
@@ -349,9 +367,9 @@ class SurplusReceptionTransfertTest extends TestCase
             ->post("/backoffice/logistique/{$transfert->id}/regularisations/{$retour->id}/arrivee");
     }
 
-    private function commissionVersee(TransfertLogistique $transfert): void
+    private function commissionVersee(TransfertLogistique $transfert): CommissionLogistique
     {
-        CommissionLogistique::create([
+        return CommissionLogistique::create([
             'organization_id' => $this->org->id,
             'transfert_logistique_id' => $transfert->id,
             'vehicule_id' => $this->vehicule->id,

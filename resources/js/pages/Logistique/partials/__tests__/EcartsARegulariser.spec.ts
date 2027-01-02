@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 import EcartsARegulariser, {
+    type ApercuCompensation,
     type PartARegulariser,
     type Regularisations,
 } from '../EcartsARegulariser.vue';
@@ -325,5 +326,116 @@ describe('EcartsARegulariser', () => {
         expect(wrapper.text()).toContain(
             'Arrivée au site source confirmée le 21/12/2026 08:15',
         );
+    });
+
+    // ADR 0084 (TRL-035, TRL-037) : effet présenté avant la compensation.
+    function compensable(apercu: Partial<ApercuCompensation> = {}) {
+        return part({
+            quantite_en_attente: 0,
+            decisions_possibles: [],
+            decisions: [
+                {
+                    ...decisionRetour,
+                    decision: 'provenance_inconnue',
+                    decision_label: 'Provenance inconnue',
+                    peut_confirmer_arrivee: false,
+                    peut_compenser: true,
+                    apercu_compensation: {
+                        mouvements: [
+                            {
+                                cote: 'destination',
+                                site: 'Sonfonia',
+                                sens: 'sortie',
+                                quantite: 2,
+                            },
+                        ],
+                        valorisation: {
+                            quantite_avant: 102,
+                            quantite_apres: 100,
+                            valeur_avant: 510000,
+                            valeur_apres: 500000,
+                            cout_moyen_avant: 5000,
+                            cout_moyen_apres: 5000,
+                        },
+                        refus: null,
+                        rouvre_transfert: true,
+                        vehicule_bloque: 'Camion 2',
+                        ...apercu,
+                    },
+                },
+            ],
+        });
+    }
+
+    it('présente la valeur, la réouverture et le véhicule bloqué avant de compenser', async () => {
+        const wrapper = monter({ parts: [compensable()] });
+        await wrapper.find('[data-testid="compenser-d2"]').trigger('click');
+
+        const apercu = wrapper.find('[data-testid="compensation-apercu"]');
+        expect(apercu.text()).toContain('510 000 GNF');
+        expect(apercu.text()).toContain('500 000 GNF');
+        expect(
+            wrapper.find('[data-testid="compensation-rouvre"]').text(),
+        ).toContain('Réceptionné');
+        expect(
+            wrapper.find('[data-testid="compensation-vehicule-bloque"]').text(),
+        ).toContain('Camion 2');
+    });
+
+    it('n’envoie qu’avec un motif, et garde la même clé d’opération pour un nouvel essai', async () => {
+        const wrapper = monter({ parts: [compensable()] });
+        await wrapper.find('[data-testid="compenser-d2"]').trigger('click');
+        const bouton = () =>
+            wrapper.find('[data-testid="compensation-valider"]');
+
+        expect(bouton().attributes('disabled')).toBeDefined();
+        expect(
+            wrapper.find('[data-testid="compensation-a-completer"]').text(),
+        ).toBe('Indiquez le motif.');
+
+        (wrapper.vm as unknown as Vm).motifCompensation = 'Erreur de saisie';
+        await nextTick();
+        expect(bouton().attributes('disabled')).toBeUndefined();
+
+        await bouton().trigger('click');
+        const premier = vi.mocked(router.post).mock.calls[0][2];
+        premier?.onFinish?.({} as never);
+        await nextTick();
+        await bouton().trigger('click');
+        const second = vi.mocked(router.post).mock.calls[1][2];
+
+        expect(premier?.headers?.['Idempotency-Key']).toMatch(
+            /^[0-9a-f-]{36}$/,
+        );
+        expect(second?.headers).toEqual(premier?.headers);
+    });
+
+    it('bloque la compensation que le serveur refuserait, avec la raison', async () => {
+        const wrapper = monter({
+            parts: [compensable({ refus: 'Annulation impossible : test.' })],
+        });
+        await wrapper.find('[data-testid="compenser-d2"]').trigger('click');
+        (wrapper.vm as unknown as Vm).motifCompensation = 'Erreur de saisie';
+        await nextTick();
+
+        expect(
+            wrapper.find('[data-testid="compensation-refus"]').text(),
+        ).toContain('Annulation impossible');
+        expect(
+            wrapper
+                .find('[data-testid="compensation-valider"]')
+                .attributes('disabled'),
+        ).toBeDefined();
+    });
+
+    it('signale un produit non valorisé, jamais une valeur de 0', async () => {
+        const wrapper = monter({
+            parts: [compensable({ valorisation: null })],
+        });
+        await wrapper.find('[data-testid="compenser-d2"]').trigger('click');
+
+        const apercu = wrapper.find('[data-testid="compensation-apercu"]');
+        expect(apercu.text()).toContain('non valorisé');
+        expect(apercu.text()).not.toContain('GNF');
     });
 });

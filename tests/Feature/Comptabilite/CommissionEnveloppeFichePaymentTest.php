@@ -310,6 +310,57 @@ class CommissionEnveloppeFichePaymentTest extends TestCase
         $this->assertSame($this->defaultSite->id, $fiche->site_id);
     }
 
+    /** ADR 0084, TRL-028 : le dernier versement clôture le transfert approuvé. */
+    public function test_payer_la_fiche_d_un_transfert_approuve_le_cloture(): void
+    {
+        ['vehicule' => $vehicule, 'livreur' => $livreur] = $this->makeVehiculeAvecEquipe();
+        $destination = Site::create(['organization_id' => $this->org->id, 'nom' => 'Destination', 'type' => 'depot', 'localisation' => 'Conakry']);
+        $transfert = TransfertLogistique::create([
+            'organization_id' => $this->org->id,
+            'site_source_id' => $this->defaultSite->id,
+            'site_destination_id' => $destination->id,
+            'vehicule_id' => $vehicule->id,
+            'statut' => StatutTransfert::RECEPTION->value,
+            'validation_reception' => 'accord',
+            'cloture_automatique' => true,
+            'created_by' => $this->user->id,
+        ]);
+        $enveloppe = CommissionEnveloppe::create([
+            'organization_id' => $this->org->id,
+            'source_type' => TransfertLogistique::class,
+            'source_id' => $transfert->id,
+            'processus_id' => $this->processus->id,
+            'cible_type' => CommissionCibleType::CODE_EQUIPE_LIVRAISON,
+            'cible_id' => (string) Str::ulid(),
+            'montant_total' => 5000,
+            'earned_at' => today(),
+            'statut' => StatutCommission::CREEE->value,
+        ]);
+        CommissionEnveloppePart::create([
+            'enveloppe_id' => $enveloppe->id,
+            'beneficiaire_type' => CommissionEnveloppePart::TYPE_LIVREUR,
+            'beneficiaire_id' => $livreur->id,
+            'montant_brut' => 5000,
+            'montant_net' => 5000,
+            'montant_verse' => 0,
+            'statut' => StatutCommission::CREEE->value,
+        ]);
+        $periode = $this->periodeCouvrantAujourdhui();
+        app(PeriodeCalculatorService::class)->calculer($periode);
+        $this->validerPeriodeReellement($periode);
+        $fiche = PaiementFiche::where('periode_id', $periode->id)->where('beneficiaire_id', $livreur->id)->firstOrFail();
+        $payer = fn (int $montant) => $this->actingAs($this->user)
+            ->withHeader('Idempotency-Key', (string) Str::ulid())
+            ->post(route('comptabilite.fiches.paiements.store', $fiche), ['montant' => $montant, 'mode_paiement' => 'especes', 'date_paiement' => now()->toDateString()])
+            ->assertSessionHasNoErrors();
+
+        $payer(2000);
+        $this->assertSame(StatutTransfert::RECEPTION, $transfert->fresh()->statut);
+
+        $payer(3000);
+        $this->assertSame(StatutTransfert::CLOTURE, $transfert->fresh()->statut);
+    }
+
     // ── Paiement via Fiches de paiement → répercuté sur commission_enveloppe_parts ──
 
     /** @test */

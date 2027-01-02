@@ -1,6 +1,6 @@
 # Tableau de bord des commissions
 
-> **Statut** : en place (22/11/2026) · Menu **Tableau de bord → Stat-Commissions**
+> **Statut** : en place (22/11/2026) · Menu **Tableau de bord → Autres stats → Stat-Commissions**
 > (`/backoffice/tableau-de-bord/commissions`, route `dashboard.commissions`).
 
 Vue consolidée et **strictement consultative** des commissions : elle lit les parts déjà générées

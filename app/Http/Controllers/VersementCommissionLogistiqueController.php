@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CommissionLogistiquePart;
 use App\Services\CommissionLogistiqueService;
-use App\Services\Logistique\SurplusReceptionService;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\PeriodePayabilityChecker;
 use App\Services\TransfertActiviteService;
 use Illuminate\Http\RedirectResponse;
@@ -72,9 +72,9 @@ class VersementCommissionLogistiqueController extends Controller
             'beneficiaire' => $part->beneficiaire_nom,
         ]);
 
-        // Clôture automatique si toutes les commissions sont désormais versées et qu'aucun surplus
-        // de réception n'attend de traitement (REGUL-007 révisée le 20/12/2026).
-        if (SurplusReceptionService::cloturerSiPossible($transfert)) {
+        // Clôture automatique si toutes les conditions sont réunies (ADR 0084, TRL-026) ; jamais pour
+        // un transfert approuvé avant sa mise en service (TRL-029).
+        if (ClotureTransfertService::cloturerSiPossible($transfert)) {
             // Rediriger vers le transfert pour notifier la clôture automatique
             return redirect()->route('logistique.show', $transfert)
                 ->with('success', 'Versement enregistré. Le transfert a été clôturé automatiquement.');

@@ -136,8 +136,8 @@ class RolesAndPermissionsSeeder extends Seeder
             // Opérations
             'logistique.create',        'logistique.read',        'logistique.update',        'logistique.delete',
             'logistique.commission.verser',
-            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
-            'logistique.changer_destination',
+            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.approuver_reception', 'logistique.annuler',
+            'logistique.enregistrer_retour', 'logistique.changer_destination',
             // Régularisation des écarts de transfert (ADR 0081) : préréglage de l'administrateur seul.
             'logistique.regulariser_ecarts', 'logistique.regulariser_ecarts_sans_provenance', 'logistique.annuler_regularisation',
             'transferts.create',        'transferts.read',        'transferts.update',        'transferts.delete',
@@ -227,8 +227,8 @@ class RolesAndPermissionsSeeder extends Seeder
             // Opérations
             'logistique.create',        'logistique.read',        'logistique.update',
             'logistique.commission.verser',
-            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.enregistrer_retour', 'logistique.cloturer',
-            'logistique.changer_destination',
+            'logistique.valider_chargement', 'logistique.valider_reception', 'logistique.annuler',
+            'logistique.enregistrer_retour', 'logistique.changer_destination',
             'transferts.create',        'transferts.read',        'transferts.update',
             'receptions.create',        'receptions.read',        'receptions.update',
             // Finances

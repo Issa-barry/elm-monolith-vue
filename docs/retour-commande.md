@@ -157,7 +157,7 @@ de données `2026_09_23_100200_backfill_compta_mapping_vente_retour` (copie des 
 Lots 1 et 2 codés le 26/12/2026 (serveur et blocage du véhicule), lot 3 (écrans web) le 31/12/2026,
 poussés ensemble sur dev le 31/12/2026 ; lot 4 (documentation, cahier de recette) et lot 5
 (avertissement à l'ajustement de stock) le 31/12/2026. Les trois premiers lots se déploient ensemble, **après la recette Formation** (scénarios RET-01 à RET-19
-de l'ADR, reportés dans le cahier de recette ADR 0082). Avant le déploiement, prévenir les agences
+de l'ADR, reportés dans le cahier de recette unique ADR 0081). Avant le déploiement, prévenir les agences
 que tout retour déclaré devra être réceptionné par un administrateur d'entreprise (ou un rôle
 délégué), sinon le véhicule reste bloqué. Effets sur l'encaissement et la régularisation :
 [encaissements.md](encaissements.md#retour-de-livraison-avant-encaissement),

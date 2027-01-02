@@ -316,7 +316,7 @@ class CommissionEnveloppeGenerator
             // (contrairement à une CommandeVente) — aucun équivalent de
             // commission_eligible_snapshot ici, comportement inchangé.
             vehiculeEligibleCommission: true,
-            equipeLivraison: $transfert->vehicule?->equipe,
+            equipeLivraison: $transfert->equipeLivraisonPourCommission()?->loadMissing('membres.livreur'),
             notifSourceLabel: 'transfert_logistique',
             notifLibelleOperation: 'Le transfert logistique',
             notifVerbeEvenement: $verbeEvenement,

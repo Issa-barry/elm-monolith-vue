@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
 /**
  * Édite une variante individuelle (prix/codes/statut) — nécessaire dès qu'un produit a
  * plusieurs déclinaisons, puisque ProduitService::mettreAJourSimple() (formulaire principal) ne
- * touche que la variante par défaut. Le SKU n'est volontairement pas éditable ici (généré
+ * modifie alors aucune variante. Le SKU n'est volontairement pas éditable ici (généré
  * automatiquement, cf. ProduitVariante::booted()).
  */
 class UpdateProduitVarianteController extends Controller

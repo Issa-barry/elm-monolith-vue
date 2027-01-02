@@ -411,7 +411,13 @@ function avancerDirect() {
                 });
             },
             onError: (errors) => {
-                dialogErrors.value = Object.values(errors).flat() as string[];
+                // Refus du serveur (véhicule bloqué depuis la préparation, SUR-25) : la raison
+                // s'affiche à l'écran, aucune fenêtre n'étant ouverte pour la montrer.
+                toast.add({
+                    severity: 'error',
+                    summary: 'Chargement non démarré',
+                    detail: Object.values(errors).flat().join(' '),
+                });
             },
             onFinish: () => {
                 processing.value = false;
@@ -570,7 +576,7 @@ function submitValiderAccord() {
             ),
         },
         {
-            onSuccess: () => {
+            onSuccess: (page) => {
                 showValidationCommissionDialog.value = false;
                 toast.add({
                     severity: 'success',
@@ -578,6 +584,18 @@ function submitValiderAccord() {
                     detail: 'Commission générée automatiquement.',
                     life: 4000,
                 });
+                // SUR-08 : un surplus laissé en attente à l'accord revient en avertissement du
+                // serveur (flash.warning). Affiché jusqu'à sa fermeture.
+                const avertissement = (
+                    page.props as { flash?: { warning?: string | null } }
+                ).flash?.warning;
+                if (avertissement) {
+                    toast.add({
+                        severity: 'warn',
+                        summary: 'Surplus restant à régulariser',
+                        detail: avertissement,
+                    });
+                }
                 nextTick(() => setActiveDetailTab('commission'));
             },
             onError: (errors) => {
@@ -2472,6 +2490,37 @@ function activiteDotClass(action: string): string {
                                     : «
                                     {{ activite.details.commentaire }} »</span
                                 >
+                                <!-- Annulation après clôture (ADR 0084, TRL-039) -->
+                                <span
+                                    v-if="
+                                        activite.details.statut_avant !==
+                                        activite.details.statut_apres
+                                    "
+                                    class="block"
+                                >
+                                    Statut :
+                                    {{ activite.details.statut_avant_label }} →
+                                    {{ activite.details.statut_apres_label }}
+                                </span>
+                                <span
+                                    v-if="activite.details.effet_valeur"
+                                    class="block text-muted-foreground"
+                                >
+                                    Valeur du stock :
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_avant,
+                                        )
+                                    }}
+                                    →
+                                    {{
+                                        formatGNF(
+                                            activite.details.effet_valeur
+                                                .valeur_apres,
+                                        )
+                                    }}
+                                </span>
                             </p>
                             <!-- Chargement, réception, réception annulée : détail figé par produit (JOURNAL-006) -->
                             <DetailEtapeActivite

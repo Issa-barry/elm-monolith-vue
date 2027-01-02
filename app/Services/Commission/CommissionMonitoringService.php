@@ -25,6 +25,7 @@ use App\Models\Parametre;
 use App\Models\Prestataire;
 use App\Models\TransfertLogistique;
 use App\Models\User;
+use App\Services\Logistique\ClotureTransfertService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -380,6 +381,7 @@ class CommissionMonitoringService
                 ? 'quantite_recue'
                 : 'quantite_chargee';
             CommissionEnveloppeGenerator::genererPourTransfertLogistique($transfert, $champQuantite, CommissionGenerationDeclenchePar::UTILISATEUR, $userId);
+            ClotureTransfertService::cloturerSiPossible($transfert);
         } catch (Throwable $e) {
             Log::error('Monitoring commissions : relance échouée', [
                 'source_type' => $type,

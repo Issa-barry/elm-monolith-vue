@@ -338,7 +338,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
     /** Transfert de 30 parti de Matoto pour Sonfonia (sortie du stock source déjà écrite et validée). */
     private function creerTransfertEnLivraison(): void
     {
-        foreach (['logistique.read', 'logistique.update', 'logistique.changer_destination'] as $permission) {
+        foreach (['logistique.read', 'logistique.update', 'logistique.changer_destination', 'logistique.valider_reception'] as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
         }
         Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'web']);
@@ -388,7 +388,7 @@ class TransfertChangementDestinationConcurrenceTest extends TestCase
     {
         $user = User::factory()->create(['organization_id' => $org->id]);
         $user->assignRole('manager');
-        $user->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.changer_destination']);
+        $user->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.changer_destination', 'logistique.valider_reception']);
         $user->sites()->attach($site->id, ['role' => 'employe', 'is_default' => true]);
 
         return $user;

@@ -8,6 +8,7 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetour;
 use App\Models\TransfertRetourLigne;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\Stock\RegularisationEcartsService;
 use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Support\Facades\Auth;
@@ -127,6 +128,11 @@ class TransfertRetourService
                     'lignes' => $lignesTrace,
                 ],
             );
+
+            // Après la réception, le retour traite un écart : dernière condition possible de la clôture.
+            if ($transfert->isReception()) {
+                ClotureTransfertService::cloturerSiPossible($transfert);
+            }
 
             return $retour->load('lignes');
         });

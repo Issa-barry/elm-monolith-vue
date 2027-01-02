@@ -76,7 +76,7 @@ class ReceptionValidationAdminTest extends TestCase
         Feature::for($this->org)->activate(ModuleFeature::LOGISTIQUE);
 
         // Permissions
-        foreach (['logistique.create', 'logistique.read', 'logistique.update', 'logistique.commission.verser'] as $perm) {
+        foreach (['logistique.create', 'logistique.read', 'logistique.update', 'logistique.valider_reception', 'logistique.approuver_reception', 'logistique.commission.verser'] as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
         foreach (['super_admin', 'admin_entreprise'] as $role) {
@@ -89,12 +89,12 @@ class ReceptionValidationAdminTest extends TestCase
         // Admin
         $this->admin = User::factory()->create(['organization_id' => $this->org->id]);
         $this->admin->assignRole('admin_entreprise');
-        $this->admin->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.commission.verser']);
+        $this->admin->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.approuver_reception', 'logistique.commission.verser']);
         $this->admin->sites()->attach($this->siteDest->id, ['role' => 'responsable', 'is_default' => true]);
 
         // Opérateur (peut saisir la réception mais pas valider admin)
         $this->operateur = User::factory()->create(['organization_id' => $this->org->id]);
-        $this->operateur->givePermissionTo(['logistique.read', 'logistique.update']);
+        $this->operateur->givePermissionTo(['logistique.read', 'logistique.update', 'logistique.valider_reception']);
         $this->operateur->sites()->attach($this->siteDest->id, ['role' => 'employe', 'is_default' => true]);
 
         // Véhicule + équipe

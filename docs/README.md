@@ -80,6 +80,7 @@ Chaque document technique indique en tête son **statut** :
 - [Stock d'un transfert : départ, réception, invalidation](transfert-reception-stock.md)
 - [Saisie des quantités au chargement et à la réception](saisie-quantites.md)
 - [Écarts de quantités logistiques : motifs, journal et régularisation (en partie développé)](ecarts-logistiques.md)
+- [Produits à déclinaisons : ce que modifie la fiche produit](produits-declinaisons.md)
 - [Disponibilité et alerte de stock faible](stock-alertes.md)
 - [Date métier des mouvements de stock](stock-mouvements-date.md)
 - [Valorisation du stock au coût moyen (CUMP)](stock-valorisation.md)

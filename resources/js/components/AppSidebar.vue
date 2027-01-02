@@ -19,16 +19,13 @@ import {
 } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
 import {
-    ArrowLeftRight,
     Briefcase,
     Building2,
     Calculator,
     Car,
     ChartColumn,
+    ChartPie,
     Contact,
-    Fuel,
-    HandCoins,
-    IdCard,
     Layers,
     LayoutGrid,
     MessageSquare,
@@ -40,7 +37,6 @@ import {
     Truck,
     UsersRound,
     Wallet,
-    Warehouse,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
@@ -205,6 +201,76 @@ const vehiculesItems = computed((): NavItem[] => {
     return sub;
 });
 
+/**
+ * Sous-menu « Autres stats » (02/01/2027) : Stat-Ventes et Stat-Dépenses restent visibles d'emblée,
+ * tous les autres tableaux de bord sont ici, avec leurs conditions d'activation et de permission.
+ */
+const autresStatsItems = computed((): NavItem[] => {
+    const sub: NavItem[] = [];
+    if (
+        tableauDeBordActif('commissions') &&
+        moduleActive('comptabilite') &&
+        (can('comptabilite.read') || can('commissions.read'))
+    )
+        sub.push({
+            title: 'Stat-Commissions',
+            href: '/backoffice/tableau-de-bord/commissions',
+        });
+
+    // Même droit et même module que la page Stock (docs/tableau-de-bord-stock.md).
+    if (tableauDeBordActif('stock') && canSee('produits.read', 'produits'))
+        sub.push({
+            title: 'Stat-Stock',
+            href: '/backoffice/tableau-de-bord/stock',
+        });
+
+    // Même droit et même module que les transferts (docs/tableau-de-bord-ecarts.md).
+    if (tableauDeBordActif('ecarts') && canSee('logistique.read', 'logistique'))
+        sub.push({
+            title: 'Stat-Écarts',
+            href: '/backoffice/tableau-de-bord/ecarts',
+        });
+
+    // Ouvert à qui consulte une des listes RH (Employés, Contrats, Absences, Transmission de paie,
+    // Paiement salaire) ; chaque bloc suit la permission de sa liste (docs/tableau-de-bord-rh.md).
+    if (
+        tableauDeBordActif('rh') &&
+        moduleActive('rh') &&
+        (can('rh-employes.read') ||
+            can('rh-contrats.read') ||
+            can('rh-absences.read') ||
+            can('rh-transmissions-paie.read') ||
+            can('rh-paie.read'))
+    )
+        sub.push({
+            title: 'Stat-RH',
+            href: '/backoffice/tableau-de-bord/rh',
+        });
+
+    // Même droit et même module que la liste des véhicules ; chaque bloc d'activité ou de
+    // dépenses suit la permission de sa source (docs/tableau-de-bord-vehicules.md).
+    if (
+        tableauDeBordActif('vehicules') &&
+        canSee('vehicules.read', 'vehicules')
+    )
+        sub.push({
+            title: 'Stat-Véhicules',
+            href: '/backoffice/tableau-de-bord/vehicules',
+        });
+
+    // Même droit et même module que la liste des dépenses (docs/tableau-de-bord-carburant-pneus.md).
+    if (
+        tableauDeBordActif('carburant_pneus') &&
+        canSee('depenses.read', 'depenses')
+    )
+        sub.push({
+            title: 'Stat-Carburant & Pneus',
+            href: '/backoffice/tableau-de-bord/carburant-pneus',
+        });
+
+    return sub;
+});
+
 const mainNavItems = computed((): NavItem[] => {
     const items: NavItem[] = [];
 
@@ -223,18 +289,6 @@ const mainNavItems = computed((): NavItem[] => {
             group: 'Tableau de bord',
         });
 
-    if (
-        tableauDeBordActif('commissions') &&
-        moduleActive('comptabilite') &&
-        (can('comptabilite.read') || can('commissions.read'))
-    )
-        items.push({
-            title: 'Stat-Commissions',
-            href: '/backoffice/tableau-de-bord/commissions',
-            icon: HandCoins,
-            group: 'Tableau de bord',
-        });
-
     // Même droit et même module que la liste des dépenses (docs/tableau-de-bord-depenses.md).
     if (tableauDeBordActif('depenses') && canSee('depenses.read', 'depenses'))
         items.push({
@@ -244,64 +298,12 @@ const mainNavItems = computed((): NavItem[] => {
             group: 'Tableau de bord',
         });
 
-    // Même droit et même module que la page Stock (docs/tableau-de-bord-stock.md).
-    if (tableauDeBordActif('stock') && canSee('produits.read', 'produits'))
+    if (autresStatsItems.value.length > 0)
         items.push({
-            title: 'Stat-Stock',
-            href: '/backoffice/tableau-de-bord/stock',
-            icon: Warehouse,
-            group: 'Tableau de bord',
-        });
-
-    // Même droit et même module que les transferts (docs/tableau-de-bord-ecarts.md).
-    if (tableauDeBordActif('ecarts') && canSee('logistique.read', 'logistique'))
-        items.push({
-            title: 'Stat-Écarts',
-            href: '/backoffice/tableau-de-bord/ecarts',
-            icon: ArrowLeftRight,
-            group: 'Tableau de bord',
-        });
-
-    // Ouvert à qui consulte une des listes RH (Employés, Contrats, Absences, Transmission de paie,
-    // Paiement salaire) ; chaque bloc suit la permission de sa liste (docs/tableau-de-bord-rh.md).
-    if (
-        tableauDeBordActif('rh') &&
-        moduleActive('rh') &&
-        (can('rh-employes.read') ||
-            can('rh-contrats.read') ||
-            can('rh-absences.read') ||
-            can('rh-transmissions-paie.read') ||
-            can('rh-paie.read'))
-    )
-        items.push({
-            title: 'Stat-RH',
-            href: '/backoffice/tableau-de-bord/rh',
-            icon: IdCard,
-            group: 'Tableau de bord',
-        });
-
-    // Même droit et même module que la liste des véhicules ; chaque bloc d'activité ou de
-    // dépenses suit la permission de sa source (docs/tableau-de-bord-vehicules.md).
-    if (
-        tableauDeBordActif('vehicules') &&
-        canSee('vehicules.read', 'vehicules')
-    )
-        items.push({
-            title: 'Stat-Véhicules',
-            href: '/backoffice/tableau-de-bord/vehicules',
-            icon: Car,
-            group: 'Tableau de bord',
-        });
-
-    // Même droit et même module que la liste des dépenses (docs/tableau-de-bord-carburant-pneus.md).
-    if (
-        tableauDeBordActif('carburant_pneus') &&
-        canSee('depenses.read', 'depenses')
-    )
-        items.push({
-            title: 'Stat-Carburant & Pneus',
-            href: '/backoffice/tableau-de-bord/carburant-pneus',
-            icon: Fuel,
+            title: 'Autres stats',
+            href: autresStatsItems.value[0].href,
+            icon: ChartPie,
+            items: autresStatsItems.value,
             group: 'Tableau de bord',
         });
 

@@ -76,50 +76,104 @@ class ProduitService
     }
 
     /**
-     * Met à jour un produit simple (sans déclinaisons) : champs produit + sa variante par défaut.
-     * La mise à jour d'un produit à variantes multiples passe par VarianteService (édition
-     * individuelle de chaque variante), pas par cette méthode.
+     * Met à jour les champs produit et, quand il n'y a pas d'ambiguïté, la variante dont le
+     * formulaire affiche le code-barres et les prix :
+     * - produit sans variante : la variante par défaut est créée ;
+     * - variante par défaut, ou une seule déclinaison : cette variante est mise à jour ;
+     * - plusieurs déclinaisons sans variante par défaut : aucune variante n'est modifiée ici
+     *   (prix et code-barres se modifient variante par variante, cf.
+     *   UpdateProduitVarianteController). Une valeur envoyée identique à celle affichée par le
+     *   formulaire est ignorée ; une valeur différente est refusée, jamais appliquée en silence
+     *   à l'une des déclinaisons.
+     * Une variante par défaut n'est jamais créée pour un produit qui a déjà des variantes
+     * (recette D-04 : une seconde variante vide apparaissait à chaque enregistrement).
      */
     public function mettreAJourSimple(Produit $produit, array $donnees): Produit
     {
         $ancienTypeId = $produit->produit_type_id;
         $type = ProduitType::findOrFail($donnees['produit_type_id'] ?? $ancienTypeId);
-        $variante = $produit->variantePrincipale()->first();
+        $variantes = $produit->variantes()->get();
+        $variante = $variantes->firstWhere('is_default', true)
+            ?? ($variantes->count() === 1 ? $variantes->first() : null);
+        $plusieursDeclinaisons = $variante === null && $variantes->isNotEmpty();
         $donneesVariante = $this->nettoyerPrixNatureSiNonFabricable(
             $type,
             Arr::only($donnees, self::CHAMPS_VARIANTE)
         );
 
-        // Valide les prix EFFECTIFS (valeurs déjà sur la variante, écrasées par celles
-        // envoyées) — une mise à jour partielle qui ne touche pas au prix ne doit pas être
-        // rejetée juste parce que ce champ est absent du payload.
-        $donneesEffectives = array_merge(
-            $variante ? Arr::only($variante->getAttributes(), self::CHAMPS_VARIANTE) : [],
-            $donneesVariante
-        );
-        $this->validerPrixSelonType($type, $donneesEffectives);
+        if ($plusieursDeclinaisons) {
+            // Un changement de type incompatible avec les déclinaisons reste la première raison
+            // de refus (message sur le type), avant celle d'un prix modifié ici.
+            if ($type->id !== $ancienTypeId) {
+                $this->validerCoherenceAutresVariantesPourType($produit, $type, null);
+            }
+            $this->refuserModificationVarianteAmbigue($produit->setRelation('variantes', $variantes), Arr::only($donnees, self::CHAMPS_VARIANTE));
+            $donneesVariante = [];
+        } else {
+            // Valide les prix EFFECTIFS (valeurs déjà sur la variante, écrasées par celles
+            // envoyées) — une mise à jour partielle qui ne touche pas au prix ne doit pas être
+            // rejetée juste parce que ce champ est absent du payload.
+            $donneesEffectives = array_merge(
+                $variante ? Arr::only($variante->getAttributes(), self::CHAMPS_VARIANTE) : [],
+                $donneesVariante
+            );
+            $this->validerPrixSelonType($type, $donneesEffectives);
+        }
 
-        // Ce formulaire ne touche que la variante principale (cf. docblock ci-dessus). Si le
-        // type change réellement, les variantes SECONDAIRES — absentes du payload, donc
-        // jamais revalidées par l'appel ci-dessus — doivent quand même rester compatibles
-        // avec le nouveau type, sinon le changement est refusé en bloc (avant toute écriture,
-        // pour ne jamais laisser le produit dans un état où sa variante principale est déjà
-        // au nouveau type mais une variante secondaire ne l'est pas).
-        if ($type->id !== $ancienTypeId) {
+        // Ce formulaire ne touche qu'une variante (cf. docblock ci-dessus). Si le type change
+        // réellement, les AUTRES variantes — absentes du payload, donc jamais revalidées par
+        // l'appel ci-dessus — doivent quand même rester compatibles avec le nouveau type, sinon
+        // le changement est refusé en bloc (avant toute écriture, pour ne jamais laisser le
+        // produit dans un état où une variante est déjà au nouveau type mais une autre ne l'est
+        // pas). Le cas à plusieurs déclinaisons est contrôlé plus haut.
+        if (! $plusieursDeclinaisons && $type->id !== $ancienTypeId) {
             $this->validerCoherenceAutresVariantesPourType($produit, $type, $variante?->id);
         }
 
-        return DB::transaction(function () use ($produit, $donnees, $donneesVariante, $variante) {
+        return DB::transaction(function () use ($produit, $donnees, $donneesVariante, $variante, $variantes) {
             $produit->update(Arr::except($donnees, [...self::CHAMPS_VARIANTE, 'options']));
 
             if ($variante) {
                 $variante->update($donneesVariante);
-            } else {
+            } elseif ($variantes->isEmpty()) {
                 $this->varianteService->creerVarianteParDefaut($produit, $donneesVariante);
             }
 
             return $produit->fresh(['variantes', 'categorie', 'produitType']);
         });
+    }
+
+    /**
+     * Produit à plusieurs déclinaisons sans variante par défaut : le formulaire principal envoie
+     * le code-barres et les prix de la variante qu'il affiche (Produit::varianteDuFormulaire()).
+     * Inchangés, ils sont ignorés ; modifiés, la demande est refusée sur le champ concerné plutôt
+     * que d'écraser en silence le prix d'une seule déclinaison.
+     */
+    private function refuserModificationVarianteAmbigue(Produit $produit, array $donneesVariante): void
+    {
+        $affichee = $produit->varianteDuFormulaire();
+        $erreurs = [];
+
+        foreach ($donneesVariante as $champ => $valeur) {
+            if ($this->normaliserChampVariante($champ, $valeur) === $this->normaliserChampVariante($champ, $affichee?->getAttribute($champ))) {
+                continue;
+            }
+
+            $erreurs[$champ] = 'Ce produit a plusieurs déclinaisons : ce champ se modifie variante par variante, dans la liste des variantes.';
+        }
+
+        if ($erreurs !== []) {
+            throw ValidationException::withMessages($erreurs);
+        }
+    }
+
+    private function normaliserChampVariante(string $champ, mixed $valeur): int|string|null
+    {
+        if ($valeur === null || (is_string($valeur) && trim($valeur) === '')) {
+            return null;
+        }
+
+        return $champ === 'code_barres' ? trim((string) $valeur) : (int) $valeur;
     }
 
     /**

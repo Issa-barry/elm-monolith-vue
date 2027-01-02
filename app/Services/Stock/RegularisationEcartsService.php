@@ -11,10 +11,12 @@ use App\Models\TransfertLigne;
 use App\Models\TransfertLogistique;
 use App\Models\TransfertRetourLigne;
 use App\Models\VarianteStock;
+use App\Services\Logistique\ClotureTransfertService;
 use App\Services\MouvementStockService;
 use App\Services\TransfertActiviteService;
 use App\Support\Stock\Ecarts\DecisionRegularisation;
 use App\Support\Stock\Ecarts\EtapeEcart;
+use App\Support\Stock\Ecarts\OperationRegularisation;
 use App\Support\Stock\Ecarts\TraitementEcart;
 use App\Support\Stock\Valorisation\ContexteValorisation;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,7 +31,8 @@ use LogicException;
  *  - décisions de la fiche du transfert (REGUL-003), après l'accord de la réception ;
  *  - retour au site source après la réception (D18, REGUL-009), imputé par TransfertRetourService ;
  *  - compensation d'une décision (REGUL-005), seule correction possible : contre-mouvements et
- *    décision d'annulation au journal, la part redevient en attente ;
+ *    décision d'annulation au journal, la part redevient en attente et un transfert clôturé
+ *    revient à « Réceptionné » (ADR 0084, TRL-030 à TRL-039) ;
  *  - blocage de l'invalidation de la réception tant qu'une décision avec mouvement n'est pas
  *    compensée (REGUL-006, tranché le 18/12/2026).
  *
@@ -109,6 +112,7 @@ final class RegularisationEcartsService
      * (accord de la réception, quantité en attente, stock du site source) est relu ici, sous verrou.
      *
      * @param  ?int  $enAttenteVue  quantité en attente affichée à l'utilisateur : la décision est refusée si elle a changé entre-temps (double envoi, décision ou retour concurrent)
+     * @param  bool  $cloturer  clôture le transfert si plus rien ne s'y oppose (ADR 0084, TRL-028) ; faux quand l'appelant vérifie la clôture lui-même, en fin d'opération
      *
      * @throws ValidationException
      */
@@ -120,6 +124,7 @@ final class RegularisationEcartsService
         ?string $commentaire,
         ?int $enAttenteVue,
         ?string $auteurId,
+        bool $cloturer = true,
     ): EcartRegularisation {
         if (! $decision->estDeFiche()) {
             throw new LogicException("La décision « {$decision->label()} » ne se prend pas depuis la fiche du transfert.");
@@ -133,7 +138,7 @@ final class RegularisationEcartsService
             self::refuser('quantite', 'La quantité régularisée doit être d\'au moins 1.');
         }
 
-        return DB::transaction(function () use ($transfert, $partId, $decision, $quantite, $commentaire, $enAttenteVue, $auteurId) {
+        return DB::transaction(function () use ($transfert, $partId, $decision, $quantite, $commentaire, $enAttenteVue, $auteurId, $cloturer) {
             $transfert = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
 
             $raison = self::raisonDecisionImpossible($transfert);
@@ -198,6 +203,10 @@ final class RegularisationEcartsService
 
             TransfertActiviteService::log($transfert, 'regularisation_decidee', self::trace($transfert, $part, $regularisation, $commentaire), $auteurId);
 
+            if ($cloturer) {
+                ClotureTransfertService::cloturerSiPossible($transfert);
+            }
+
             return $regularisation;
         });
     }
@@ -208,17 +217,29 @@ final class RegularisationEcartsService
      * site source (D18) est compensé par une sortie au site source, rattachée à la compensation, et
      * la quantité retournée de la ligne diminue d'autant. Une décision ne se compense qu'une fois.
      *
+     * Un transfert clôturé revient à « Réceptionné », réception toujours approuvée, et se clôturera de
+     * nouveau après une nouvelle décision, quelle que soit sa date (ADR 0084, TRL-029, TRL-034).
+     * Refusée si la valeur du stock devenait négative ou incohérente (TRL-035). Aucune commission n'est
+     * modifiée (TRL-036).
+     *
+     * @param  ?OperationRegularisation  $operation  clé envoyée par l'écran : un rejeu rend l'annulation déjà enregistrée
+     *
      * @throws ValidationException
      */
-    public static function compenser(TransfertLogistique $transfert, string $regularisationId, ?string $motif, ?string $auteurId): EcartRegularisation
+    public static function compenser(TransfertLogistique $transfert, string $regularisationId, ?string $motif, ?string $auteurId, ?OperationRegularisation $operation = null): EcartRegularisation
     {
         $motif = self::texte($motif);
         if ($motif === null) {
             self::refuser('motif', 'Le motif de la compensation est obligatoire.');
         }
 
-        return DB::transaction(function () use ($transfert, $regularisationId, $motif, $auteurId) {
+        return DB::transaction(function () use ($transfert, $regularisationId, $motif, $auteurId, $operation) {
             $transfert = TransfertLogistique::whereKey($transfert->id)->lockForUpdate()->firstOrFail();
+
+            $dejaEnregistree = $operation !== null ? self::compensationDeLOperation($transfert, $operation) : null;
+            if ($dejaEnregistree !== null) {
+                return $dejaEnregistree;
+            }
 
             $decision = EcartRegularisation::whereKey($regularisationId)
                 ->where('organization_id', $transfert->organization_id)
@@ -238,12 +259,13 @@ final class RegularisationEcartsService
             $part = EcartRepartition::whereKey($decision->ecart_repartition_id)->lockForUpdate()->firstOrFail();
             $variante = $part->saisie->produit_variante_id;
             $id = (string) Str::ulid();
+            $statutAvant = $transfert->statut;
 
-            if ($decision->decision === DecisionRegularisation::RETOUR_SITE_SOURCE) {
-                self::compenserRetour($transfert, $part, $decision, $id, $variante, $auteurId);
-            } elseif ($decision->decision->creeMouvement()) {
-                self::compenserMouvements($transfert, $decision, $variante);
-            }
+            $effet = match (true) {
+                $decision->decision === DecisionRegularisation::RETOUR_SITE_SOURCE => self::compenserRetour($transfert, $part, $decision, $id, $variante, $auteurId),
+                $decision->decision->creeMouvement() => self::compenserMouvements($transfert, $part, $decision, $variante),
+                default => ['mouvements' => [], 'valorisation' => null],
+            };
 
             $compensation = EcartRegularisation::forceCreate([
                 'id' => $id,
@@ -256,19 +278,49 @@ final class RegularisationEcartsService
                 'commentaire' => $motif,
                 'auteur_id' => $auteurId,
                 'decide_at' => now(),
+                'operation_id' => $operation?->cle,
+                'operation_empreinte' => $operation?->empreinte,
             ]);
 
             $decision->update(['compensee_par_id' => $compensation->id, 'compensee_at' => now()]);
 
             $part->actualiserStatutRegularisation();
 
+            if ($transfert->isCloture()) {
+                $transfert->update([
+                    'statut' => StatutTransfert::RECEPTION->value,
+                    'cloture_automatique' => true,
+                ]);
+            }
+
             TransfertActiviteService::log($transfert, 'regularisation_compensee', [
                 ...self::trace($transfert, $part, $decision, $motif),
                 'compensation_id' => $compensation->id,
+                'statut_avant' => $statutAvant->value,
+                'statut_avant_label' => $statutAvant->label(),
+                'statut_apres' => $transfert->statut->value,
+                'statut_apres_label' => $transfert->statut->label(),
+                'contre_mouvements' => $effet['mouvements'],
+                // Null : variante non valorisée ou aucun mouvement, jamais une valeur de 0.
+                'effet_valeur' => $effet['valorisation'],
             ], $auteurId);
 
             return $compensation;
         });
+    }
+
+    /** @throws ValidationException si la clé a servi à une autre saisie */
+    private static function compensationDeLOperation(TransfertLogistique $transfert, OperationRegularisation $operation): ?EcartRegularisation
+    {
+        $existante = EcartRegularisation::where('organization_id', $transfert->organization_id)
+            ->where('operation_id', $operation->cle)
+            ->first();
+
+        if ($existante !== null) {
+            $operation->exigerMemeSaisie($existante->operation_empreinte);
+        }
+
+        return $existante;
     }
 
     /**
@@ -345,28 +397,41 @@ final class RegularisationEcartsService
     /**
      * Contre-mouvements des mouvements de la décision. Une entrée annulée retire la marchandise du
      * site : refusée si elle n'y est plus disponible (jamais de stock négatif pour un transfert).
+     *
+     * @return array{mouvements: list<array<string, mixed>>, valorisation: ?array<string, int|float>}
      */
-    private static function compenserMouvements(TransfertLogistique $transfert, EcartRegularisation $decision, string $variante): void
+    private static function compenserMouvements(TransfertLogistique $transfert, EcartRepartition $part, EcartRegularisation $decision, string $variante): array
     {
         foreach ($decision->decision->mouvements() as $cote => $sens) {
+            // Tous les stocks sont verrouillés avant la valorisation, comme dans appliquer().
+            VarianteStock::lockOuCreer($variante, self::site($transfert, $cote), $transfert->organization_id);
             if ($sens === 'entree') {
                 self::exigerDisponible($variante, self::site($transfert, $cote), $transfert->organization_id, $decision->quantite, 'La marchandise régularisée n\'est plus disponible', 'corrigez d\'abord le stock du site par un ajustement d\'inventaire.');
             }
         }
+
+        $effet = EffetCompensationService::verifierSousVerrou($transfert, $decision, $part);
 
         $annules = MouvementStockService::annulerMouvementsDeSource(EcartRegularisation::class, $decision->id);
 
         if ($annules->count() !== count($decision->decision->mouvements())) {
             throw new LogicException("Décision {$decision->id} : mouvements introuvables ou déjà annulés.");
         }
+
+        // Relu en base : le lien vers le contre-mouvement n'est pas reporté sur les modèles retournés.
+        $contreMouvements = MouvementStock::whereIn('id', $annules->pluck('id'))->pluck('annule_par_id')->all();
+
+        return self::avecIdentifiants($effet, $transfert, $contreMouvements);
     }
 
     /**
      * Retour au site source compensé : sortie au site source rattachée à la compensation (l'entrée
      * du retour, partagée par les parts du même retour, reste intacte) et quantité retournée de la
      * ligne diminuée d'autant.
+     *
+     * @return array{mouvements: list<array<string, mixed>>, valorisation: ?array<string, int|float>}
      */
-    private static function compenserRetour(TransfertLogistique $transfert, EcartRepartition $part, EcartRegularisation $decision, string $compensationId, string $variante, ?string $auteurId): void
+    private static function compenserRetour(TransfertLogistique $transfert, EcartRepartition $part, EcartRegularisation $decision, string $compensationId, string $variante, ?string $auteurId): array
     {
         $ligne = TransfertLigne::whereKey($part->saisie->ligne_id)->lockForUpdate()->firstOrFail();
         if ((int) $ligne->quantite_retournee < $decision->quantite) {
@@ -375,16 +440,9 @@ final class RegularisationEcartsService
 
         self::exigerDisponible($variante, $transfert->site_source_id, $transfert->organization_id, $decision->quantite, 'La marchandise retournée n\'est plus disponible au site source', 'corrigez d\'abord le stock du site par un ajustement d\'inventaire.');
 
-        // Valorisation (ADR 0079) : à la valeur unitaire de l'entrée du retour, pas au CUMP du moment,
-        // pour retirer exactement la valeur que le retour a ajoutée.
-        $entreeRetour = MouvementStock::where('source_type', TransfertRetourLigne::class)
-            ->where('source_id', $decision->source_id)
-            ->where('site_id', $transfert->site_source_id)
-            ->where('type', 'entree')
-            ->whereNull('annule_par_id')
-            ->first();
+        $effet = EffetCompensationService::verifierSousVerrou($transfert, $decision, $part);
 
-        MouvementStockService::appliquer(
+        $sortie = MouvementStockService::appliquer(
             varianteId: $variante,
             siteId: $transfert->site_source_id,
             orgId: $transfert->organization_id,
@@ -393,10 +451,32 @@ final class RegularisationEcartsService
             sourceType: EcartRegularisation::class,
             sourceId: $compensationId,
             userId: $auteurId,
-            valorisation: $entreeRetour ? ContexteValorisation::annulationPartielle($entreeRetour) : null,
+            valorisation: EffetCompensationService::contexteRetour($transfert, $decision),
         );
 
         $ligne->update(['quantite_retournee' => (int) $ligne->quantite_retournee - $decision->quantite]);
+
+        return self::avecIdentifiants($effet, $transfert, [$sortie?->id]);
+    }
+
+    /**
+     * Contre-mouvements tracés avec l'identifiant de chaque mouvement écrit (TRL-039).
+     *
+     * @param  array{mouvements: list<array<string, mixed>>, valorisation: ?array<string, int|float>}  $effet
+     * @param  list<?string>  $ids
+     * @return array{mouvements: list<array<string, mixed>>, valorisation: ?array<string, int|float>}
+     */
+    private static function avecIdentifiants(array $effet, TransfertLogistique $transfert, array $ids): array
+    {
+        $parSite = MouvementStock::whereIn('id', array_filter($ids))->pluck('id', 'site_id');
+
+        return [
+            'mouvements' => array_map(fn (array $m) => [
+                ...$m,
+                'mouvement_id' => $parSite->get(self::site($transfert, $m['cote'])),
+            ], $effet['mouvements']),
+            'valorisation' => $effet['valorisation'],
+        ];
     }
 
     /** Disponible (physique − réservé) relu sous le verrou du stock, avant une sortie. */

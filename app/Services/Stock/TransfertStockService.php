@@ -50,6 +50,8 @@ final class TransfertStockService
         'cloturer' => 'transferts-stock.cloturer',
     ];
 
+    public const MESSAGE_CREATION_FERMEE = 'La création de transferts de stock est fermée. Les transferts déjà créés peuvent être terminés ou annulés.';
+
     public function __construct(
         private readonly ReferenceNumeroService $references,
         private readonly SiteScopeService $perimetre,
@@ -84,11 +86,20 @@ final class TransfertStockService
         ];
     }
 
+    /** Création fermée par l'ADR 0084 (lot 0), pour tous les rôles, super administrateur compris. */
+    public static function creationOuverte(): bool
+    {
+        return (bool) config('stock.creation_transferts_stock', false);
+    }
+
     // ── Demande ───────────────────────────────────────────────────────────────
 
     public function creer(User $user, array $data): TransfertStock
     {
         $this->exigerPermission($user, 'creer');
+        if (! self::creationOuverte()) {
+            throw ValidationException::withMessages(['permission' => self::MESSAGE_CREATION_FERMEE]);
+        }
 
         return DB::transaction(function () use ($user, $data) {
             $entete = $this->entete($user, $data);

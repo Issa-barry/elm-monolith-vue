@@ -1,7 +1,8 @@
 # Transferts de stock entre sites
 
-> **Statut** : codé, non déployé (lot 5 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md))
-> · **Dernière vérification** : 19/12/2026, d'après `TransfertStockService` et
+> **Statut** : **création fermée** depuis le 01/01/2027 (lot 0 de l'[ADR 0084](adr/0084-circuit-unique-de-transfert-entre-sites.md),
+> TRS-014) ; circuit codé au lot 5 de l'[ADR 0079](adr/0079-moteur-commun-de-stock-et-sorties.md), présent en
+> Formation, jamais en production · **Dernière vérification** : 01/01/2027, d'après `TransfertStockService` et
 > `tests/Feature/Stock/TransfertsStockCircuitTest.php`, `TransfertsStockHttpTest.php` et
 > `tests/e2e/stock-transferts.spec.ts`
 
@@ -10,6 +11,12 @@ agence, agence → agence), sans véhicule, sans équipe et sans commission : ce
 logistique ([transfert-reception-stock.md](transfert-reception-stock.md)). Il passe par une demande,
 une validation qui réserve les quantités au site de départ, une expédition qui les met en transit,
 puis une réception au site destinataire.
+
+**Création fermée.** Le transfert logistique devient l'unique circuit de transfert entre sites. Les
+transferts de stock déjà créés se consultent, se terminent ou s'annulent normalement ; aucun nouveau
+ne peut être créé. L'accès complet sera retiré au lot 5 de l'ADR 0084. Recensement des transferts à
+terminer : [transferts-recensement-adr-0084.md](transferts-recensement-adr-0084.md). Jusqu'au lot 2, un
+produit non fabriqué n'a donc plus de circuit de transfert entre sites.
 
 Les transferts de stock **ne dépendent pas** de l'activation du circuit des sorties (décision du
 19/12/2026) : ils sont disponibles dès que les rôles ont les permissions.
@@ -36,6 +43,7 @@ Demandé ──valider──► Validé (réservé au site de départ) ──exp
 |---|---|
 | TRS-001 | **Demande** (STK-030) : site de départ et site destinataire actifs, de l'organisation, différents ; au moins une ligne (produit de l'organisation, quantité ≥ 1), un produit une seule fois ; observations facultatives. Numéro `TS-JJMMAA-NNN`. Aucune réservation. |
 | TRS-013 | **Produits transférables** : gérés en stock et **non fabriqués**. Les produits fabriqués (eau) circulent par les transferts logistiques, avec véhicule, équipe et commissions (ADR 0078) ; les accepter ici ouvrirait un déplacement sans commission. Le transfert de stock sert au matériel (ADR 0079, section 4). Refus serveur à la demande et à la modification. |
+| TRS-014 | **Création fermée** (ADR 0084, lot 0) : refus du serveur pour tous les rôles, super administrateur compris, même avec `transferts-stock.create` ; aucun bouton « Nouveau transfert ». Réglage `config/stock.php`, sans variable d'environnement. Les règles de la demande (TRS-001, TRS-013) restent appliquées à la modification d'une demande existante. |
 | TRS-002 | **Modification** : seulement au statut « Demandé ». Les lignes sont remplacées ; auteur et date de la modification enregistrés. |
 | TRS-003 | **Validation** (STK-030) : la quantité validée est la quantité demandée, réservée au site de départ (`StockReservationService`). Refus sans aucun effet si le disponible manque sur une ligne. |
 | TRS-004 | **Expédition, une seule** (STK-030, STK-031) : quantité expédiée saisie par ligne, de 0 à la quantité validée, au moins une supérieure à 0 (sinon annuler). Une quantité inférieure exige un **motif** : le reliquat est clos et sa réservation libérée ; un nouveau besoin fait un nouveau transfert. La quantité expédiée sort du site de départ et passe **en transit** : elle n'est plus au site de départ, pas encore au destinataire, mais reste dans la quantité et la valeur valorisées. Le coût unitaire du moment est figé sur la ligne. |
@@ -57,7 +65,7 @@ permissions.
 | Permission | Action |
 |---|---|
 | `transferts-stock.read` | consulter les transferts |
-| `transferts-stock.create` | demander un transfert |
+| `transferts-stock.create` | demander un transfert (sans effet : création fermée, TRS-014) |
 | `transferts-stock.update` | modifier une demande non validée |
 | `transferts-stock.valider` | valider (réserve le stock) |
 | `transferts-stock.expedier` | expédier |
