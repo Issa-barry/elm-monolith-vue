@@ -96,6 +96,48 @@ final class ListeConsolideeDepenses
     }
 
     /**
+     * Toutes les lignes d'une origine `stock` ou `toutes`, sans pagination, pour l'export et
+     * l'impression (DEPIMP-033, DEPIMP-034) : mêmes filtres, même périmètre et même ordre que la
+     * liste. Rien n'est créé ni modifié (DEPIMP-010).
+     *
+     * @param  array<string, mixed>  $filters  filtres de la liste, `statut_imputation` compris
+     * @param  ?array<int, string>  $siteIdsDepenses  agences croisées avec le périmètre des dépenses
+     * @param  array<int, mixed>  $siteIdsDemandes  agences demandées par le navigateur
+     * @return array{saisies: list<array<string, mixed>>, stock: list<array<string, mixed>>, fusion: list<array<string, mixed>>}
+     */
+    public function toutesLesLignes(
+        string $origine,
+        User $user,
+        array $filters,
+        ?array $siteIdsDepenses,
+        array $siteIdsDemandes,
+        Periode $periode,
+    ): array {
+        $saisies = [];
+        if ($origine === self::TOUTES && empty($filters['statut_imputation'])) {
+            $depenses = $this->listing->query($user, $filters, $siteIdsDepenses, $periode)
+                ->with(['depenseType', 'site', 'user', 'validateur', 'commandeVente:id,reference', 'transfertLogistique:id,reference'])
+                ->get();
+            [$labelCache, $vehiculeInfoCache] = $this->listing->preloadBeneficiaires($depenses->all());
+            $saisies = $depenses
+                ->map(fn (Depense $d) => self::ligneSaisie($d, $this->listing->transform($d, $labelCache, $vehiculeInfoCache)))
+                ->values()->all();
+        }
+
+        $stockQuery = $this->stock->query($user, $filters, $siteIdsDemandes, $periode);
+        $stock = $stockQuery === null ? [] : $this->stock->lignes(ImputationsStockListing::trier($stockQuery)->get());
+
+        $cle = fn (array $ligne) => ['origine' => $ligne['origine'], 'id' => $ligne['cle'], 'date' => (string) $ligne['date_depense']];
+        $parCle = collect([...$saisies, ...$stock])->keyBy('cle');
+        $fusion = array_map(
+            fn (array $c) => $parCle[$c['id']],
+            self::fusionner(array_map($cle, $saisies), array_map($cle, $stock)),
+        );
+
+        return ['saisies' => $saisies, 'stock' => $stock, 'fusion' => $fusion];
+    }
+
+    /**
      * Fusion de deux listes déjà triées par date décroissante ; à date égale, la dépense saisie
      * d'abord. L'ordre interne de chaque liste est conservé.
      *

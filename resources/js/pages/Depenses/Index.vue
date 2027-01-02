@@ -126,7 +126,12 @@ const props = defineProps<{
 // colonnes des imputations (DEPIMP-030) ; les deux familles ne sont jamais additionnées.
 const consolidee = computed(() => props.origine !== 'saisies');
 const vueStock = computed(() => props.origine === 'stock');
-const nombreColonnes = computed(() => (consolidee.value ? 15 : 9));
+// Colonne Origine : seulement en « Toutes » ; en « Issues du stock », toutes les lignes ont la même.
+const colonneOrigine = computed(() => props.origine === 'toutes');
+const nombreColonnes = computed(() => {
+    if (!consolidee.value) return 9;
+    return colonneOrigine.value ? 15 : 14;
+});
 
 const libelleTotal = computed(() => {
     const n = props.depenses.total;
@@ -867,7 +872,11 @@ const categorieColors: Record<string, string> = {
                 data-testid="depenses-table"
                 class="hidden overflow-x-auto rounded-xl border bg-card sm:block"
             >
-                <table class="w-full text-sm">
+                <!-- Vue consolidée : marges resserrées pour garder les colonnes utiles à l'écran -->
+                <table
+                    class="w-full text-sm"
+                    :class="{ '[&_td]:px-3 [&_th]:px-3': consolidee }"
+                >
                     <thead>
                         <tr class="border-b bg-muted/40">
                             <th
@@ -876,13 +885,14 @@ const categorieColors: Record<string, string> = {
                                 Date
                             </th>
                             <th
-                                v-if="consolidee"
+                                v-if="colonneOrigine"
                                 class="px-4 py-2.5 text-left font-medium text-muted-foreground"
                             >
                                 Origine
                             </th>
                             <th
                                 class="px-4 py-2.5 text-left font-medium text-muted-foreground"
+                                :class="{ 'min-w-36': consolidee }"
                             >
                                 Type
                             </th>
@@ -903,38 +913,49 @@ const categorieColors: Record<string, string> = {
                             </th>
                             <template v-if="consolidee">
                                 <th
-                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground xl:table-cell"
-                                >
-                                    Valeur remise
-                                </th>
-                                <th
-                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground xl:table-cell"
-                                >
-                                    Valeur retournée
-                                </th>
-                                <th
                                     class="px-4 py-2.5 text-right font-medium text-muted-foreground"
                                 >
                                     Net imputable
-                                </th>
-                                <th
-                                    class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground lg:table-cell"
-                                >
-                                    Statut d'imputation
                                 </th>
                                 <th
                                     class="px-4 py-2.5 text-left font-medium text-muted-foreground"
                                 >
                                     Document source
                                 </th>
+                                <th
+                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground min-[1920px]:table-cell"
+                                >
+                                    Valeur remise
+                                </th>
+                                <th
+                                    class="hidden px-4 py-2.5 text-right font-medium text-muted-foreground min-[1920px]:table-cell"
+                                >
+                                    Valeur retournée
+                                </th>
+                                <th
+                                    class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground lg:table-cell"
+                                >
+                                    Statut d'imputation
+                                </th>
                             </template>
+                            <!-- Vue consolidée : Site et Saisi par à partir de 1 920 px ; l'agence figure sinon sous la date -->
                             <th
-                                class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground lg:table-cell"
+                                class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground"
+                                :class="
+                                    consolidee
+                                        ? 'min-[1920px]:table-cell'
+                                        : 'lg:table-cell'
+                                "
                             >
                                 Site
                             </th>
                             <th
-                                class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground xl:table-cell"
+                                class="hidden px-4 py-2.5 text-left font-medium text-muted-foreground"
+                                :class="
+                                    consolidee
+                                        ? 'min-[1920px]:table-cell'
+                                        : 'xl:table-cell'
+                                "
                             >
                                 Saisi par
                             </th>
@@ -969,20 +990,40 @@ const categorieColors: Record<string, string> = {
                                     "
                                     class="mt-0.5 text-xs"
                                 >
-                                    Intervention : {{ d.date_intervention }}
+                                    Intervention :<br />{{
+                                        d.date_intervention
+                                    }}
+                                </div>
+                                <div
+                                    v-if="consolidee"
+                                    class="mt-0.5 text-xs min-[1920px]:hidden"
+                                    data-testid="depense-site-sous-date"
+                                >
+                                    {{ d.site?.nom ?? '—' }}
+                                </div>
+                                <!-- « Saisi par » : sous la date tant que sa colonne est masquée (retour à la ligne pour ne pas élargir la date) -->
+                                <div
+                                    v-if="consolidee"
+                                    class="mt-0.5 text-xs whitespace-normal min-[1920px]:hidden"
+                                    data-testid="depense-saisi-par-sous-date"
+                                >
+                                    Saisi par {{ d.user?.name ?? '—' }}
                                 </div>
                             </td>
 
                             <!-- Origine -->
                             <td
-                                v-if="consolidee"
-                                class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground"
+                                v-if="colonneOrigine"
+                                class="px-4 py-3 text-xs text-muted-foreground"
                             >
                                 {{ d.origine_label ?? 'Saisie' }}
                             </td>
 
                             <!-- Type -->
-                            <td class="px-4 py-3">
+                            <td
+                                class="px-4 py-3"
+                                :class="{ 'min-w-36': consolidee }"
+                            >
                                 <div class="font-medium">
                                     {{ d.type?.libelle ?? '—' }}
                                 </div>
@@ -1131,24 +1172,6 @@ const categorieColors: Record<string, string> = {
 
                             <template v-if="consolidee">
                                 <td
-                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap xl:table-cell"
-                                >
-                                    {{
-                                        estImputationStock(d)
-                                            ? formatGNF(d.valeur_remise)
-                                            : '—'
-                                    }}
-                                </td>
-                                <td
-                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap xl:table-cell"
-                                >
-                                    {{
-                                        estImputationStock(d)
-                                            ? formatGNF(d.valeur_retournee)
-                                            : '—'
-                                    }}
-                                </td>
-                                <td
                                     class="px-4 py-3 text-right font-mono font-medium whitespace-nowrap"
                                     data-colonne="net-imputable"
                                 >
@@ -1157,16 +1180,6 @@ const categorieColors: Record<string, string> = {
                                         d.net_imputable === undefined
                                             ? '—'
                                             : formatGNF(d.net_imputable)
-                                    }}
-                                </td>
-                                <td
-                                    class="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell"
-                                    style="max-width: 220px"
-                                >
-                                    {{
-                                        estImputationStock(d)
-                                            ? (d.statut_imputation_label ?? '—')
-                                            : '—'
                                     }}
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap">
@@ -1192,18 +1205,57 @@ const categorieColors: Record<string, string> = {
                                         >—</span
                                     >
                                 </td>
+
+                                <td
+                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap min-[1920px]:table-cell"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? formatGNF(d.valeur_remise)
+                                            : '—'
+                                    }}
+                                </td>
+                                <td
+                                    class="hidden px-4 py-3 text-right font-mono whitespace-nowrap min-[1920px]:table-cell"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? formatGNF(d.valeur_retournee)
+                                            : '—'
+                                    }}
+                                </td>
+                                <td
+                                    class="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell"
+                                    style="max-width: 220px"
+                                >
+                                    {{
+                                        estImputationStock(d)
+                                            ? (d.statut_imputation_label ?? '—')
+                                            : '—'
+                                    }}
+                                </td>
                             </template>
 
                             <!-- Site -->
                             <td
-                                class="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell"
+                                class="hidden px-4 py-3 text-xs text-muted-foreground"
+                                :class="
+                                    consolidee
+                                        ? 'min-[1920px]:table-cell'
+                                        : 'lg:table-cell'
+                                "
                             >
                                 {{ d.site?.nom ?? '—' }}
                             </td>
 
                             <!-- Saisi par -->
                             <td
-                                class="hidden px-4 py-3 text-xs text-muted-foreground xl:table-cell"
+                                class="hidden px-4 py-3 text-xs text-muted-foreground"
+                                :class="
+                                    consolidee
+                                        ? 'min-[1920px]:table-cell'
+                                        : 'xl:table-cell'
+                                "
                             >
                                 {{ d.user?.name ?? '—' }}
                             </td>

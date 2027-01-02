@@ -474,7 +474,212 @@ class DepensesImputationsStockTest extends TestCase
         $this->assertSame(['x', 'a', 'b', 'y', 'c'], array_column($fusion, 'id'));
     }
 
+    // ── Export CSV et impression (lot 3) ──────────────────────────────────────
+
+    public function test_l_export_des_depenses_saisies_reste_identique_et_sans_ligne_du_stock(): void
+    {
+        $depense = $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE, null, 152000);
+        $this->sortie($this->kaloum, '2026-12-15');
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+
+        foreach ([[], ['origine' => 'saisies']] as $parametres) {
+            $csv = $this->csv($financier, $parametres);
+
+            $this->assertSame([
+                'Référence', 'Date', 'Type', 'Catégorie', 'Concerné', 'Téléphone concerné',
+                'Véhicule', 'Montant (GNF)', 'Dépenses (GNF)', 'Statut', 'Site',
+                'Saisi par', 'Validé par', 'Commentaire',
+            ], $csv[0]);
+            $this->assertCount(2, $csv);
+            $this->assertSame($depense->id, $csv[1][0]);
+            $this->assertSame('152 000', $csv[1][7]);
+            $this->assertSame('0', $csv[1][8]);
+        }
+    }
+
+    public function test_l_export_du_stock_laisse_le_montant_vide_et_porte_les_valeurs_du_bon(): void
+    {
+        $sortie = $this->sortie($this->kaloum, '2026-12-15', 360000, ['date_intervention' => '2026-12-14']);
+        $ligne = $this->ligne($sortie, 'Pneu Michelin', 3, 120000);
+        $this->retour($sortie, $ligne, 1, 120000);
+        $this->depense($this->kaloum, '2026-12-16');
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+
+        $csv = $this->csv($financier, ['origine' => 'stock']);
+
+        $this->assertSame([
+            'Référence', 'Date', 'Type', 'Catégorie', 'Concerné', 'Téléphone concerné',
+            'Véhicule', 'Montant (GNF)', 'Dépenses (GNF)', 'Statut', 'Site',
+            'Saisi par', 'Validé par', 'Commentaire',
+            'Origine', 'Valeur remise (GNF)', 'Valeur retournée (GNF)', 'Net imputable (GNF)',
+            "Statut d'imputation", 'Statut comptable', "Date d'intervention", 'Document source',
+            'Nombre de produits',
+        ], $csv[0]);
+        $this->assertCount(2, $csv, 'Aucune dépense saisie avec l’origine « Issues du stock ».');
+        $ligneCsv = array_combine($csv[0], $csv[1]);
+        $this->assertSame($sortie->numero, $ligneCsv['Référence']);
+        $this->assertSame('2026-12-15', $ligneCsv['Date']);
+        $this->assertSame('Sortie de stock', $ligneCsv['Type']);
+        $this->assertSame('Véhicule', $ligneCsv['Catégorie']);
+        $this->assertSame('Propriétaire figé', $ligneCsv['Concerné']);
+        $this->assertSame('RC-1234-A', $ligneCsv['Véhicule']);
+        $this->assertSame('', $ligneCsv['Montant (GNF)']);
+        $this->assertSame('', $ligneCsv['Dépenses (GNF)']);
+        $this->assertSame('Sortie de stock', $ligneCsv['Origine']);
+        $this->assertSame('360 000', $ligneCsv['Valeur remise (GNF)']);
+        $this->assertSame('120 000', $ligneCsv['Valeur retournée (GNF)']);
+        $this->assertSame('240 000', $ligneCsv['Net imputable (GNF)']);
+        $this->assertSame('Non comptabilisée : retenue en attente du paramétrage comptable', $ligneCsv["Statut d'imputation"]);
+        $this->assertSame('En attente du paramétrage comptable', $ligneCsv['Statut comptable']);
+        $this->assertSame('2026-12-14', $ligneCsv["Date d'intervention"]);
+        $this->assertSame($sortie->numero, $ligneCsv['Document source']);
+        $this->assertSame('1', $ligneCsv['Nombre de produits']);
+    }
+
+    public function test_l_export_toutes_suit_l_ordre_de_la_liste_sans_additionner_les_familles(): void
+    {
+        $vehicule = $this->depense($this->kaloum, '2026-12-16', StatutDepense::VALIDE, null, 152000);
+        $interne = $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE, $this->typeInterne, 40000);
+        $sortie = $this->sortie($this->kaloum, '2026-12-12', 3000);
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+
+        $csv = $this->csv($financier, ['origine' => 'toutes']);
+        $lignes = array_map(fn (array $l) => array_combine($csv[0], $l), array_slice($csv, 1));
+        $liste = $this->props($financier, ['origine' => 'toutes'])['depenses']['data'];
+
+        $this->assertSame([$vehicule->id, $sortie->numero, $interne->id], array_column($lignes, 'Référence'));
+        $this->assertSame(array_map(fn (array $l) => $l['numero'] ?? $l['id'], $liste), array_column($lignes, 'Référence'));
+        $this->assertSame(['Saisie', 'Sortie de stock', 'Saisie'], array_column($lignes, 'Origine'));
+        // La colonne Montant ne porte que les dépenses saisies : sa somme n'inclut jamais le stock.
+        $this->assertSame(['152 000', '', '40 000'], array_column($lignes, 'Montant (GNF)'));
+        $this->assertSame(['152 000', '3 000', ''], array_column($lignes, 'Net imputable (GNF)'));
+        $this->assertSame(['', '3 000', ''], array_column($lignes, 'Valeur remise (GNF)'));
+        $this->assertSame(['', $sortie->numero, ''], array_column($lignes, 'Document source'));
+    }
+
+    public function test_l_export_suit_les_droits_le_perimetre_et_le_statut_d_imputation(): void
+    {
+        $depense = $this->depense($this->kaloum, '2026-12-10');
+        $magasinier = $this->utilisateur('magasinier', [$this->kaloum], ['sorties-stock.read']);
+        $comptable = $this->utilisateur('comptable', [$this->kaloum]);
+        $chezLui = $this->sortie($this->kaloum, '2026-12-15');
+        $ailleurs = $this->sortie($this->matoto, '2026-12-14');
+        $comptabilisee = $this->sortie($this->kaloum, '2026-12-13', 3000, ['comptabilisee_at' => '2026-12-13 10:00:00']);
+
+        $references = fn (User $user, array $parametres) => array_column(array_slice($this->csv($user, $parametres), 1), 0);
+
+        $this->assertEqualsCanonicalizing(
+            array_column($this->props($magasinier, ['origine' => 'stock'])['depenses']['data'], 'numero'),
+            $references($magasinier, ['origine' => 'stock']),
+        );
+        $this->assertEqualsCanonicalizing([$chezLui->numero, $comptabilisee->numero], $references($magasinier, ['origine' => 'stock']));
+        $this->assertNotContains($ailleurs->numero, $references($magasinier, ['origine' => 'toutes']));
+        $this->assertSame([$comptabilisee->numero], $references($magasinier, ['origine' => 'toutes', 'statut_imputation' => 'en_attente']));
+
+        // Sans la permission des bons : aucune ligne du stock, même dans le fichier (DEPIMP-021).
+        $this->assertSame([], $references($comptable, ['origine' => 'stock']));
+        $this->assertSame([$depense->id], $references($comptable, ['origine' => 'toutes']));
+    }
+
+    public function test_l_export_et_l_impression_refusent_une_origine_ou_un_statut_invalides(): void
+    {
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+
+        foreach (['depenses.export.excel', 'depenses.imprimer'] as $route) {
+            $this->actingAs($financier)->get(route($route, ['origine' => 'achats']))
+                ->assertRedirect()->assertSessionHasErrors('origine');
+            $this->actingAs($financier)->get(route($route, ['statut_imputation' => 'en_attente']))
+                ->assertRedirect()->assertSessionHasErrors('statut_imputation');
+            $this->actingAs($financier)->get(route($route, ['origine' => 'saisies', 'statut_imputation' => 'en_attente']))
+                ->assertRedirect()->assertSessionHasErrors('statut_imputation');
+        }
+    }
+
+    public function test_l_impression_des_depenses_saisies_reste_identique(): void
+    {
+        $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE, null, 152000);
+        $this->sortie($this->kaloum, '2026-12-15');
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+
+        $sansOrigine = $this->actingAs($financier)->get(route('depenses.imprimer'))->assertOk();
+        $saisies = $this->actingAs($financier)->get(route('depenses.imprimer', ['origine' => 'saisies']))->assertOk();
+
+        $sansOrigine->assertSee('Liste des dépenses — Kaloum')->assertSee('152 000 GNF')
+            ->assertDontSee('Imputations issues du stock')->assertDontSee('Dépenses saisies');
+        $this->assertFalse($sansOrigine->viewData('consolidee'));
+        $this->assertEquals($sansOrigine->viewData('sites'), $saisies->viewData('sites'));
+    }
+
+    public function test_l_impression_toutes_separe_les_deux_parties_et_leurs_totaux(): void
+    {
+        $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE, null, 152000);
+        $kaloum = $this->sortie($this->kaloum, '2026-12-15', 360000);
+        $this->retour($kaloum, $this->ligne($kaloum, 'Pneu', 3, 120000), 1, 120000);
+        $matoto = $this->sortie($this->matoto, '2026-12-14', 50000);
+        $financier = $this->utilisateur('financier', [$this->kaloum, $this->matoto], ['sorties-stock.read']);
+
+        $reponse = $this->actingAs($financier)->get(route('depenses.imprimer', ['origine' => 'toutes']))->assertOk();
+
+        $reponse->assertSeeInOrder(['Dépenses saisies — Kaloum', '152 000 GNF', 'Imputations issues du stock — Kaloum', $kaloum->numero, 'Imputations issues du stock — Matoto', $matoto->numero]);
+        $reponse->assertDontSee('Liste des dépenses —');
+        // Totaux propres à chaque partie : aucun total général commun.
+        $this->assertEquals(152000, $reponse->viewData('sites')->sum('total'));
+        $stock = $reponse->viewData('sites_stock')->keyBy('site_nom');
+        $this->assertEquals([360000, 120000, 240000], [$stock['Kaloum']['valeur_remise'], $stock['Kaloum']['valeur_retournee'], $stock['Kaloum']['net_imputable']]);
+        $this->assertEquals(50000, $stock['Matoto']['net_imputable']);
+        $reponse->assertSee('TOTAUX DES SORTIES DE STOCK')->assertSee('240 000 GNF');
+    }
+
+    public function test_l_impression_du_stock_n_a_que_la_partie_du_stock_et_suit_les_droits(): void
+    {
+        $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE, null, 152000);
+        $sortie = $this->sortie($this->kaloum, '2026-12-15');
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+        $comptable = $this->utilisateur('comptable', [$this->kaloum]);
+
+        $this->actingAs($financier)->get(route('depenses.imprimer', ['origine' => 'stock']))->assertOk()
+            ->assertSee('Imputations issues du stock — Kaloum')->assertSee($sortie->numero)
+            ->assertDontSee('Dépenses saisies')->assertDontSee('152 000');
+
+        $this->actingAs($comptable)->get(route('depenses.imprimer', ['origine' => 'stock']))->assertOk()
+            ->assertDontSee($sortie->numero)->assertSee('Aucune sortie de stock imputée pour ces critères.');
+    }
+
+    public function test_exporter_ou_imprimer_ne_cree_ni_ne_modifie_aucune_ligne(): void
+    {
+        $sortie = $this->sortie($this->kaloum, '2026-12-15');
+        $this->retour($sortie, $this->ligne($sortie, 'Pneu', 3, 1000), 1, 1000);
+        $this->depense($this->kaloum, '2026-12-10', StatutDepense::VALIDE);
+        $financier = $this->utilisateur('financier', [$this->kaloum], ['sorties-stock.read']);
+        $tables = ['depenses', 'depense_imputations', 'compta_ecritures', 'mouvements_stock', 'paiement_fiche_lignes', 'sorties_stock', 'sortie_stock_retours'];
+        $avant = collect($tables)->mapWithKeys(fn (string $t) => [$t => DB::table($t)->count()])->all();
+        $sortieAvant = $sortie->fresh()->getAttributes();
+
+        foreach (['stock', 'toutes'] as $origine) {
+            $this->csv($financier, ['origine' => $origine]);
+            $this->actingAs($financier)->get(route('depenses.imprimer', ['origine' => $origine]))->assertOk();
+        }
+
+        $this->assertSame($avant, collect($tables)->mapWithKeys(fn (string $t) => [$t => DB::table($t)->count()])->all());
+        $this->assertSame($sortieAvant, $sortie->fresh()->getAttributes());
+    }
+
     // ── Aides ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Lignes du fichier CSV exporté, en-tête compris.
+     *
+     * @param  array<string, mixed>  $parametres
+     * @return list<list<string>>
+     */
+    private function csv(User $user, array $parametres): array
+    {
+        $contenu = $this->actingAs($user)->get(route('depenses.export.excel', $parametres))->assertOk()->streamedContent();
+        $contenu = preg_replace('/^\xEF\xBB\xBF/', '', $contenu);
+        $lignes = array_values(array_filter(preg_split('/\r\n|\n/', $contenu), fn (string $l) => $l !== ''));
+
+        return array_map(fn (string $l) => str_getcsv($l, ';'), $lignes);
+    }
 
     /**
      * @param  array<string, mixed>  $parametres

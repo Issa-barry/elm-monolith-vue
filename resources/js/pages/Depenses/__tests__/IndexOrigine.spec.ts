@@ -211,6 +211,10 @@ describe('Dépenses — origine « Dépenses saisies » (par défaut)', () => {
             'Statut',
             'Actions',
         ]);
+        // La largeur de la colonne Type ne change qu'en vue consolidée.
+        expect(
+            lignesTableau(wrapper)[0].findAll('td')[1].classes(),
+        ).not.toContain('min-w-36');
         expect(wrapper.get('[data-testid="depenses-total"]').text()).toBe(
             '1 dépense',
         );
@@ -278,24 +282,47 @@ describe('Dépenses — origine « Dépenses saisies » (par défaut)', () => {
 });
 
 describe('Dépenses — origine « Issues du stock »', () => {
-    it('ajoute les colonnes des imputations', () => {
+    it('ajoute les colonnes des imputations, sans colonne Origine', () => {
+        // Net imputable et Document source juste après le Montant ; toutes les lignes ont la
+        // même origine, la colonne Origine n'apparaît qu'en « Toutes ».
         expect(entetes(monter('stock', [imputation()]))).toEqual([
             'Date',
-            'Origine',
             'Type',
             'Concerné',
             'Véhicule',
             'Montant',
+            'Net imputable',
+            'Document source',
             'Valeur remise',
             'Valeur retournée',
-            'Net imputable',
             "Statut d'imputation",
-            'Document source',
             'Site',
             'Saisi par',
             'Statut',
             'Actions',
         ]);
+    });
+
+    it('réserve Valeur remise et Valeur retournée aux écrans de 1 920 px et élargit le Type', () => {
+        const wrapper = monter('stock', [imputation()]);
+        const th = wrapper
+            .get('[data-testid="depenses-table"]')
+            .findAll('thead th');
+        const classes = (texte: string) =>
+            th.find((t) => t.text() === texte)?.classes() ?? [];
+
+        expect(classes('Valeur remise')).toEqual(
+            expect.arrayContaining(['hidden', 'min-[1920px]:table-cell']),
+        );
+        expect(classes('Valeur retournée')).toEqual(
+            expect.arrayContaining(['hidden', 'min-[1920px]:table-cell']),
+        );
+        expect(classes('Net imputable')).not.toContain('hidden');
+        expect(classes('Document source')).not.toContain('hidden');
+        expect(classes('Type')).toContain('min-w-36');
+        expect(lignesTableau(wrapper)[0].findAll('td')[1].classes()).toContain(
+            'min-w-36',
+        );
     });
 
     it('présente une sortie en lecture seule, avec un lien vers son bon', () => {
@@ -323,7 +350,24 @@ describe('Dépenses — origine « Issues du stock »', () => {
         expect(ligne.text()).toContain('BS-191226-001');
         expect(ligne.text()).toContain('2 produits');
         expect(ligne.text()).toContain('Pneu 185 et 1 autre');
-        expect(ligne.text()).toContain('Intervention : 2026-12-18');
+        // Date de remise, puis la date d'intervention et l'agence sous elle (vue consolidée).
+        const date = ligne.findAll('td')[0];
+        expect(date.text()).toContain('Intervention :');
+        expect(date.text()).toContain('2026-12-18');
+        expect(date.get('[data-testid="depense-site-sous-date"]').text()).toBe(
+            'Kaloum',
+        );
+        // « Saisi par » ne disparaît jamais : sous la date tant que sa colonne est masquée.
+        const saisiPar = date.get(
+            '[data-testid="depense-saisi-par-sous-date"]',
+        );
+        expect(saisiPar.text()).toBe('Saisi par Demandeur Stock');
+        expect(saisiPar.classes()).toContain('min-[1920px]:hidden');
+        const colonne = wrapper
+            .get('[data-testid="depenses-table"]')
+            .findAll('thead th')
+            .find((th) => th.text() === 'Saisi par');
+        expect(colonne?.classes()).toContain('min-[1920px]:table-cell');
         expect(ligne.text()).toContain(
             'Non comptabilisée : retenue en attente du paramétrage comptable',
         );
@@ -334,10 +378,10 @@ describe('Dépenses — origine « Issues du stock »', () => {
             .findAll('td')
             .map((td) => td.text());
 
-        expect(cellules[5]).toBe('—');
-        expect(cellules[6]).toBe('360 000 GNF');
-        expect(cellules[7]).toBe('120 000 GNF');
-        expect(cellules[8]).toBe('240 000 GNF');
+        expect(cellules[4]).toBe('—');
+        expect(cellules[5]).toBe('240 000 GNF');
+        expect(cellules[7]).toBe('360 000 GNF');
+        expect(cellules[8]).toBe('120 000 GNF');
     });
 
     it('affiche un net de 0 pour une sortie intégralement retournée', () => {
@@ -353,7 +397,7 @@ describe('Dépenses — origine « Issues du stock »', () => {
             .findAll('td')
             .map((td) => td.text());
 
-        expect(cellules[8]).toBe('0 GNF');
+        expect(cellules[5]).toBe('0 GNF');
     });
 
     it('montre les quantités seulement pour un bon d’un seul produit', () => {
@@ -404,7 +448,7 @@ describe('Dépenses — origine « Issues du stock »', () => {
         expect(
             vide.find('a[href="/backoffice/depenses/create"]').exists(),
         ).toBe(false);
-        expect(vide.get('td').attributes('colspan')).toBe('15');
+        expect(vide.get('td').attributes('colspan')).toBe('14');
     });
 
     it('transmet l’origine choisie au tiroir de filtres', () => {
@@ -416,6 +460,31 @@ describe('Dépenses — origine « Issues du stock »', () => {
 });
 
 describe('Dépenses — origine « Toutes »', () => {
+    it('ajoute la colonne Origine après la Date', () => {
+        expect(entetes(monter('toutes', [saisie(), imputation()]))).toEqual([
+            'Date',
+            'Origine',
+            'Type',
+            'Concerné',
+            'Véhicule',
+            'Montant',
+            'Net imputable',
+            'Document source',
+            'Valeur remise',
+            'Valeur retournée',
+            "Statut d'imputation",
+            'Site',
+            'Saisi par',
+            'Statut',
+            'Actions',
+        ]);
+        expect(
+            lignesTableau(monter('toutes', []))[0]
+                .get('td')
+                .attributes('colspan'),
+        ).toBe('15');
+    });
+
     it('précise que les indicateurs portent sur les dépenses saisies', () => {
         const indicateurs = monter('toutes', [saisie(), imputation()]).get(
             '[data-testid="depenses-indicateurs"]',

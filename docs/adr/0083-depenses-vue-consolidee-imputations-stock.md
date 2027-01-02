@@ -1,9 +1,9 @@
 # ADR 0083 — Dépenses : vue consolidée des dépenses saisies et des imputations issues du stock
 
 - **Date** : 2027-01-01
-- **Statut** : **accepté, lots 1 et 2 faits** (serveur et écran, 01/01/2027, non commités ; lot 3
-  à faire : export et impression). Les six arbitrages ont été rendus par le propriétaire du produit le
-  01/01/2027 (section 3). Le développement suit le découpage en lots de la section 11.
+- **Statut** : **accepté, lots 1, 2 et 3 faits** (serveur et écran le 01/01/2027, commit local
+  8e878c13 ; largeur du tableau et lot 3, export et impression, le 02/01/2027, non commités). Les six
+  arbitrages ont été rendus par le propriétaire du produit le 01/01/2027 (section 3). Le développement suit le découpage en lots de la section 11.
 - **Périmètre** : page Finance › Dépenses (liste, export CSV, impression), cf.
   [depenses-filtres.md](../depenses-filtres.md), [depenses-visibilite.md](../depenses-visibilite.md)
 - **S'appuie sur, sans le modifier** : [ADR 0079](0079-moteur-commun-de-stock-et-sorties.md)
@@ -107,11 +107,11 @@ L'infobulle du filtre le dit.
 
 | Code | Règle |
 |---|---|
-| DEPIMP-030 | **Colonnes** : avec `origine=saisies`, les colonnes actuelles. Avec `stock` ou `toutes`, la liste ajoute Origine (« Saisie » / « Sortie de stock »), Valeur remise, Valeur retournée, Net imputable, Statut d'imputation et Document source (numéro du bon ; « — » pour une dépense saisie, dont la référence de commande reste affichée sous le type). Le Montant d'une ligne automatique affiche « — ». Pour une dépense saisie, la valeur remise et la valeur retournée affichent « — », et le net imputable est son montant si elle est **validée** et imputée à un tiers (catégorie autre qu'Interne), « — » sinon (dépense interne, brouillon, soumise, rejetée ou annulée : rien n'est imputé). Même règle sur la liste mobile. |
+| DEPIMP-030 | **Colonnes** : avec `origine=saisies`, les colonnes actuelles. Avec `stock` ou `toutes`, la liste ajoute Net imputable et Document source juste après le Montant (numéro du bon ; « — » pour une dépense saisie, dont la référence de commande reste affichée sous le type), puis Valeur remise, Valeur retournée et Statut d'imputation ; la colonne Origine (« Saisie » / « Sortie de stock ») n'apparaît qu'en `toutes`, toutes les lignes de `stock` ayant la même origine. Largeur (décision du propriétaire du produit, 02/01/2027, mesurée au navigateur : aucun défilement horizontal à partir de 1 440 px) : Valeur remise, Valeur retournée, Site et Saisi par n'apparaissent en colonnes qu'à partir de 1 920 px ; en dessous, l'agence et « Saisi par … » figurent sous la date, pour que l'information ne disparaisse jamais ; colonne Type élargie, marges resserrées, date d'intervention sur deux lignes. Le Montant d'une ligne automatique affiche « — ». Pour une dépense saisie, la valeur remise et la valeur retournée affichent « — », et le net imputable est son montant si elle est **validée** et imputée à un tiers (catégorie autre qu'Interne), « — » sinon (dépense interne, brouillon, soumise, rejetée ou annulée : rien n'est imputé). Même règle sur la liste mobile. |
 | DEPIMP-031 | **Indicateurs** : les quatre emplacements actuels, **sans carte ni résumé ajouté** (arbitrage 5). `saisies` et `toutes` : les quatre indicateurs actuels, calculés **sur les dépenses saisies seulement** ; en `toutes`, leur libellé précise « dépenses saisies ». `stock` : les mêmes emplacements avec les libellés Sorties, Valeur remise, Valeur retournée, Net imputable. Aucun montant n'additionne les deux familles. |
 | DEPIMP-032 | **Pagination** : 30 lignes, triées par date décroissante (date de la dépense ou date de remise), puis par origine et identifiant pour un ordre stable d'une page à l'autre. Total = nombre de dépenses saisies + nombre de lignes automatiques, calculés séparément. |
 | DEPIMP-033 | **Export CSV** : avec `origine=saisies`, fichier identique à aujourd'hui (14 colonnes). Avec `stock` ou `toutes`, les 14 colonnes, suivies de Origine, Valeur remise, Valeur retournée, Net imputable, Statut d'imputation, Statut comptable, Date d'intervention, Document source et Nombre de produits. Pour une ligne automatique, la colonne « Montant (GNF) » reste **vide**, pour qu'une somme de cette colonne dans un tableur n'additionne jamais les deux familles ; ses montants sont **uniquement** dans « Valeur remise », « Valeur retournée » et « Net imputable ». Référence = n° du bon, Date = date de remise, Type = « Sortie de stock », Catégorie = Véhicule, Concerné = propriétaire figé, Véhicule = immatriculation figée. |
-| DEPIMP-034 | **Impression** : avec `saisies`, identique à aujourd'hui. Avec `stock` ou `toutes`, deux parties, « Dépenses saisies » (présentation actuelle, totaux par agence) et « Imputations issues du stock » (valeur remise, valeur retournée et net, totaux par agence). Aucun total général commun. |
+| DEPIMP-034 | **Impression** : avec `saisies`, identique à aujourd'hui. Avec `toutes`, deux parties, « Dépenses saisies » (présentation actuelle, totaux par agence) et « Imputations issues du stock » (valeur remise, valeur retournée et net, totaux par agence) ; avec `stock`, la seconde partie seulement, l'origine excluant les dépenses saisies. Aucun total général commun. |
 
 ## 8. Performances
 

@@ -12,9 +12,9 @@ use App\Support\Depenses\DepenseListingService;
 use App\Support\Depenses\DepensePerimetre;
 use App\Support\Depenses\ImputationsStockListing;
 use App\Support\Depenses\ListeConsolideeDepenses;
+use App\Support\Depenses\OrigineDepenses;
 use App\Support\Periodes\Periode;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -31,19 +31,9 @@ class IndexDepenseController extends Controller
     public function __invoke(Request $request): Response
     {
         $this->authorize('viewAny', Depense::class);
-        $request->validate([
-            'origine' => ['nullable', 'string', Rule::in(ListeConsolideeDepenses::ORIGINES)],
-            // Le statut d'imputation ne concerne que les sorties de stock : avec les dépenses saisies
-            // seules, il est refusé avec un message plutôt qu'ignoré en silence.
-            'statut_imputation' => [
-                'nullable', 'string', Rule::in(ImputationsStockListing::STATUTS_IMPUTATION),
-                'prohibited_unless:origine,'.ListeConsolideeDepenses::STOCK.','.ListeConsolideeDepenses::TOUTES,
-            ],
-        ], [
-            'origine.in' => 'Origine inconnue : choisissez Dépenses saisies, Issues du stock ou Toutes.',
-            'statut_imputation.in' => "Statut d'imputation inconnu.",
-            'statut_imputation.prohibited_unless' => "Le statut d'imputation ne concerne que les sorties de stock : choisissez l'origine Issues du stock ou Toutes.",
-        ]);
+        // Origine (ADR 0083) : `saisies` par défaut, la liste actuelle à l'identique (DEPIMP-001) ;
+        // `stock` et `toutes` ajoutent les imputations issues du stock, lues depuis les bons.
+        $origine = OrigineDepenses::depuisRequeteValidee($request);
 
         $user = auth()->user();
         $orgId = $user->organization_id;
@@ -54,9 +44,6 @@ class IndexDepenseController extends Controller
         }
         $siteIds = $this->perimetre->sitesFiltres($user, (array) $request->input('site_ids', []));
 
-        // Origine (ADR 0083) : `saisies` par défaut, la liste actuelle à l'identique (DEPIMP-001) ;
-        // `stock` et `toutes` ajoutent les imputations issues du stock, lues depuis les bons.
-        $origine = (string) ($request->input('origine') ?: ListeConsolideeDepenses::SAISIES);
         $droitValidation = $this->droitCreationDepense->droitValidationPour($user, $orgId);
         $statsImputationsStock = null;
         $filtresRenvoyes = array_merge($filters, ['site_ids' => $siteIds ?? []], $periode->valeursFiltre());
