@@ -1,6 +1,6 @@
 # Tableau de bord du parc (Stat-Véhicules)
 
-> **Statut** : en place (27/11/2026, V1) · Menu **Tableau de bord → Stat-Véhicules**
+> **Statut** : en place (27/11/2026, V1) · Menu **Tableau de bord → Autres stats → Stat-Véhicules**
 > (`/backoffice/tableau-de-bord/vehicules`, route `dashboard.vehicules`).
 
 Vue **strictement consultative** du parc : elle lit les véhicules, leurs capacités et leurs équipes,

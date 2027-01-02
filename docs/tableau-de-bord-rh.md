@@ -1,6 +1,6 @@
 # Tableau de bord RH
 
-> **Statut** : en place (26/11/2026, lot R1 ; 29/11/2026, lot R2) · Menu **Tableau de bord →
+> **Statut** : en place (26/11/2026, lot R1 ; 29/11/2026, lot R2) · Menu **Tableau de bord → Autres stats →
 > Stat-RH** (`/backoffice/tableau-de-bord/rh`, route `dashboard.rh`).
 
 Vue **strictement consultative** des ressources humaines : elle lit les salariés (`employes`),

@@ -74,6 +74,10 @@ Le menu applique les mêmes conditions : une entrée « Stat- » n'apparaît que
 **et** que l'utilisateur y a accès. Le titre **Tableau de bord** disparaît quand aucune entrée ne
 reste. Le menu se met à jour dès la page suivante après un changement.
 
+**Stat-Ventes** et **Stat-Dépenses** sont visibles directement ; tous les autres tableaux de bord sont
+dans le sous-menu **Autres stats** (02/01/2027), absent s'il est vide. Un nouveau tableau de bord
+s'ajoute dans ce sous-menu (`autresStatsItems`).
+
 ## Stat-Ventes, page d'accueil
 
 `/backoffice/dashboard` est aussi la page d'accueil du back-office : destination après connexion
